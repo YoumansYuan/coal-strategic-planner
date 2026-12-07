@@ -60,11 +60,12 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { k: 'taxRate', label: 'Tax rate', unit: 'fraction', step: 0.01 },
       { k: 'capexInitial', label: 'Initial capex', unit: '$M' },
       { k: 'sustainingCapex', label: 'Sustaining capex', unit: '$M/yr' },
+      { k: 'fixedCost', label: 'Fixed site cost', unit: '$M/yr' },
       { k: 'closureCost', label: 'Closure cost (last year)', unit: '$M' },
     ],
   },
   {
-    title: 'Uncertainty',
+    title: 'Uncertainty and stochastic optimiser',
     fields: [
       { k: 'nReal', label: 'Realizations' },
       { k: 'seed', label: 'Random seed' },
@@ -75,6 +76,10 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { k: 'priceModel', label: 'Price model', options: ['fixed', 'mean-reversion'] },
       { k: 'priceKappa', label: 'Mean reversion speed κ', unit: '/yr', step: 0.05 },
       { k: 'priceSigma', label: 'Price volatility σ', unit: '/yr', step: 0.01 },
+      { k: 'panelSize', label: 'SA panel size', unit: 'm', step: 25 },
+      { k: 'targetPriority', label: 'Target priority', unit: '0.5 relaxed, 1 normal, 3 strict', step: 0.5 },
+      { k: 'geoDiscount', label: 'Geological risk discount', unit: 'fraction/yr', step: 0.01 },
+      { k: 'saIterations', label: 'SA moves', unit: 'thousands', step: 50 },
     ],
   },
 ];

@@ -55,7 +55,7 @@ export function toYears(periods: PeriodRecord[]): Omit<YearRecord, 'cashFlow' | 
 
 /**
  * After-tax cash flow per year (end-of-year convention):
- *   operating margin = revenue - mining - processing - rehandle
+ *   operating margin = revenue - mining - processing - rehandle - fixed site cost (years with activity)
  *   taxable income   = operating margin - depreciation - sustaining capex, depreciation = initial capex straight-line over the life
  *   tax              = max(0, taxable) x tax rate
  *   cash flow        = operating margin - sustaining capex - tax (- closure cost in the last year)
@@ -70,7 +70,8 @@ export function cashFlow(
   const r = st.discountRate;
   const years: YearRecord[] = yearsIn.map((y, i) => {
     const t = i + 1;
-    const margin = y.revenue - y.miningCost - y.processingCost - y.rehandleCost;
+    const active = y.bcm > 0 || y.romFed > 1000;
+    const margin = y.revenue - y.miningCost - y.processingCost - y.rehandleCost - (active ? st.fixedCost * 1e6 : 0);
     const capex = st.sustainingCapex * 1e6 + (t === life ? st.closureCost * 1e6 : 0);
     const taxable = margin - dep - capex;
     const tax = Math.max(0, taxable) * st.taxRate;

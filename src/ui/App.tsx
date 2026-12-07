@@ -10,6 +10,7 @@ import { ResultCharts, RiskCharts } from './Charts';
 import { SettingsPanel } from './SettingsPanel';
 import { DataPanel } from './DataPanel';
 import { Methodology } from './Methodology';
+import { StochasticPanel, type StochResult } from './StochasticPanel';
 import PlannerWorker from '../worker.ts?worker&inline';
 import { M, money, pct, f, PHASE_COLORS } from './format';
 
@@ -30,6 +31,8 @@ export function App() {
   const [dep, setDep] = useState<Deposit>(() => makeDemoDeposit(loadSettings().cellSize));
   const [res, setRes] = useState<RunResult | null>(null);
   const [risk, setRisk] = useState<RiskResult | null>(null);
+  const [stoch, setStoch] = useState<StochResult | null>(null);
+  const [planSrc, setPlanSrc] = useState<'conv' | 'stoch'>('conv');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -40,7 +43,7 @@ export function App() {
     try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* ignore */ }
     setStale(true);
   }, [st]);
-  useEffect(() => { setStale(true); setRisk(null); }, [dep]);
+  useEffect(() => { setStale(true); setRisk(null); setStoch(null); setPlanSrc('conv'); }, [dep]);
 
   const getWorker = () => {
     if (!worker.current) {
@@ -48,7 +51,8 @@ export function App() {
       w.onmessage = (e) => {
         const m = e.data;
         if (m.type === 'progress') setBusy(m.text);
-        else if (m.type === 'result') { setRes(m.res); setRisk(null); setBusy(null); setStale(false); }
+        else if (m.type === 'result') { setRes(m.res); setRisk(null); setStoch(null); setPlanSrc('conv'); setBusy(null); setStale(false); }
+        else if (m.type === 'stochastic') { setStoch(m.stoch); setBusy(null); }
         else if (m.type === 'risk') { setRisk(m.risk); setBusy(null); }
         else if (m.type === 'error') { setError(m.text); setBusy(null); }
       };
@@ -66,6 +70,11 @@ export function App() {
     setError(null);
     setBusy('Starting realizations');
     getWorker().postMessage({ type: 'risk', st });
+  };
+  const runStoch = () => {
+    setError(null);
+    setBusy('Starting stochastic optimisation');
+    getWorker().postMessage({ type: 'stochastic', st });
   };
   // first run on load
   useEffect(() => { run(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -90,7 +99,21 @@ export function App() {
       </header>
       <main>
         {error && <div className="card" style={{ borderColor: 'var(--bad)', color: 'var(--bad)', marginBottom: 12 }}>{error}</div>}
-        {tab === 'plan' && <PlanTab dep={dep} res={res} st={rst} />}
+        {tab === 'plan' && (
+          <>
+            {stoch && (
+              <div className="card" style={{ marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center' }}>
+                <span className="muted">Schedule shown:</span>
+                <div className="seg">
+                  <button className={planSrc === 'conv' ? 'on' : ''} onClick={() => setPlanSrc('conv')}>Conventional (LG + heuristic)</button>
+                  <button className={planSrc === 'stoch' ? 'on' : ''} onClick={() => setPlanSrc('stoch')}>Stochastic SA</button>
+                </div>
+                <span className="muted">{planSrc === 'stoch' ? 'Base geology model, stochastic plan. Expected values over realizations are on the Uncertainty tab.' : ''}</span>
+              </div>
+            )}
+            <PlanTab dep={dep} res={planSrc === 'stoch' && stoch ? stoch.view : res} st={rst} />
+          </>
+        )}
         {tab === 'risk' && (
           <div>
             <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 16, alignItems: 'center' }}>
@@ -102,6 +125,15 @@ export function App() {
             </div>
             {risk && <RiskSummary risk={risk} />}
             {risk && <RiskCharts risk={risk} st={rst} />}
+            <div className="card" style={{ margin: '16px 0', display: 'flex', gap: 16, alignItems: 'center' }}>
+              <div style={{ flex: 1 }} className="muted">
+                <b>Optimise under uncertainty</b> (COSMO-style simultaneous stochastic optimisation). Panels of {st.panelSize} m inside the largest shell are moved between years by
+                simulated annealing ({st.saIterations}k moves) to maximise expected NPV over {st.nReal} realizations, with soft penalties for coal, BCM and blend targets.
+                Slopes stay hard constraints. The result is compared with the conventional plan on {st.nReal} new realizations.
+              </div>
+              <button className="btn" onClick={runStoch} disabled={!!busy || !res}>Optimise under uncertainty</button>
+            </div>
+            {stoch && <StochasticPanel stoch={stoch} st={rst} />}
           </div>
         )}
         {tab === 'data' && <DataPanel dep={dep} setDep={setDep} st={st} setSt={setSt} />}

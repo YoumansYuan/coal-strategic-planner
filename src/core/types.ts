@@ -99,6 +99,7 @@ export interface Settings {
   taxRate: number; // fraction of taxable income
   capexInitial: number; // $M at time 0
   sustainingCapex: number; // $M per year
+  fixedCost: number; // $M per year of operation (site overheads, independent of tonnes)
   closureCost: number; // $M at end of mine life
   // --- nested shells / phases ---
   rfMin: number;
@@ -119,6 +120,11 @@ export interface Settings {
   priceModel: 'fixed' | 'mean-reversion';
   priceKappa: number; // mean-reversion speed per year
   priceSigma: number; // volatility per year (fraction)
+  // --- stochastic optimisation (COSMO-style simulated annealing) ---
+  panelSize: number; // m, plan size of a scheduling panel (phase x bench x tile)
+  targetPriority: number; // multiplies all default penalty costs (0.5 relaxed, 1 normal, 3 strict)
+  geoDiscount: number; // geological risk discount rate applied to penalties, fraction per year
+  saIterations: number; // thousands of SA moves
 }
 
 /** Block = one column x one bench slab. */

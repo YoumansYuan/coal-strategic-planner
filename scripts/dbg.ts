@@ -1,0 +1,11 @@
+import { makeDemoDeposit } from '../src/core/demo';
+import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { runPipeline } from '../src/core/pipeline';
+import { runStochastic } from '../src/core/stochasticOpt';
+const st = { ...DEFAULT_SETTINGS, saIterations: 50, nReal: 4 };
+const dep = makeDemoDeposit(st.cellSize);
+const base = runPipeline(dep, st);
+const r = runStochastic(dep, st, base);
+let d = 0; for (let a = 0; a < r.panels; a++) if (r.sa.period[a] !== r.detSa.period[a]) d++;
+console.log('diff panels', d, 'trace', r.sa.trace.slice(0,3), r.sa.trace.at(-1));
+console.log(r.plan.traceBlock.length, r.detPlan.traceBlock.length, r.plan === r.detPlan);

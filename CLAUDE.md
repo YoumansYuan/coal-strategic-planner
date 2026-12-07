@@ -10,9 +10,9 @@ Youmans's strategic coal pit planner (private repo, started 2026-12-07). Read RE
 - User collects feedback items and says "改" when to apply them all.
 
 ## Layout
-- `src/core/` pure TS engine (no DOM): demo, dxf, importer, blockModel, precedence, maxflow (push-relabel min cut), pitShells, phases, content, schedule, economics, stochastic, pipeline.
+- `src/core/` pure TS engine (no DOM): demo, dxf, importer, blockModel, precedence, maxflow (push-relabel min cut), pitShells, phases, content, schedule, economics, stochastic (risk of a fixed plan), stochasticOpt (COSMO-style SA over panels, incremental evaluation), pipeline.
 - `src/worker.ts` runs the pipeline off the UI thread. `src/ui/` React + three.js + Chart.js.
 - Tests: `npm test`. Demo run in Node: `npx tsx scripts/run.ts` (~15 s, mostly the 19 pit-shell solves).
 
 ## Roadmap
-MILP schedule (HiGHS WASM) seeded by the heuristic; phase smoothing to minimum mining width; in-pit dump volume by year; conditional simulation from drillholes; two-stage SIP.
+LG is only the start point and reference; the stochastic SA is the main optimiser. Next: MILP schedule (HiGHS WASM) seeded by the heuristic; phase smoothing to minimum mining width; in-pit dump volume by year; conditional simulation from drillholes; two-stage SIP.

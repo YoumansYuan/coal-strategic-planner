@@ -95,3 +95,35 @@ describe('economics', () => {
     expect(cashFlow([y], st).summary.npv).toBeCloseTo(100, 6);
   });
 });
+
+describe('stochastic SA schedule', () => {
+  it('keeps every panel no earlier than the panels it needs, and does not lose value', async () => {
+    const { annealSchedule } = await import('../src/core/stochasticOpt');
+    const nc = 12, nk = 6, n = nc * nk, D = 7;
+    const id = (c: number, k: number) => k * nc + c;
+    const needs: Int32Array[] = [], needed: number[][] = Array.from({ length: n }, () => []);
+    for (let k = 0; k < nk; k++) for (let c = 0; c < nc; c++) {
+      const l: number[] = [];
+      if (k > 0) for (let d = -1; d <= 1; d++) if (c + d >= 0 && c + d < nc) l.push(id(c + d, k - 1));
+      needs[id(c, k)] = Int32Array.from(l);
+      for (const u of l) needed[u].push(id(c, k));
+    }
+    const scen = [0, 1, 2].map((s) => {
+      const a = new Float64Array(n * D);
+      for (let k = 0; k < nk; k++) for (let c = 0; c < nc; c++) {
+        const o = id(c, k) * D;
+        const coal = k >= 2 ? 3e5 * (1 + 0.2 * (s - 1)) * (1 + c / nc) : 0;
+        a[o] = 1.5e6; a[o + 1] = 1.5e6 - coal / 1.4; a[o + 2] = coal; a[o + 3] = coal * 0.7; a[o + 4] = 1.5e6 * 4.5;
+        a[o + 5] = coal * 0.7; a[o + 6] = coal * 0.7 * 9.2;
+      }
+      return a;
+    });
+    const st = { ...DEFAULT_SETTINGS, horizonYears: 12, saIterations: 5, coalTarget: 1, bcmMin: 4, bcmMax: 12 };
+    const init = new Int16Array(n);
+    for (let k = 0; k < nk; k++) for (let c = 0; c < nc; c++) init[id(c, k)] = Math.min(11, 2 * k);
+    const pm = { n, blocks: [], phase: new Int16Array(n), bench: new Int16Array(n), needs, needed: needed.map((l) => Int32Array.from(l)), topo: Int32Array.from({ length: n }, (_, i) => i) };
+    const r = annealSchedule(pm, scen, [undefined, undefined, undefined], { G: 1, Q: 1, D }, st, ['HCC'], ['Ash %'], init);
+    for (let a = 0; a < n; a++) for (const u of needs[a]) expect(r.period[u]).toBeLessThanOrEqual(r.period[a]);
+    expect(r.objective).toBeGreaterThanOrEqual(r.trace[0].objective - 1);
+  });
+});

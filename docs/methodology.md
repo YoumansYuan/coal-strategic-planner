@@ -42,10 +42,16 @@ Course references use these short names:
  Tax, capex, discount rate ──────────────────────────► 9. Cash flow, NPV, IRR, payback
                                                                  │
  σ(HW), σ(thickness), σ(quality), range, price model ─► 10. N realizations → P10 / P50 / P90
+                                                                 │
+ Penalty priority, geological discount, panel size ──► 11. Stochastic SA re-schedules panels
+                                                           over all realizations (COSMO-style)
 ```
 
 The order (pit limit → pushbacks → schedule) is the conventional "sequential" approach taught in **413** L3-L6 and used by Whittle.
 Step 10 measures the risk of that plan, as in the Risk Analysis Tool exercise of **413** Project Part 2.
+
+**Role of Lerchs-Grossmann (max closure).** LG is not the main optimiser of the schedule. It gives (a) the largest economic shell that limits the search, (b) nested shells and phases used to build the starting plan, and (c) the conventional plan that everything else is compared against.
+Step 11 then does what COSMO does (**413** L9-L11, Goodfellow and Dimitrakopoulos 2016): it moves panels between years to maximise **expected** NPV over all realizations with soft penalties on targets, keeping slopes as hard constraints. LG works on one deterministic model and ignores time, so a schedule that comes from LG shells alone cannot manage geological risk.
 
 ---
 
@@ -358,7 +364,9 @@ Per year $t$ (end-of-year convention):
 
 $$\text{Revenue}_t = \text{Clean}_t \cdot P_{net}$$
 
-$$\text{Margin}_t = \text{Revenue}_t - \text{Mining}_t - \text{Processing}_t - \text{Rehandle}_t$$
+$$\text{Margin}_t = \text{Revenue}_t - \text{Mining}_t - \text{Processing}_t - \text{Rehandle}_t - F\cdot a_t$$
+
+$F$ is the fixed site cost per year (overheads, camp, admin, fleet ownership that does not scale with tonnes). $a_t = 1$ in years with mining or plant feed (BCM > 0 or ROM fed > 1 kt), else 0. Without it, a schedule that stretches the mine over more years would look free.
 
 $$D = \frac{\text{Capex}_0}{\text{Life}}\ \ (\text{straight line})\qquad \text{Tax}_t = \tau\cdot\max(0,\ \text{Margin}_t - D - \text{Capex}_{sus,t})$$
 
@@ -422,18 +430,87 @@ The app reports per year the 10th, 50th and 90th percentiles (P10, P50, P90), th
 
 > **Flaw of averages** (**413** L1): NPV of the average model ≠ average NPV of the realizations. The base case usually sits above P50, because the plan was optimised for the base model.
 
-### 10.5 Next step: stochastic optimisation (413 L6-L11)
+### 10.5 From measuring risk to optimising under it
 
-Today the app **measures** risk of one plan. The **413** two-stage stochastic integer program (Ramazan and Dimitrakopoulos) **optimises** under it:
-
-$$\max \sum_t \sum_i E\{NPV_i^t\}\,b_i^t \;-\; \sum_t \sum_s \frac{1}{|S|}\left(c_u^t\,d_{su}^t + c_l^t\,d_{sl}^t\right),\qquad c^t = \frac{c^0}{(1 + d_g)^t}$$
-
-$d_{su}, d_{sl}$ are deviations above and below targets in realization $s$, penalised with costs that fall over time with the geological risk discount rate $d_g$ (risk is pushed to later years when more data will be available).
-The value of the stochastic solution $VSS = ESS - EVS \ge 0$ shows what that is worth. This is planned for v3.
+Section 10 **measures** the risk of one fixed plan. Section 11 **optimises** the plan under the same realizations.
 
 ---
 
-## 11. Flags the app raises
+## 11. Optimising under uncertainty (COSMO-style stochastic annealing)
+
+**Code:** `src/core/stochasticOpt.ts` (Uncertainty tab → *Optimise under uncertainty*)
+
+This follows the simultaneous stochastic optimisation of mining complexes taught in **413** L9-L11 and Project Parts 3-5 (COSMO, Goodfellow and Dimitrakopoulos 2016): the extraction sequence is **one** decision shared by all realizations; tonnes, stockpile, blend and cash flow are **scenario dependent**.
+
+### 11.1 Panels (scheduling units)
+
+A block-by-block annealing over $10^5$ blocks is too slow in a browser, so blocks are grouped:
+
+$$\text{panel} = \text{phase} \times \text{bench} \times \text{plan tile of } \lceil \text{panel size}/\Delta x \rceil^2 \text{ columns}$$
+
+Only blocks inside the largest nested shell (RF max) are used. Phases inside the RF = 1 pit keep their numbers; blocks between RF = 1 and RF max form an extra "expansion" phase that the optimiser may mine or leave.
+Panel precedence comes from the block slope arcs (section 4.3): panel $a$ needs panel $u$ if any block of $a$ has an arc to a block of $u$. Slopes are therefore **hard** constraints:
+
+$$y_u \le y_a\qquad\text{for every } a \text{ and every } u \in \text{needs}(a)$$
+
+where $y_a \in \{1, \dots, Y\}$ is the mining year of panel $a$, or $Y + 1$ = not mined.
+
+### 11.2 Objective
+
+For each training realization $s = 1 \dots S$ and year $t$, panel totals (BCM, waste, ROM, clean, mining cost, clean per blend group, clean × quality) are summed over the panels with $y_a = t$. The year then goes through the same well-mixed ROM stockpile as section 8.4:
+
+$$\text{pool}_{s,t} = \text{stock}_{s,t-1} + \text{mined}_{s,t},\qquad \text{feed}_{s,t} = \min\!\left(\text{cap},\ \text{ROM}^{pool}_{s,t},\ \text{ROM for target}\right)$$
+
+$$CF_{s,t} = \text{Clean}^{fed}_{s,t}\,P^{net}_{s,t} - \text{Mining}_{s,t} - C_p\,\text{feed}_{s,t} - C_{rh}\,\text{reclaim}_{s,t} - F\,a_t$$
+
+$$\max\ \frac{1}{S}\sum_{s=1}^{S}\left[\sum_{t=1}^{Y}\frac{CF_{s,t}}{(1+r)^{t}} \;-\; \sum_{t=1}^{Y}\frac{\text{Pen}_{s,t}}{(1+d_g)^{t-1}}\right] + \text{value of stock left at the end}$$
+
+with soft-constraint penalties (**413** L10 two-stage SIP, L11 COSMO):
+
+$$\text{Pen}_{s,t} = c_{coal}\,(T - \text{Coal}^{fed}_{s,t})^+ + c_{over}\,(B_{s,t} - B_{max})^+ + c_{under}\,(B_{min} - B_{s,t})^+ + \sum_{\text{blend}} c_{blend}\,\text{Clean}^{fed}_{g}\,\left(|q_{g} - q^*| - \text{tol}\right)^+$$
+
+Default penalty costs, all multiplied by the **target priority** $\pi$ (0.5 relaxed, 1 normal, 3 strict) and with $P_{net}$ the base net price:
+
+| Penalty | Default |
+|---|---|
+| $c_{coal}$, per t short of the target | $0.5\,\pi\,P_{net}$ |
+| $c_{over}$, per BCM above the fleet maximum | $1.5\,\pi\,C_m$ |
+| $c_{under}$, per BCM below the minimum (idle fleet) | $0.5\,\pi\,C_m$ |
+| $c_{blend}$, per clean t per quality unit outside the band | $0.25\,\pi\,P_{net} / \max(0.1, \text{tol})$ |
+
+Penalties are discounted **only** by the geological risk discount rate $d_g$, not by the financial rate: with $d_g = 10\%$ a shortfall in year 1 costs more than one in year 10, so the optimiser protects the early years, where the geology is best known and the money matters most (**413** L10, Ramazan and Dimitrakopoulos).
+The mine life runs from year 1 to the last year with mining ($t \le t_{last}$); idle years inside the life pay $F$ and count as missing the BCM minimum, so the optimiser cannot "pause" the mine to push stripping out.
+
+### 11.3 Simulated annealing (413 L11)
+
+1. **Start** from the conventional plan: $y_a$ = year in which the last block of panel $a$ is finished, then pushed down so slopes hold.
+2. **Move**: pick a random panel and shift it $\pm 1$ or $\pm 2$ years (5% of moves drop it from the plan; an unmined panel is tried in one of the last 3 years). When a panel moves earlier, every panel it needs that is later is pulled to the same year; when it moves later, every panel that needs it is pushed. This cascade keeps the move slope-feasible (moves over 400 panels are rejected).
+3. **Accept** if the objective improves, else with probability $\exp(\Delta f / T)$ (Metropolis).
+4. **Temperature**: $T_0$ is set so that the median worsening move is accepted with probability 0.1; $T$ falls geometrically to $10^{-3}$ of the median worsening over the run. COSMO uses the same idea (an acceptance probability instead of a raw temperature).
+5. **Restart** from the best plan every 5% of the moves.
+6. **Clean-up**: sparse tail years (< 50% of the BCM minimum) are folded into the last full year.
+
+Each move only changes years $\ge t_0$, the earliest old or new year of the moved panels, so the stockpile state and value of earlier years are cached per realization and only the tail is recomputed (all years if the mine life changes). On the demo this is about 30 s for 150 000 moves and 20 realizations.
+
+### 11.4 Three plans, fair comparison
+
+| Plan | How it is made |
+|---|---|
+| Conventional | LG shells → phases → heuristic schedule (sections 5-8) |
+| Deterministic SA | the same annealing on the base model only ($S = 1$) |
+| Stochastic SA | the annealing on $S$ training realizations |
+
+All three are then replayed (section 10.4) on $N$ **new** test realizations (a different random seed), so a plan is not scored on the scenarios it was tuned to. The app reports $E[NPV]$, P10/P50/P90, $P(\text{coal} \ge 98\%\ T)$ and $P(\text{blend in tolerance})$, and the value of the stochastic solution:
+
+$$VSS = E[NPV]_{\text{stochastic SA}} - E[NPV]_{\text{deterministic SA}}$$
+
+Comparing against the deterministic SA (not the conventional plan) isolates the value of using the realizations from the value of the better search method (**413** L10, $VSS = ESS - EVS$).
+
+What COSMO does that this app does not (yet): destination and processing-stream decisions per block cluster, several pits and processors, multiple products with their own markets, and capital decisions. Coal has one destination (plant via stockpile), so extraction timing is the main decision here.
+
+---
+
+## 12. Flags the app raises
 
 | Flag | Rule |
 |---|---|
@@ -444,17 +521,18 @@ The value of the stochastic solution $VSS = ESS - EVS \ge 0$ shows what that is 
 
 ---
 
-## 12. Limits of version 1 (honest list)
+## 13. Limits of version 1 (honest list)
 
 * Phases are grouped nested shells; they are not yet smoothed to a minimum mining width in plan or checked for ramp access. Use the phase outlines as a guide for design in Hexagon.
-* The schedule is a heuristic, not a proven optimum (MILP planned).
+* The conventional schedule is a heuristic and the stochastic schedule is simulated annealing: both are good plans, not proven optima (MILP planned).
+* The stochastic optimiser works on panels, not single blocks, so it does not change the pit limit inside a panel.
 * Haul cost is a per-bench proxy, not a haul road network.
 * Uncertainty fields are unconditional (not tied to drillholes).
 * In-pit dumping is not modelled yet (planned: void volume available by year, swell, spoil angle, in-pit vs ex-pit cost).
 
 ---
 
-## 13. Course source index
+## 14. Course source index
 
 | Step | Source |
 |---|---|
@@ -472,4 +550,6 @@ The value of the stochastic solution $VSS = ESS - EVS \ge 0$ shows what that is 
 | Price simulation | 325 L5 (GBM, mean reversion) |
 | Random fields, SGS, LU | 425 Ch. 3, 5, 6; Labs 1-11 |
 | Risk of a schedule | 413 L1-L2, Project Part 2; 425 Ch. 10 |
-| Stochastic optimisation | 413 L6-L11 (SIP, geological risk discount, VSS) |
+| Stochastic optimisation | 413 L6-L11 (SIP, geological risk discount, VSS), 413 Project Parts 3-5 (COSMO) |
+| Simulated annealing, COSMO | 413 L11; Goodfellow and Dimitrakopoulos 2016 (Applied Soft Computing) |
+| Fixed site cost | 325 L8 (fixed vs variable costs), FACC300 |

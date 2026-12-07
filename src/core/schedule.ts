@@ -81,7 +81,8 @@ export class Processor {
     const targetM = (st.coalTarget * 1e6) / 12;
     const capM = (st.plantCapacity * 1e6) / 12;
     const poolUnits = this.units(pool);
-    const romForTarget = poolUnits > 0 ? (targetM * pool.rom) / poolUnits : 0;
+    // a pool with (almost) no saleable coal is fed as is, so it can't sit on the pad forever
+    const romForTarget = poolUnits > 1e-6 * pool.rom ? (targetM * pool.rom) / poolUnits : pool.rom;
     const feedRom = Math.max(0, Math.min(capM, pool.rom, romForTarget));
     const f = pool.rom > 0 ? feedRom / pool.rom : 0;
     const fed = emptyAgg(nG, nQ, this.nPhases);
@@ -98,7 +99,7 @@ export class Processor {
         next.qualG[g][q] = pool.qualG[g][q] - fed.qualG[g][q];
       }
     }
-    if (next.rom < 1) {
+    if (next.rom < 1000) {
       // numerical dust
       next.rom = 0;
       next.clean = 0;

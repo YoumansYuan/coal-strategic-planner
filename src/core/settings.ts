@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   taxRate: 0.27,
   capexInitial: 150,
   sustainingCapex: 10,
+  fixedCost: 15,
   closureCost: 20,
 
   rfMin: 0.3,
@@ -61,6 +62,11 @@ export const DEFAULT_SETTINGS: Settings = {
   priceModel: 'fixed',
   priceKappa: 0.5,
   priceSigma: 0.25,
+
+  panelSize: 150,
+  targetPriority: 1,
+  geoDiscount: 0.1,
+  saIterations: 150,
 };
 
 export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
@@ -72,6 +78,7 @@ export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
   seamDip: 'Seam dip (deg), estimated from the seam model on load.',
   seamDipAzimuth: 'Dip direction (deg from north), estimated on load.',
   precedenceLevels: 'Benches used to build the slope precedence pattern (more = more accurate, slower).',
+  fixedCost: 'Fixed site cost per operating year ($M): overheads that do not scale with tonnes.',
   maxDepth: 'Blocks deeper than this below topography are not modelled (speeds up the pit solver).',
   pitMode: 'design = your pit shell is the final limit; optimise = LG/max-closure finds the limit inside the permit.',
   miningRecovery: 'Fraction of in-situ coal recovered (roof/floor losses).',
@@ -88,6 +95,10 @@ export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
   rfMin: 'Smallest revenue factor for nested shells.',
   rfMax: 'Largest revenue factor for nested shells.',
   minPhaseMbcm: 'Smallest allowed phase (pushback) size (Mbcm).',
+  panelSize: 'Plan size (m) of the scheduling panels the stochastic optimiser moves between years.',
+  targetPriority: 'How strongly the optimiser protects targets: 0.5 relaxed, 1 normal, 3 strict.',
+  geoDiscount: 'Geological risk discount: penalties for missing targets shrink by this rate per year (risk pushed to later years).',
+  saIterations: 'Simulated annealing moves, in thousands.',
   sigmaHW: 'Std dev of seam HW elevation error (m).',
   sigmaThickPct: 'Std dev of seam thickness error (% of thickness).',
   sigmaQuality: 'Relative std dev of seam quality (e.g. 0.06 = 6%).',
