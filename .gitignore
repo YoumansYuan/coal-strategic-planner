@@ -1,0 +1,9 @@
+node_modules
+dist
+*.local
+.DS_Store
+# Never commit company data
+data/private/
+*.dxf
+!tests/fixtures/*.dxf
+settings.local.json

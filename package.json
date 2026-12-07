@@ -1,0 +1,44 @@
+{
+  "name": "coal-strategic-planner",
+  "version": "0.1.0",
+  "description": "Browser-based strategic (long-range) coal pit planner: pit limit, phases, yearly schedule, blending, NPV, seam uncertainty.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/youmansyuan/coal-strategic-planner.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/youmansyuan/coal-strategic-planner/issues"
+  },
+  "homepage": "https://github.com/youmansyuan/coal-strategic-planner#readme",
+  "dependencies": {
+    "chart.js": "^4.6.3",
+    "katex": "^0.16.47",
+    "marked": "^15.0.12",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.181.2"
+  },
+  "devDependencies": {
+    "@types/katex": "^0.16.8",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "tsx": "^4.23.15",
+    "typescript": "5.7",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7"
+  },
+  "private": true,
+  "type": "module"
+}
