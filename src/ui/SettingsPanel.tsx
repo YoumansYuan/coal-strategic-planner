@@ -1,0 +1,182 @@
+import type { Settings, BlendSpec } from '../core/types';
+import { DEFAULT_SETTINGS, SETTINGS_HELP } from '../core/settings';
+
+type Field = { k: keyof Settings; label: string; unit?: string; step?: number; options?: string[] };
+
+const SECTIONS: { title: string; fields: Field[] }[] = [
+  {
+    title: 'Model and geometry',
+    fields: [
+      { k: 'cellSize', label: 'Column size', unit: 'm', step: 5 },
+      { k: 'benchHeight', label: 'Bench height', unit: 'm' },
+      { k: 'maxDepth', label: 'Max depth below topo', unit: 'm', step: 25 },
+      { k: 'pitMode', label: 'Pit limit', options: ['optimise', 'design'] },
+      { k: 'overallSlope', label: 'Overall slope (HW, end walls)', unit: '°' },
+      { k: 'fwRule', label: 'FW rule: min(dip, cap)', options: ['true', 'false'] },
+      { k: 'fwCap', label: 'FW angle cap', unit: '°', step: 0.1 },
+      { k: 'seamDip', label: 'Seam dip', unit: '°', step: 0.1 },
+      { k: 'seamDipAzimuth', label: 'Dip direction', unit: '° from N' },
+      { k: 'precedenceLevels', label: 'Slope pattern levels', unit: 'benches' },
+    ],
+  },
+  {
+    title: 'Mining and plant',
+    fields: [
+      { k: 'miningRecovery', label: 'Coal mining recovery', unit: 'fraction', step: 0.01 },
+      { k: 'dilution', label: 'Dilution (of ROM t)', unit: 'fraction', step: 0.01 },
+      { k: 'targetBasis', label: 'Coal target basis', options: ['clean', 'rom'] },
+      { k: 'coalTarget', label: 'Coal target', unit: 'Mt/yr', step: 0.1 },
+      { k: 'plantCapacity', label: 'Plant capacity', unit: 'Mt ROM/yr', step: 0.1 },
+      { k: 'bcmMin', label: 'Total material min', unit: 'Mbcm/yr' },
+      { k: 'bcmMax', label: 'Total material max', unit: 'Mbcm/yr' },
+      { k: 'horizonYears', label: 'Horizon', unit: 'years' },
+      { k: 'phaseLag', label: 'Phase lag', unit: 'benches' },
+      { k: 'advanceAzimuth', label: 'Bench advance direction', unit: '° from N' },
+    ],
+  },
+  {
+    title: 'Phases (pushbacks)',
+    fields: [
+      { k: 'rfMin', label: 'Revenue factor min', step: 0.05 },
+      { k: 'rfMax', label: 'Revenue factor max', step: 0.05 },
+      { k: 'rfStep', label: 'Revenue factor step', step: 0.01 },
+      { k: 'minPhases', label: 'Min phases' },
+      { k: 'maxPhases', label: 'Max phases' },
+      { k: 'minPhaseMbcm', label: 'Min phase size', unit: 'Mbcm' },
+    ],
+  },
+  {
+    title: 'Economics',
+    fields: [
+      { k: 'price', label: 'Clean coal price', unit: '$/t' },
+      { k: 'sellingCost', label: 'Selling cost (rail, port)', unit: '$/clean t' },
+      { k: 'royaltyPct', label: 'Royalty', unit: '% revenue', step: 0.5 },
+      { k: 'processingCost', label: 'Processing cost', unit: '$/ROM t', step: 0.1 },
+      { k: 'miningCost', label: 'Mining cost at reference', unit: '$/BCM', step: 0.05 },
+      { k: 'haulIncrement', label: 'Haul increment per bench below ref.', unit: '$/BCM', step: 0.01 },
+      { k: 'haulRefElevation', label: 'Haul reference elevation', unit: 'm' },
+      { k: 'rehandleCost', label: 'Stockpile rehandle', unit: '$/t', step: 0.1 },
+      { k: 'discountRate', label: 'Discount rate', unit: 'fraction', step: 0.005 },
+      { k: 'taxRate', label: 'Tax rate', unit: 'fraction', step: 0.01 },
+      { k: 'capexInitial', label: 'Initial capex', unit: '$M' },
+      { k: 'sustainingCapex', label: 'Sustaining capex', unit: '$M/yr' },
+      { k: 'closureCost', label: 'Closure cost (last year)', unit: '$M' },
+    ],
+  },
+  {
+    title: 'Uncertainty',
+    fields: [
+      { k: 'nReal', label: 'Realizations' },
+      { k: 'seed', label: 'Random seed' },
+      { k: 'sigmaHW', label: 'σ HW elevation', unit: 'm', step: 0.5 },
+      { k: 'sigmaThickPct', label: 'σ thickness', unit: '%' },
+      { k: 'sigmaQuality', label: 'σ quality (relative)', unit: 'fraction', step: 0.01 },
+      { k: 'correlationRange', label: 'Correlation range', unit: 'm', step: 25 },
+      { k: 'priceModel', label: 'Price model', options: ['fixed', 'mean-reversion'] },
+      { k: 'priceKappa', label: 'Mean reversion speed κ', unit: '/yr', step: 0.05 },
+      { k: 'priceSigma', label: 'Price volatility σ', unit: '/yr', step: 0.01 },
+    ],
+  },
+];
+
+export function SettingsPanel({ st, setSt, groups, qualities }: { st: Settings; setSt: (s: Settings) => void; groups: string[]; qualities: string[] }) {
+  const set = (k: keyof Settings, raw: string) => {
+    const def = DEFAULT_SETTINGS[k];
+    let v: unknown = raw;
+    if (typeof def === 'number') v = Number(raw);
+    else if (typeof def === 'boolean') v = raw === 'true';
+    setSt({ ...st, [k]: v });
+  };
+  const setBlend = (i: number, patch: Partial<BlendSpec>) => setSt({ ...st, blend: st.blend.map((b, j) => (j === i ? { ...b, ...patch } : b)) });
+  const exportJson = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(st, null, 2)], { type: 'application/json' }));
+    a.download = 'planner-settings.json';
+    a.click();
+  };
+  const importJson = async (file: File) => {
+    try {
+      const obj = JSON.parse(await file.text());
+      setSt({ ...DEFAULT_SETTINGS, ...obj });
+    } catch {
+      alert('Not a valid settings file.');
+    }
+  };
+  return (
+    <div>
+      <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 10, alignItems: 'center' }}>
+        <span className="muted" style={{ flex: 1 }}>
+          Defaults are generic placeholders, not site values. Settings are saved in this browser only. Export them to a file to keep site parameters on your own computer.
+        </span>
+        <button className="btn ghost" onClick={exportJson}>Export settings</button>
+        <label className="btn ghost">
+          Import settings
+          <input type="file" accept=".json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+        </label>
+        <button className="btn ghost" onClick={() => setSt({ ...DEFAULT_SETTINGS })}>Reset</button>
+      </div>
+      <div className="grid3">
+        {SECTIONS.map((s) => (
+          <div className="card" key={s.title}>
+            <h2>{s.title}</h2>
+            <div className="form">
+              {s.fields.map((fd) => (
+                <FieldRow key={fd.k} fd={fd} value={st[fd.k]} onChange={(v) => set(fd.k, v)} />
+              ))}
+            </div>
+          </div>
+        ))}
+        <div className="card">
+          <h2>Blend targets</h2>
+          <table className="t">
+            <thead>
+              <tr><th>Group</th><th>Quality</th><th>Target</th><th>± Tol</th><th /></tr>
+            </thead>
+            <tbody>
+              {st.blend.map((b, i) => (
+                <tr key={i}>
+                  <td>
+                    <select value={b.group} onChange={(e) => setBlend(i, { group: e.target.value })}>
+                      {[...new Set([...groups, b.group])].map((g) => <option key={g}>{g}</option>)}
+                    </select>
+                  </td>
+                  <td>
+                    <select value={b.quality} onChange={(e) => setBlend(i, { quality: e.target.value })}>
+                      {[...new Set([...qualities, b.quality])].map((q) => <option key={q}>{q}</option>)}
+                    </select>
+                  </td>
+                  <td><input type="number" step="0.1" value={b.target} onChange={(e) => setBlend(i, { target: Number(e.target.value) })} /></td>
+                  <td><input type="number" step="0.1" value={b.tolerance} onChange={(e) => setBlend(i, { tolerance: Number(e.target.value) })} /></td>
+                  <td><button onClick={() => setSt({ ...st, blend: st.blend.filter((_, j) => j !== i) })}>✕</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => setSt({ ...st, blend: [...st.blend, { group: groups[0] ?? 'HCC', quality: qualities[0] ?? 'Ash %', target: 0, tolerance: 0 }] })}>
+            Add blend target
+          </button>
+          <p className="muted">Quality is the clean-tonne weighted average of the seams in the group, per year of plant feed.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FieldRow({ fd, value, onChange }: { fd: Field; value: unknown; onChange: (v: string) => void }) {
+  const help = SETTINGS_HELP[fd.k];
+  return (
+    <>
+      <label title={help}>
+        {fd.label}
+        {fd.unit && <small>{fd.unit}</small>}
+      </label>
+      {fd.options ? (
+        <select value={String(value)} onChange={(e) => onChange(e.target.value)}>
+          {fd.options.map((o) => <option key={o}>{o}</option>)}
+        </select>
+      ) : (
+        <input type="number" step={fd.step ?? 1} value={Number(value)} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </>
+  );
+}

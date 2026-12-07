@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { maxClosure, maxClosureDinic } from '../src/core/maxflow';
+import { parseDxf } from '../src/core/dxf';
+import { surfacesToDxf, surfaceLayer } from '../src/core/dxfWrite';
+import { depositFromDxf } from '../src/core/importer';
+import { makeDemoDeposit } from '../src/core/demo';
+import { irr, cashFlow } from '../src/core/economics';
+import { DEFAULT_SETTINGS } from '../src/core/settings';
+import { Rng } from '../src/core/rng';
+import { slopePattern, wallAngle } from '../src/core/precedence';
+import { overlap } from '../src/core/blockModel';
+
+describe('max closure (LG equivalent)', () => {
+  it('push-relabel matches Dinic on random graphs', () => {
+    const rng = new Rng(7);
+    for (let trial = 0; trial < 30; trial++) {
+      const n = 40;
+      const w = new Float64Array(n).map(() => Math.round((rng.next() - 0.6) * 100));
+      const arcs: number[] = [];
+      for (let k = 0; k < 80; k++) {
+        const a = Math.floor(rng.next() * n), b = Math.floor(rng.next() * n);
+        if (a !== b) arcs.push(a, b);
+      }
+      const nodes = Int32Array.from({ length: n }, (_, i) => i);
+      const A = maxClosure(n, nodes, w, Int32Array.from(arcs));
+      const B = maxClosureDinic(n, nodes, w, Int32Array.from(arcs));
+      const val = (m: Uint8Array) => m.reduce((s, x, i) => s + (x ? w[i] : 0), 0);
+      expect(val(A)).toBeCloseTo(val(B), 6);
+      for (let a = 0; a < arcs.length; a += 2) if (A[arcs[a]]) expect(A[arcs[a + 1]]).toBe(1);
+    }
+  });
+  it('classic 2D example: ore block under waste cone', () => {
+    // block 0 (ore, +10) needs 1,2,3 (waste -2 each) -> mine all, value 4
+    const w = Float64Array.from([10, -2, -2, -2]);
+    const m = maxClosure(4, Int32Array.from([0, 1, 2, 3]), w, Int32Array.from([0, 1, 0, 2, 0, 3]));
+    expect([...m]).toEqual([1, 1, 1, 1]);
+    const w2 = Float64Array.from([5, -2, -2, -2]);
+    const m2 = maxClosure(4, Int32Array.from([0, 1, 2, 3]), w2, Int32Array.from([0, 1, 0, 2, 0, 3]));
+    expect([...m2]).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('slopes', () => {
+  it('FW rule caps the wall angle in the dip direction', () => {
+    const st = { ...DEFAULT_SETTINGS, overallSlope: 45, seamDip: 25, fwCap: 35, seamDipAzimuth: 90, fwRule: true };
+    // offset towards up-dip (west, 270): wall dips east like the seams -> FW angle 25
+    expect(wallAngle(270, st)).toBeCloseTo(25, 5);
+    expect(wallAngle(90, st)).toBeCloseTo(45, 5);
+    expect(wallAngle(0, st)).toBeCloseTo(45, 5);
+    expect(slopePattern(st, 25).length).toBeGreaterThan(5);
+  });
+});
+
+describe('geometry', () => {
+  it('interval overlap', () => {
+    expect(overlap([0, 5, 10, 12], 3, 11)).toBeCloseTo(3);
+  });
+  it('DXF round trip of topo and a seam solid', () => {
+    const dep = makeDemoDeposit(50);
+    const g = dep.grid;
+    const s = dep.seams[1];
+    const hw = (i: number, j: number) => s.intervals[j * g.nx + i][1] ?? NaN;
+    const fw = (i: number, j: number) => s.intervals[j * g.nx + i][0] ?? NaN;
+    const topo = parseDxf(surfacesToDxf(g, [surfaceLayer(g, dep.topo, 'TOPO')]));
+    const solid = parseDxf(surfacesToDxf(g, [{ name: 'B_HW', z: hw }, { name: 'B_FW', z: fw }]));
+    expect(topo.entityCounts['3DFACE']).toBeGreaterThan(100);
+    const r = depositFromDxf('t', topo, [{ name: 'B', dxf: solid, density: 1.4, yield: 0.7, group: 'HCC', quality: { 'Ash %': 9 }, color: '#f00' }], 50);
+    // interior column, compare thickness
+    const g2 = r.deposit.grid;
+    let checked = 0;
+    for (let j = 5; j < g2.ny - 5; j += 5)
+      for (let i = 5; i < g2.nx - 5; i += 5) {
+        const x = g2.x0 + (i + 0.5) * 50, y = g2.y0 + (j + 0.5) * 50;
+        const io = Math.round((x - g.x0) / 50 - 0.5), jo = Math.round((y - g.y0) / 50 - 0.5);
+        const a = r.deposit.seams[0].intervals[j * g2.nx + i];
+        const b = s.intervals[jo * g.nx + io];
+        if (a.length === 2 && b.length === 2 && b[1] < dep.topo[jo * g.nx + io] - 1) {
+          expect(Math.abs(a[1] - a[0] - (b[1] - b[0]))).toBeLessThan(1.5);
+          checked++;
+        }
+      }
+    expect(checked).toBeGreaterThan(5);
+    expect(r.dip).toBeGreaterThan(18);
+    expect(r.dip).toBeLessThan(32);
+  });
+});
+
+describe('economics', () => {
+  it('IRR of a simple project', () => {
+    expect(irr([-100, 60, 60])!).toBeCloseTo(0.1307, 3);
+  });
+  it('NPV discounts end-of-year cash flows', () => {
+    const st = { ...DEFAULT_SETTINGS, capexInitial: 0, sustainingCapex: 0, closureCost: 0, taxRate: 0, discountRate: 0.1 };
+    const y = { year: 1, bcm: 0, wasteBcm: 0, romMined: 0, romFed: 0, clean: 0, stockpile: 0, quality: {}, cleanByGroup: {}, revenue: 110, miningCost: 0, processingCost: 0, rehandleCost: 0, phaseBcm: [], sr: 0 };
+    expect(cashFlow([y], st).summary.npv).toBeCloseTo(100, 6);
+  });
+});

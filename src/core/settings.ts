@@ -50,7 +50,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxPhases: 7,
   minPhaseMbcm: 8,
 
-  blend: [{ group: 'HCC', quality: 'Ash %', target: 9.5, tolerance: 0.5 }],
+  blend: [{ group: 'HCC', quality: 'Ash %', target: 9.2, tolerance: 0.5 }],
 
   nReal: 20,
   seed: 12345,
