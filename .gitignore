@@ -7,3 +7,4 @@ data/private/
 *.dxf
 !tests/fixtures/*.dxf
 settings.local.json
+dist-single

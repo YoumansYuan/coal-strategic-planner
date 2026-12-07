@@ -10,6 +10,7 @@ import { ResultCharts, RiskCharts } from './Charts';
 import { SettingsPanel } from './SettingsPanel';
 import { DataPanel } from './DataPanel';
 import { Methodology } from './Methodology';
+import PlannerWorker from '../worker.ts?worker&inline';
 import { M, money, pct, f, PHASE_COLORS } from './format';
 
 type Tab = 'plan' | 'risk' | 'data' | 'settings' | 'method';
@@ -43,7 +44,7 @@ export function App() {
 
   const getWorker = () => {
     if (!worker.current) {
-      const w = new Worker(new URL('../worker.ts', import.meta.url), { type: 'module' });
+      const w = new PlannerWorker();
       w.onmessage = (e) => {
         const m = e.data;
         if (m.type === 'progress') setBusy(m.text);
