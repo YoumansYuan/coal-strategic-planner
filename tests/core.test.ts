@@ -152,3 +152,22 @@ describe('waste dumping', () => {
     expect(r.dumps[0].capacity).toBeLessThan(300 * 300 * 50);
   });
 });
+
+import { buildBlockModel as bbm } from '../src/core/blockModel';
+import { computeContent as cc, recomputeCoal as rc, contentFromIntervals } from '../src/core/content';
+import { perturbDeposit as pd } from '../src/core/stochastic';
+
+describe('realization content', () => {
+  it('fused content equals recomputeCoal + computeContent', () => {
+    const st = { ...DEFAULT_SETTINGS, blendEnabled: true };
+    const dep = makeDemoDeposit(st.cellSize);
+    const bm = bbm(dep, st);
+    const { intervals, qualityFactor } = pd(dep, st, new Rng(3));
+    const { coalT, coalBcm } = rc(dep, bm, st, intervals);
+    const a = cc(dep, bm, st, coalT, coalBcm, qualityFactor);
+    const b = contentFromIntervals(dep, bm, st, intervals, qualityFactor);
+    let d = 0;
+    for (let q = 0; q < bm.n; q++) d = Math.max(d, Math.abs(a.rom[q] - b.rom[q]), Math.abs(a.wasteBcm[q] - b.wasteBcm[q]), Math.abs(a.qualG[0][0][q] - b.qualG[0][0][q]));
+    expect(d).toBeLessThan(1e-6);
+  });
+});

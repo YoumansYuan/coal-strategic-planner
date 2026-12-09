@@ -1,6 +1,6 @@
 import type { BlockModel, Deposit, Settings } from './types';
 import type { BlockContent } from './content';
-import { computeContent, recomputeCoal } from './content';
+import { contentFromIntervals } from './content';
 import { forEachArc, slopePattern } from './precedence';
 import { perturbDeposit, priceReversion } from './stochastic';
 import { replayPlan, type MinePlan } from './schedule';
@@ -566,8 +566,7 @@ export function runStochastic(dep: Deposit, st: Settings, base: RunResult, progr
   for (let r = 0; r < st.nReal; r++) {
     progress?.(`Training realization ${r + 1} / ${st.nReal}`);
     const { intervals, qualityFactor } = perturbDeposit(dep, st, rng);
-    const { coalT, coalBcm } = recomputeCoal(dep, base.bm, st, intervals);
-    const c = computeContent(dep, base.bm, st, coalT, coalBcm, qualityFactor);
+    const c = contentFromIntervals(dep, base.bm, st, intervals, qualityFactor);
     scen.push(aggregatePanels(pm, c, L));
     prices.push(st.priceModel === 'mean-reversion' ? priceReversion(st.price, st.price, st.priceKappa, st.priceSigma, Y + 2, rng) : undefined);
   }
@@ -608,8 +607,7 @@ export function runStochastic(dep: Deposit, st: Settings, base: RunResult, progr
   for (let r = 0; r < st.nReal; r++) {
     progress?.(`Test realization ${r + 1} / ${st.nReal}`);
     const { intervals, qualityFactor } = perturbDeposit(dep, st, test);
-    const { coalT, coalBcm } = recomputeCoal(dep, base.bm, st, intervals);
-    const c = computeContent(dep, base.bm, st, coalT, coalBcm, qualityFactor);
+    const c = contentFromIntervals(dep, base.bm, st, intervals, qualityFactor);
     const path = st.priceModel === 'mean-reversion' ? priceReversion(st.price, st.price, st.priceKappa, st.priceSigma, Y + 2, test) : undefined;
     plans.forEach(([, p], i) => {
       const periods = replayPlan(p, c, base.phases.phaseOf, st, path);

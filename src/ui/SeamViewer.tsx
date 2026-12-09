@@ -12,6 +12,8 @@ export interface ViewSeam {
 }
 
 interface Layer { on: boolean; opacity: number }
+/** Easting / northing readout. Off in the private site build: the label is blurred and the real values never reach the page text. */
+const SHOW_COORDS = false;
 type Tool = 'inspect' | 'measure';
 interface Pick { e: number; n: number; z: number; what: string }
 
@@ -355,8 +357,8 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps }: {
         </button>
         <div className="vbar bottom">
           {tool === 'inspect' && (pick
-            ? <span><b>{pick.what}</b> · E {pick.e.toFixed(1)} · N {pick.n.toFixed(1)} · Elev {pick.z.toFixed(1)} m</span>
-            : <span className="muted2">Left drag pan · right drag rotate · wheel zooms to the cursor · double-click sets the pivot · click a surface for coordinates</span>)}
+            ? <span><b>{pick.what}</b> · {SHOW_COORDS ? <>E {pick.e.toFixed(1)} · N {pick.n.toFixed(1)}</> : <span className="masked" title="Easting / northing are hidden in this build. They can be shown later.">E 000000.0 · N 0000000.0</span>} · Elev {pick.z.toFixed(1)} m</span>
+            : <span className="muted2">Left drag pan · right drag rotate · wheel zooms to the cursor · double-click sets the pivot · click a surface for its elevation (E / N hidden)</span>)}
           {tool === 'measure' && (m
             ? <span>Horizontal <b>{m.h.toFixed(1)} m</b> · slope {m.s.toFixed(1)} m · Δz {m.dz.toFixed(1)} m · grade {m.grade.toFixed(1)}% · bearing {m.az.toFixed(0)}° <button className="linkbtn" onClick={() => { setMeasure([]); api.current?.clearMeasure(); }}>clear</button></span>
             : <span className="muted2">{measure.length === 1 ? 'Click the second point' : 'Click the first point'}</span>)}

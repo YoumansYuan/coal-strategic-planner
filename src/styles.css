@@ -103,3 +103,5 @@ table.t input, table.t select { width: 80px; font: inherit; padding: 2px 4px; bo
 .view3d .muted2 { color: #a9adb3; }
 .view3d .compass { position: absolute; right: 12px; top: 52px; background: none; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; color: #ddd; font-size: 11px; padding: 0; }
 .view3d .linkbtn { background: none; border: 0; color: var(--accent); cursor: pointer; text-decoration: underline; }
+
+.masked { filter: blur(4px); user-select: none; background: rgba(255,255,255,.08); padding: 0 4px; border-radius: 3px; }

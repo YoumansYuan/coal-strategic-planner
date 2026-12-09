@@ -1,6 +1,6 @@
 import type { Deposit, Grid, Settings, YearRecord } from './types';
 import { Rng } from './rng';
-import { computeContent, recomputeCoal } from './content';
+import { contentFromIntervals } from './content';
 import { replayPlan, type MinePlan } from './schedule';
 import { cashFlow, toYears } from './economics';
 import type { RunResult } from './pipeline';
@@ -11,24 +11,42 @@ import type { RunResult } from './pipeline';
  * reaches zero at distance = range (close to the spherical model used in the variogram labs).
  * A nugget fraction adds uncorrelated noise: Y = sqrt(1 - nugget) * MA + sqrt(nugget) * e.
  */
-export function gaussianField(g: Grid, range: number, rng: Rng, nugget = 0.05): Float64Array {
+export function gaussianField(g: Grid, range: number, rng: Rng, nugget = 0.05, box?: { i0: number; j0: number; i1: number; j1: number }): Float64Array {
   const R = Math.max(0.5, range / 2 / g.dx);
   const r = Math.ceil(R);
-  const W = g.nx + 2 * r;
-  const H = g.ny + 2 * r;
-  const noise = new Float64Array(W * H);
-  for (let q = 0; q < noise.length; q++) noise[q] = rng.normal();
-  const kernel: [number, number][] = [];
-  for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if (di * di + dj * dj <= R * R) kernel.push([di, dj]);
-  const norm = 1 / Math.sqrt(kernel.length);
+  const b = box ?? { i0: 0, j0: 0, i1: g.nx - 1, j1: g.ny - 1 };
+  const nx = b.i1 - b.i0 + 1;
+  const ny = b.j1 - b.j0 + 1;
+  const W = nx + 2 * r;
+  const H = ny + 2 * r;
+  // prefix sums of white noise along each row: the disk kernel is one contiguous span per row offset
+  const P = new Float64Array(H * (W + 1));
+  for (let y = 0; y < H; y++) {
+    let acc = 0;
+    const o = y * (W + 1);
+    for (let x = 0; x < W; x++) { acc += rng.normal(); P[o + x + 1] = acc; }
+  }
+  const half: number[] = [];
+  let count = 0;
+  for (let dj = -r; dj <= r; dj++) {
+    const w = R * R - dj * dj >= 0 ? Math.floor(Math.sqrt(R * R - dj * dj) + 1e-9) : -1;
+    half.push(w);
+    if (w >= 0) count += 2 * w + 1;
+  }
+  const norm = 1 / Math.sqrt(count);
   const out = new Float64Array(g.nx * g.ny);
   const a = Math.sqrt(1 - nugget);
   const e = Math.sqrt(nugget);
-  for (let j = 0; j < g.ny; j++)
-    for (let i = 0; i < g.nx; i++) {
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
       let s = 0;
-      for (const [di, dj] of kernel) s += noise[(j + r + dj) * W + (i + r + di)];
-      out[j * g.nx + i] = a * s * norm + e * rng.normal();
+      for (let q = 0; q <= 2 * r; q++) {
+        const w = half[q];
+        if (w < 0) continue;
+        const o = (j + q) * (W + 1);
+        s += P[o + i + r + w + 1] - P[o + i + r - w];
+      }
+      out[(j + b.j0) * g.nx + (i + b.i0)] = a * s * norm + e * rng.normal();
     }
   return out;
 }
@@ -58,9 +76,18 @@ export function perturbDeposit(dep: Deposit, st: Settings, rng: Rng, rho = 0.7):
   const sr = Math.sqrt(rho);
   const sr1 = Math.sqrt(1 - rho);
   for (const s of dep.seams) {
-    const zh = gaussianField(g, st.correlationRange, rng);
-    const zt = gaussianField(g, st.correlationRange, rng);
-    const zq = gaussianField(g, st.correlationRange, rng);
+    // fields only over the seam's own extent; the quality field only when quality is used (blend on)
+    const box = { i0: g.nx, j0: g.ny, i1: -1, j1: -1 };
+    for (let c = 0; c < s.intervals.length; c++) {
+      if (!s.intervals[c]?.length) continue;
+      const i = c % g.nx, j = (c - i) / g.nx;
+      if (i < box.i0) box.i0 = i; if (i > box.i1) box.i1 = i;
+      if (j < box.j0) box.j0 = j; if (j > box.j1) box.j1 = j;
+    }
+    if (box.i1 < 0) { intervals.push(s.intervals.map(() => [])); qualityFactor.push(new Float64Array(g.nx * g.ny).fill(1)); continue; }
+    const zh = gaussianField(g, st.correlationRange, rng, 0.05, box);
+    const zt = gaussianField(g, st.correlationRange, rng, 0.05, box);
+    const zq = st.blendEnabled ? gaussianField(g, st.correlationRange, rng, 0.05, box) : new Float64Array(g.nx * g.ny);
     const cols: number[][] = new Array(g.nx * g.ny);
     const qf = new Float64Array(g.nx * g.ny);
     for (let c = 0; c < cols.length; c++) {
@@ -122,8 +149,7 @@ export function riskAnalysis(dep: Deposit, st: Settings, base: RunResult, progre
   for (let r = 0; r < st.nReal; r++) {
     progress?.(`Realization ${r + 1} / ${st.nReal}`);
     const { intervals, qualityFactor } = perturbDeposit(dep, st, rng);
-    const { coalT, coalBcm } = recomputeCoal(dep, base.bm, st, intervals);
-    const content = computeContent(dep, base.bm, st, coalT, coalBcm, qualityFactor);
+    const content = contentFromIntervals(dep, base.bm, st, intervals, qualityFactor);
     const pricePath =
       st.priceModel === 'mean-reversion'
         ? priceReversion(st.price, st.price, st.priceKappa, st.priceSigma, Math.ceil(plan.periods.length / 12) + 2, rng)
