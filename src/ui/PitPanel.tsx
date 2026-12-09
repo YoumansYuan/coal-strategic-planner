@@ -164,6 +164,12 @@ function PlanMap({ res, axis, index, onPick }: { res: LgSummary; axis: 'ew' | 'n
     if (axis === 'ew') { const y = (g.ny - 1 - index + 0.5) * s; ctx.moveTo(0, y); ctx.lineTo(W, y); }
     else { const x = (index + 0.5) * s; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
     ctx.stroke();
+    // section end labels on the plan
+    ctx.font = 'bold 12px system-ui';
+    ctx.fillStyle = '#b5561f';
+    if (axis === 'ew') { const y = (g.ny - 1 - index + 0.5) * s; ctx.textAlign = 'left'; ctx.fillText('W', 3, y - 4); ctx.textAlign = 'right'; ctx.fillText('E', W - 3, y - 4); }
+    else { const x = (index + 0.5) * s; ctx.textAlign = 'left'; ctx.fillText('N', x + 4, 13); ctx.fillText('S', x + 4, H - 4); }
+    ctx.textAlign = 'left';
   }, [res, axis, index, g, s, H]);
   return (
     <div>
@@ -175,7 +181,7 @@ function PlanMap({ res, axis, index, onPick }: { res: LgSummary; axis: 'ew' | 'n
       <div className="legend" style={{ fontSize: 11 }}>
         <span><i style={{ background: 'rgb(224,130,80)' }} />both</span><span><i style={{ background: 'rgb(200,60,40)' }} />LG only</span><span><i style={{ background: 'rgb(90,130,200)' }} />design only</span>
       </div>
-      <p className="muted" style={{ fontSize: 11 }}>North up. Click to move the section. Coordinates are hidden in this build.</p>
+      <p className="muted" style={{ fontSize: 11 }}>North up. The section's left end is S (or W), right end is N (or E). Click to move the section. Coordinates are hidden in this build.</p>
     </div>
   );
 }
@@ -278,6 +284,19 @@ function SectionCanvas({ sec, colour, picked, onPick }: { sec: SectionData; colo
     }
     const vex = view.sz / view.sx;
     ctx.fillText(`Elevation (m) · distance along section from its ${sec.axis === 'ew' ? 'west' : 'south'} end of this view · vertical exaggeration ×${vex.toFixed(1)}`, PAD, 14);
+    // end labels: which way the section looks
+    const [lo, hi] = sec.axis === 'ew' ? ['W', 'E'] : ['S', 'N'];
+    const [loT, hiT] = sec.axis === 'ew' ? ['West', 'East'] : ['South', 'North'];
+    ctx.font = 'bold 22px system-ui';
+    ctx.fillStyle = '#b5561f';
+    ctx.textAlign = 'left';
+    ctx.fillText(lo, PAD + 4, 44);
+    ctx.textAlign = 'right';
+    ctx.fillText(hi, W - 8, 44);
+    ctx.font = '11px system-ui';
+    ctx.fillText(hiT + ' →', W - 8, 58);
+    ctx.textAlign = 'left';
+    ctx.fillText('← ' + loT, PAD + 4, 58);
   }, [sec, view, colour, picked]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <canvas ref={ref} width={W} height={H} style={{ width: '100%', maxWidth: W, cursor: 'pointer', border: '1px solid var(--line)' }}
