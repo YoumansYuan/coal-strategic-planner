@@ -2,30 +2,30 @@
 
 Browser-based strategic (long-range) planning for open-pit coal in steeply dipping seams.
 
-From a topography DXF, seam solid DXFs (one per seam) and an optional pit shell, it:
+The app is being rebuilt **one checked step at a time** (the earlier all-in-one version is kept on the `archive/v1-full` branch).
+
+**Step 1 (now): ultimate pit limit.** From seam solid DXFs (one per seam), a topography DXF and the design pit shell, it:
 
 1. builds a column model that keeps every seam's hanging wall (HW) and footwall (FW), including repeated seams;
-2. finds the pit limit by maximum closure (same answer as Lerchs-Grossmann), with the footwall wall angle = min(seam dip, cap);
-3. builds nested shells by revenue factor and groups them into phases (pushbacks);
-4. schedules month by month to a coal target, a BCM range and a plant capacity, with a ROM stockpile and blend targets;
-5. reports cash flow, NPV, IRR and payback;
-6. replays the plan on N perturbed seam models (and optional mean-reverting price paths) for P10 / P50 / P90.
+2. cuts it into blocks (settable plan size x bench height) and values every block (revenue, selling, processing, mining, EFH haul);
+3. applies wall slopes: highwall angle from bench face angle and safety bench; footwall angle = min(local bedding dip, limit) where the beds dip;
+4. finds the pit limit by maximum closure (min cut; same pit as Lerchs-Grossmann);
+5. compares it with the design pit shell (BCM, coal, ROM, clean, strip ratio, value), in a cross-section where any block can be clicked to see its calculation, and in 3D;
+6. checks the solver on a small 2D section against the Lerchs-Grossmann dynamic programme (Check example tab).
 
-Everything runs in the browser. DXF files and settings never leave the computer.
-The full method, every formula and its course source are in [docs/methodology.md](docs/methodology.md) (also the Methodology tab in the app).
+Everything runs in the browser. Every formula and its course source are in [docs/methodology.md](docs/methodology.md) (also the Methodology tab in the app).
 
 ## Run
 
 ```
 npm install
-npm run dev      # http://localhost:5173
-npm test         # unit tests (max-flow vs Dinic, DXF round trip, slopes, NPV/IRR)
+npm run dev      # http://localhost:5173 (load a site model .json.gz on the Data tab)
+npm test         # unit tests (min cut vs Dinic, 2D DP = max closure, block value, EFH, slopes, DXF)
 npm run build
 ```
 
-`scripts/run.ts` runs the whole pipeline on the synthetic demo in Node (`npx tsx scripts/run.ts`).
+`npx tsx scripts/lg.ts site-model.json.gz site-inputs.json [--key=value ...]` runs the pit limit in Node and prints the comparison.
 
 ## Data
 
-The demo deposit is synthetic. Default settings are generic placeholders, not site values.
-Keep site parameters in an exported settings file on your own computer (Settings → Export / Import).
+Default inputs are generic placeholders, not site values. Site models and site inputs are kept outside the repo; a site build embeds them encrypted behind a password.

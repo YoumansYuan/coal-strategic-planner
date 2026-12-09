@@ -1,63 +1,41 @@
 # Methodology
 
-This page explains every step the planner takes, from the DXF files to the yearly plan, NPV and the P10/P50/P90 risk band.
-For each step it gives the formulas the code actually uses, where in the code they live, and which course or reference they come from.
-It is written so that a mine planner can check every number by hand.
+This page explains every step of the **pit limit (LG)** run: from the DXF files to the LG pit and its comparison with the design pit shell.
+For each step it gives the formula the code uses, where it lives in the code, and the course or reference it comes from.
+It is written so that a mine planner can check every number by hand. In the app, click any block in the cross-section to see these formulas with that block's numbers.
+
+The app is being rebuilt one step at a time. **Step 1 (this page) is the ultimate pit limit only.** Scheduling, phases and uncertainty come later, each checked before the next one is added.
 
 Course references use these short names:
 
 | Short name | Course / source |
 |---|---|
-| **413** | MIME413 Strategic Mine Planning under Uncertainty (Dimitrakopoulos), Fall 2025, incl. course notes Appendix C (Lerchs-Grossmann) and Ch. 10-11 |
-| **425** | MIME425 Orebody Modelling and Geostatistics, Fall 2025 |
+| **413** | MIME413 Strategic Mine Planning under Uncertainty (Dimitrakopoulos), Fall 2025, incl. course notes Appendix C (Lerchs-Grossmann) |
 | **419** | MIME419 Surface Mining, Summer 2025 |
-| **325** | MIME325 Mineral Industry Economics, Winter 2025 |
-| **329** | MIME329 Mining Geology, Fall 2024 (resource estimation, GSC Paper 88-21) |
+| **329** | MIME329 Mining Geology, Fall 2024 (coal block-and-strip, GSC Paper 88-21) |
 | **330** | MIME330 Mining Geotechnics, Fall 2024 |
-| **FACC300** | Engineering Economy, Winter 2026 |
+
+All money is CAD. Every input below is editable on the **Inputs** tab.
 
 ---
 
 ## 0. The flow in one picture
 
 ```
- Topo DXF ─┐
- Pit shell DXF (optional) ─┤
- Seam solid DXFs (one per seam) ─┤──► 1. Column model (HW/FW intervals per column)
- Seam table (density, yield, quality, blend group) ─┘            │
-                                                                 ▼
-                                    2. Block model (column × bench, coal t per seam)
-                                                                 │
- Prices, costs, recovery ─────────────────────────────► 3. Block value at revenue factor RF
-                                                                 │
- Wall angles, FW rule ───────────────────────────────► 4. Slope precedence arcs
-                                                                 │
-                                                                 ▼
-                                    5. Pit limit = max closure (same answer as LG)
-                                    6. Nested shells (RF = 0.30 … 1.20)
-                                    7. Phases = best grouping of shells
-                                                                 │
- Coal target, BCM range, plant capacity, blend ──────► 8. Monthly schedule + stockpile + blend
-                                                                 │
- Tax, capex, discount rate ──────────────────────────► 9. Cash flow, NPV, IRR, payback
-                                                                 │
- σ(HW), σ(thickness), σ(quality), range, price model ─► 10. N realizations → P10 / P50 / P90
-                                                                 │
- Penalty priority, geological discount, panel size ──► 11. Stochastic SA re-schedules panels
-                                                           over all realizations (COSMO-style)
+seam solids (DXF) ─┐
+topo (DXF) ────────┼─► column model ─► blocks (column x bench) ─► block value
+design shell (DXF) ┘                         │                        │
+                                             ▼                        ▼
+                               local bedding dip ─► slope rules ─► max closure (min cut) ─► LG pit
+                                                                                              │
+                                                          design shell blocks ─► compare ◄────┘
 ```
-
-The order (pit limit → pushbacks → schedule) is the conventional "sequential" approach taught in **413** L3-L6 and used by Whittle.
-Step 10 measures the risk of that plan, as in the Risk Analysis Tool exercise of **413** Project Part 2.
-
-**Role of Lerchs-Grossmann (max closure).** LG is not the main optimiser of the schedule. It gives (a) the largest economic shell that limits the search, (b) nested shells and phases used to build the starting plan, and (c) the conventional plan that everything else is compared against.
-Step 11 then does what COSMO does (**413** L9-L11, Goodfellow and Dimitrakopoulos 2016): it moves panels between years to maximise **expected** NPV over all realizations with soft penalties on targets, keeping slopes as hard constraints. LG works on one deterministic model and ignores time, so a schedule that comes from LG shells alone cannot manage geological risk.
 
 ---
 
 ## 1. Inputs and the column model
 
-**Code:** `src/core/dxf.ts`, `src/core/importer.ts`
+**Code:** `src/core/dxf.ts`, `src/core/importer.ts`, `scripts/siteModel.ts`
 
 ### 1.0 Large sites: the compact site model
 
@@ -70,7 +48,7 @@ The 3D view uses separate **display surfaces** (`scripts/siteMesh.ts`): the HW o
 | Input | DXF content | What the app does |
 |---|---|---|
 | Topography | 3DFACE triangles or a polyface mesh (contour points also accepted) | Highest crossing per column = topo elevation |
-| Pit shell (design mode) | Surface triangles | Highest crossing per column = pit floor |
+| Design pit shell | Surface triangles | Highest crossing per column = design pit floor (for comparison only) |
 | Seam solid (one file per seam) | Closed triangulated solid | Pairs of crossings per column = [FW, HW] intervals |
 
 Everything is in the project coordinate system (m). All data stays in the browser; nothing is uploaded.
@@ -81,7 +59,7 @@ A regular plan grid with cell size $\Delta$ (default 25 m) covers the topo exten
 
 $$x_i = x_0 + (i + \tfrac12)\Delta,\qquad y_j = y_0 + (j + \tfrac12)\Delta$$
 
-Each grid cell is a **column**. Smaller $\Delta$ gives more detail but the pit solver gets slower (roughly with the square).
+Each grid cell is a **column**.
 
 ### 1.3 Vertical ray casting
 
@@ -109,501 +87,177 @@ Crossings closer than 1 mm (shared triangle edges) are merged first. The HW is c
 > Why this matters: a regular block model averages a 3 m seam dipping at 25° into 15 m blocks as a low "grade".
 > Here every block carries the exact coal volume of each seam, so the seams stay seams. This is the main difference from LG on a regular block model.
 
-### 1.5 Seam dip
-
-The dip used by the footwall rule is estimated by a least-squares plane $z = a + bx + cy$ through HW points of the most extensive seam:
-
-$$\begin{bmatrix} S_{xx} & S_{xy}\\ S_{xy} & S_{yy}\end{bmatrix}\begin{bmatrix} b\\ c\end{bmatrix} = \begin{bmatrix} S_{xz}\\ S_{yz}\end{bmatrix},\qquad
-\text{dip} = \arctan\sqrt{b^2 + c^2},\qquad \text{dip azimuth} = \operatorname{atan2}(-b, -c)$$
-
-($S_{xy} = \sum (x - \bar x)(y - \bar y)$ and so on). You can overwrite both values in Settings.
-
 ---
 
-## 2. Block model
+## 2. Blocks
 
-**Code:** `src/core/blockModel.ts`, `src/core/content.ts`
+**Code:** `src/core/blocks.ts` (`buildBlocks`, `regrid`)
 
-### 2.1 Blocks
+### 2.1 Block size
 
-A block is one column × one bench slab. Benches are aligned so that a bench toe sits on the **bench reference elevation** $z_{ref}$ (Settings; e.g. 2105 m gives toes at 2105 ± 15 n):
+Blocks are square in plan, side $\Delta_b$ (Inputs: block size), and one bench high, $h$. Bench toes are at
 
-$$z_{base} = z_{ref} - \left\lceil \frac{z_{ref} - (z_{min} - h)}{h} \right\rceil h,\qquad \text{bench } k = [z_{base} + kh,\ z_{base} + (k+1)h]$$
+$$z_{toe} = z_{ref} + n\,h,\qquad n = \dots,-2,-1,0,1,2,\dots$$
 
-with bench height $h$ (default 15 m). The block top is clipped to topography and, in design mode, the block bottom to the pit shell.
-Blocks thinner than $0.05h$ are dropped, and blocks deeper than *max depth* below topo are not modelled.
+If $\Delta_b$ differs from the site model's column size, each block column takes the topo, design shell and seam intervals of the model column under its centre (nearest column). Smaller blocks than the model columns add no geological detail; rebuild the site model at a finer cell for that.
 
-$$V_{block} = (\min(z_{top}, z_{topo}) - \max(z_{bot}, z_{floor}))\,\Delta^2 \quad [\text{BCM}]$$
+### 2.2 Vertical range
 
-### 2.2 Coal in a block (per seam)
+Every column holds blocks from one common bottom up to its topo:
 
-For seam $s$ with intervals $[f_q, h_q]$:
+$$z_{bottom} = \max\big(\min_{\text{all seams, columns}} FW,\ \ z_{top,max} - D_{max}\big)$$
 
-$$t_s = \sum_q \max\big(0,\ \min(h_q, z_{top}) - \max(f_q, z_{bot})\big)\qquad
-C_s = t_s\,\Delta^2\,\rho_s \quad [\text{in-situ t}]$$
+rounded down to a bench toe ($D_{max}$ = max depth). Blocks under columns with no coal are kept so the walls next to the coal are modelled. The top block of a column is cut by the topo (kept if at least 5% of a bench high).
 
-Coal volume $V_{coal} = \sum_s t_s \Delta^2$, waste volume $V_{waste} = V_{block} - V_{coal}$.
-This is the "volume × density" tonnage of **329** (traditional resource estimation) done exactly on each column, the same idea as the block-and-strip database of **329** Assignment 4.
+### 2.3 Coal in a block
 
-### 2.3 ROM and clean coal
+For a block from $z_b$ to $z_t$ in column $c$ with plan area $A = \Delta_b^2$:
 
-With mining recovery $r_m$, out-of-seam dilution $d$ (mass fraction of ROM), and plant yield $Y_s$ per seam:
+$$V = A\,(z_t - z_b)\qquad V_{coal} = A \sum_{\text{seams}}\sum_{\text{intervals}} \max\big(0,\ \min(HW, z_t) - \max(FW, z_b)\big)$$
 
-$$\text{ROM} = \frac{r_m \sum_s C_s}{1 - d},\qquad \text{Clean} = \sum_s r_m\, C_s\, Y_s$$
+Only seam intervals at least $t_{min}$ thick (vertical, in that column) count as coal; thinner ones are waste. This is the block-and-strip idea of **329** (GSC 88-21): exact seam volumes per column, no averaging of thin dipping seams into "grades".
 
-**One coal or per seam (Settings → Coal properties).** For high-level planning every seam can use one density $\rho_c$ and one yield $Y$ (default: switched to "all seams", $\rho_c$ = 1.3 t/m³). Ticking *Use per-seam density, yield and quality* switches to the seam table values $\rho_s, Y_s, q_s$. With blending switched off (Settings → Blend targets), the blend terms drop out of the schedule, the flags and the stochastic objective, so all coal is one product.
-
-### 2.4 Quality and blend groups
-
-Each seam has one quality value per parameter (Ash %, VM %, CSN, S %…) on a clean basis, and a blend group (e.g. HCC, PCI).
-Quality of a group is the clean-tonne weighted mean, which is how a blend of products averages:
-
-$$q_{g} = \frac{\sum_{s \in g} \text{Clean}_s\, q_s}{\sum_{s \in g} \text{Clean}_s}$$
-
-This weighted mean is the same linear blending rule as in **413** L6 (blending constraints) and **419** bed-blending.
+The run-time estimate on the Inputs tab counts these blocks: measured time grows with about blocks$^{1.8}$ (the min cut dominates), and the estimate is corrected after each run in your browser.
 
 ---
 
 ## 3. Block value
 
-**Code:** `blockEconomics()` in `src/core/blockModel.ts`
+**Code:** `src/core/blocks.ts` (`blockValue`) · **413** Appendix C (block economic value)
 
-The block value follows **413** Appendix C (Whittle's parametric form):
+| Step | Formula |
+|---|---|
+| In-situ coal | $T = V_{coal}\,\rho$ |
+| ROM | $R = T\,r / (1 - d)$ (recovery $r$, dilution $d$ as a share of ROM) |
+| Clean coal | $C = R\,Y$ (plant yield $Y$ = clean t per ROM t) |
+| Revenue | $C \times P_{USD} \times FX$ |
+| Selling cost | $C \times c_{sell}$ (rail, port) |
+| Processing cost | $R \times c_{proc}$ |
+| Mining cost | $V \times c_{mine}$ (drill, blast, load, dump; no haul) |
+| Haul cost | $c_{truck}\,\big(V_{coal}\,r\,E_{coal} + (V - V_{coal}\,r)\,E_{waste}\big)$ |
+| **Block value** | revenue − selling − processing − mining − haul |
 
-$$v = \big[\text{metal}\cdot\text{recovery}\cdot\text{price} - \text{ore}\cdot\text{cost}_p\big] - \text{rock}\cdot\text{cost}_m$$
+No royalty is taken off: the BC Mineral Tax is a tax on profit (net proceeds), so it does not move the pit limit. No fixed costs and no discounting at this step (they belong to the schedule).
 
-For coal, "metal × recovery" becomes clean tonnes, "ore" becomes ROM tonnes and "rock" becomes BCM:
+### 3.1 Haul by equivalent flat haul (EFH)
 
-$$v(RF) = RF\cdot \text{Clean}\cdot P_{net} \;-\; \text{ROM}\cdot C_p \;-\; V_{block}\cdot C_m(z)$$
+Haul cost is $c_{truck}$ per BCM per EFH km. A loaded truck moves from the block's mid-height $z_{mid}$ to the plant elevation (coal) or the waste dump elevation (waste), by benches:
 
-$$P_{net} = P\,(1 - \text{royalty}) - C_{sell}\qquad
-C_m(z) = C_{m,0} + \delta_h \cdot \max\!\left(0, \frac{z_{ref} - z_{mid}}{h}\right)$$
+$$n = (z_{to} - z_{mid}) / h,\qquad E_{lift} = \begin{cases} n\,e_1 & 0 \le n \le 1\\ e_1 + (n - 1)\,e_2 & n > 1\\ |n|\,e_{down} & n < 0 \text{ (loaded downhill)}\end{cases}$$
 
-* $P$ = clean coal price ($/t), $C_{sell}$ = rail, port and other selling costs ($/clean t), royalty as % of revenue.
-* $C_p$ = processing cost ($/ROM t).
-* $C_m(z)$ = mining cost ($/BCM) plus a haul increment $\delta_h$ for each bench below the reference (pit exit / dump) elevation.
-  This is a simple stand-in for an equivalent-flat-haul (EFH) cost: deeper blocks cost more to haul up.
-* $RF$ = revenue factor (step 6). At $RF = 1$ this is the true block value.
+($e_1$ = EFH of the first bench climbed, $e_2$ = EFH of each further bench, $e_{down}$ = EFH per bench down). Then a flat leg:
+
+$$E_{coal} = E_{lift}(z_{plant})/1000 + L_{plant},\qquad E_{waste} = E_{lift}(z_{dump})/1000 + L_{dump}$$
+
+$L_{plant}$ (km) changes linearly from the north end to the south end of the coal (Inputs: plant distance north / south).
+
+The pit is mined top down, so by the time a block is mined the ground above it is gone: the haul does not climb over the original topo. The real pit exit and ramps are not designed at this step; the same rule values the LG and the design pit, so the comparison stays fair.
 
 ---
 
 ## 4. Wall slopes and precedence
 
-**Code:** `src/core/precedence.ts`
+**Code:** `src/core/slopes.ts`
 
-### 4.1 Overall slope from bench geometry (419)
+### 4.1 Highwall angle from bench geometry (419)
 
-The app works with one **overall** angle per direction. If you start from bench design, compute it as in **419** (geometric considerations):
+$$\theta_{HW} = \arctan\frac{h}{h/\tan\alpha_{face} + b}$$
 
-$$\theta_{overall} = \arctan\frac{n\,H}{(n-1)\,b + \sum w_{ramp} + n\,H/\tan\alpha_{face}}$$
+with bench face angle $\alpha_{face}$ and safety bench width $b$ (**419** geometric considerations, inter-ramp angle without ramps). Used on the highwall and end walls.
 
-with $n$ benches of height $H$, catch-bench width $b$, ramp widths $w_{ramp}$ and bench face angle $\alpha_{face}$.
-Without ramps this is the inter-ramp angle (IRA). Catch-bench width from crest loss: $b = B - H/\tan\beta$.
+### 4.2 Local bedding dip
 
-### 4.2 Footwall rule
+For every seam, the HW surface gives a gradient by central differences $(\partial z/\partial x,\ \partial z/\partial y)$. The gradients of all seams in a column are averaged (as vectors), columns without seams are filled from their neighbours, and the field is smoothed with a 5 × 5 moving average. Then
 
-On the footwall, the wall must not undercut bedding, so the wall angle is limited by the seam dip:
+$$\text{dip} = \arctan\sqrt{g_x^2 + g_y^2},\qquad \text{dip direction} = \operatorname{atan2}(-g_x, -g_y)$$
 
-$$\theta_{FW} = \min(\text{dip},\ \theta_{FW,cap})$$
+This follows the folds: each place gets its own dip.
 
-Other directions (HW, end walls) use the overall angle $\theta_{ov}$. Between the two, the horizontal set-back per bench is blended by direction:
+### 4.3 Footwall rule
 
-$$w(\phi) = \cos^2(\phi - \phi_{updip})\ \text{if } |\phi - \phi_{updip}| < 90°,\ \text{else } 0$$
+A wall that dips the same way as the beds must not undercut them (**330** planar sliding), so
 
-$$\cot\theta(\phi) = \frac{w}{\tan\theta_{FW}} + \frac{1 - w}{\tan\theta_{ov}}$$
+$$\theta_{FW} = \min(\text{local dip},\ \theta_{FW,max})$$
 
-$\phi$ is the plan direction from a block to a block it needs above. Pointing up-dip, the wall between them dips the same way as the seams, so it is a footwall.
-Interpolating the set-back (cot) instead of the angle keeps the pit cone smooth.
+on walls facing down-dip. Where the beds dip less than $\theta_{FW,rule}$ (Inputs: "FW rule from dip"), they can't slide out of the wall, and the HW angle is used all round. Between the footwall direction and the others, the set-back per bench is blended by direction $\phi$ (from a block to a block it needs above):
 
-### 4.3 Precedence pattern (minimum arcs)
+$$w(\phi) = \cos^2(\phi - \phi_{updip})\ \text{if } |\phi - \phi_{updip}| < 90°,\ \text{else } 0,\qquad \cot\theta(\phi) = \frac{w}{\tan\theta_{FW}} + \frac{1 - w}{\tan\theta_{HW}}$$
+
+To keep the number of patterns small, $\theta_{FW}$ is rounded **down** to a 2.5° step (flatter = safer) and the up-dip direction to one of 8 directions.
+
+### 4.4 Precedence pattern (minimum arcs)
 
 Block $(i, j, k)$ needs block $(i + \Delta i, j + \Delta j, k + l)$ if
 
-$$\sqrt{\Delta i^2 + \Delta j^2}\;\Delta \;\le\; l\cdot\frac{h}{\tan\theta(\phi)}\qquad l = 1 \dots L$$
+$$\sqrt{\Delta i^2 + \Delta j^2}\;\Delta_b \;\le\; l\cdot\frac{h}{\tan\theta(\phi)},\qquad l = 1 \dots L$$
 
-That cone has thousands of offsets. Because "needs" is transitive (A needs B, B needs C ⇒ A needs C), the app keeps only offsets that cannot be reached by chaining offsets already kept.
-This is Whittle's arc-chaining idea in **413** Appendix C ("of the order of 50 arcs per block for about one degree accuracy"). With $L = 6$ levels the demo uses 27 arcs per block.
+"Needs" is transitive, so only offsets that can't be reached by chaining offsets already kept are stored (**413** Appendix C, Whittle's arc chaining). Each block uses the pattern of its own column.
 
-Blocks outside the permit, or blocks whose cone leaves the model edge, are **forbidden**, and so is every block that needs a forbidden block.
+A block whose cone reaches outside the model, where the model edge still has ground, can't be mined (the ground there is unknown), and neither can any block that needs it.
 
 ---
 
 ## 5. Pit limit: maximum closure (= Lerchs-Grossmann)
 
-**Code:** `src/core/maxflow.ts`, `src/core/pitShells.ts`
+**Code:** `src/core/maxflow.ts`, `src/core/lg.ts`
 
 ### 5.1 The problem (413 L3, Appendix C)
 
 Choose $x_b \in \{0, 1\}$ (mine block $b$ or not) to
 
-$$\max \sum_b v_b\,x_b\quad\text{s.t.}\quad x_b \le x_u\ \ \text{for every arc } b \to u\ (\text{b needs u})$$
+$$\max \sum_b v_b\,x_b\quad\text{s.t.}\quad x_b \le x_u\ \ \text{for every arc } b \to u\ (b \text{ needs } u)$$
 
-A set of blocks that satisfies all arcs is a **closure**. The best closure is the ultimate pit. Lerchs and Grossmann (1965) solved it with a tree algorithm.
+A set of blocks that satisfies all arcs is a **closure**; the best closure is the ultimate pit. Lerchs and Grossmann (1965) solved it with a tree algorithm.
 
 ### 5.2 How the app solves it (Picard 1976, 419 maximum flow)
 
-Build a network: source $s$, sink $t$,
-
-* $s \to b$ with capacity $v_b$ if $v_b > 0$ (coal-bearing blocks),
-* $b \to t$ with capacity $-v_b$ if $v_b < 0$ (waste),
-* $b \to u$ with capacity $\infty$ for every precedence arc.
-
-The minimum $s$–$t$ cut gives the pit: the pit is the set of blocks on the source side, and
+Network: source $s$, sink $t$; $s \to b$ with capacity $v_b$ if $v_b > 0$; $b \to t$ with capacity $-v_b$ if $v_b < 0$; $b \to u$ with capacity $\infty$ for every arc. The minimum $s$–$t$ cut gives the pit (the source side), and
 
 $$\text{pit value} = \sum_{v_b > 0} v_b \;-\; \text{min cut}$$
 
-Any finite cut can never cut an $\infty$ arc, so the source side is always a valid closure. Min cut and LG give **exactly the same pit**; this is the "maximum flow / pseudoflow" family in **419**, which is what modern software (e.g. pseudoflow in Whittle and MinePlan) uses.
+A finite cut never cuts an $\infty$ arc, so the source side is always a valid pit. Min cut and LG give **exactly the same pit**; this is the maximum flow / pseudoflow family in **419**, used by current commercial pit optimisers.
 
-The solver is highest-label push-relabel (Goldberg-Tarjan) with global relabelling and the gap heuristic, stopped after phase 1 (enough to read the cut). A test checks it against a second algorithm (Dinic) on random graphs.
+The solver is highest-label push-relabel (Goldberg-Tarjan) with global relabelling and the gap heuristic, stopped after phase 1. Tests check it against Dinic's algorithm on random graphs.
 
----
+**Smaller graph, same answer.** A block that no positive block needs (directly or through others) can never improve the pit, so only the slope cones of the positive blocks go into the solve.
 
-## 6. Nested pit shells (revenue factors)
+### 5.3 The check example (2D dynamic programme)
 
-**Code:** `nestedShells()` in `src/core/pitShells.ts`
+The **Check example** tab solves a small section two ways:
 
-Following Whittle (**413** L3, Appendix C), the pit is solved for a range of revenue factors
+1. **Lerchs-Grossmann 2D dynamic programme** (1965): with 45° walls on square blocks, neighbouring column depths differ by at most one row. With $M(i, d)$ = value of column $i$ mined to row $d$,
+$$P(i, d) = M(i, d) + \max\big(P(i{-}1, d{-}1),\ P(i{-}1, d),\ P(i{-}1, d{+}1)\big)$$
+and the pit is traced back from the best $P$ of the last column. Outside the section counts as not mined, so the first and last columns can only be one row deep.
+2. **Max closure** with the same rules, by the app's solver.
 
-$$RF = RF_{min},\ RF_{min} + \Delta RF,\ \dots,\ RF_{max}\quad(\text{default } 0.30 \dots 1.20,\ \text{step } 0.05)$$
-
-using $v_b(RF) = RF\cdot\text{Revenue}_b - \text{Cost}_b$. Lower RF ⇒ only the best coal pays ⇒ a smaller pit.
-The pits are nested (a smaller RF pit lies inside a larger one), so each solve starts from the blocks of the previous, larger shell, which makes later solves fast.
-Identical consecutive pits are merged. Each block gets the index of the smallest shell that contains it.
-
-**Pit by pit graph.** For every shell $S$ as the final pit, the app reports:
-
-* undiscounted value $\sum_{b \in S} v_b(1)$,
-* **best case**: mine shells one after another (each shell is its own pushback),
-* **worst case**: mine the whole pit bench by bench (one pushback).
-
-The real schedule falls between these two curves, as in Whittle and **413** Project Part 1.
-
-**Design mode.** If you upload a designed pit shell, blocks below it are not modelled, the design pit is the outermost shell, and nested shells are still built inside it for phase design.
+Both must give the same value (and, without ties, the same pit). You can edit the values and redo the DP in Excel from the CSV.
 
 ---
 
-## 7. Phase (pushback) design
+## 6. Comparison with the design pit shell
 
-**Code:** `src/core/phases.ts`
+**Code:** `src/core/lg.ts`
 
-Shell increments $0 \dots F$ (F = the shell at RF = 1, or the design pit) are grouped into $P$ consecutive phases.
-There are $2^{F}$ possible groupings (the Milawa / pushback selection idea in **413**). The app enumerates groupings with
-
-* $P_{min} \le P \le P_{max}$ phases,
-* every phase except possibly the last $\ge$ minimum phase size (Mbcm), which plays the role of a minimum pushback width,
-
-and keeps the grouping with the highest **specified-case NPV**:
-
-$$NPV_{spec} = \sum_{\text{phases}}\ \sum_{\text{benches, top down}} \frac{V_{k}}{(1 + r)^{\,t_k + \Delta t_k/2}}\qquad
-\Delta t_k = \max\!\left(\frac{BCM_k}{BCM_{max}},\ \frac{\text{Coal}_k}{\text{Coal target}}\right)$$
-
-Each bench of a phase takes as long as its binding limit (fleet BCM or coal target), and its value is discounted to the middle of that time.
-Aggregation to a (shell increment × bench) table makes each evaluation take microseconds.
-
-### 7.1 Strip phases (for in-pit backfill)
-
-Nested-shell phases deepen the whole pit together, so a column reaches the final floor only near the end of the mine and there is little room to backfill. **Strips mode** is the terrace / strip-mining layout (**419** strip mining): the final pit is cut across an advance direction $az$ into $N$ strips of equal BCM, using the plan position of each column
-
-$$t_c = x_c \sin az + y_c \cos az$$
-
-Phase $k$ = the slope closure of strips $1 \dots k$ minus phase $k-1$: every block of strip $k$ plus every in-pit block it needs above it through the precedence pattern (section 4.3). So each cumulative phase is a valid pit and each strip is mined to the floor before the advance moves on, opening void behind it. With direction "auto" the app tries 8 directions (every 45°) and keeps the one with the least waste that has no room (section 9.1), then the highest NPV.
+A block is in the **design** pit if its mid-height is at or above the design shell surface in its column. Both pits are valued with the same blocks and inputs and reported as total BCM, waste BCM, in-situ coal t, ROM t, clean t, strip ratio (waste BCM / ROM t) and value, plus the blocks in both, LG only and design only. The cross-section shows the topo, the design shell (dashed) and the LG pit outline; the 3D view shows the LG pit surface with the seams.
 
 ---
 
-## 8. Monthly schedule
+## 7. Limits of step 1 (honest list)
 
-**Code:** `src/core/schedule.ts`
-
-### 8.1 Target formulation (413 L6)
-
-The conventional open-pit scheduling MIP from **413** L6 is
-
-$$\max \sum_t \sum_i \frac{v_i}{(1 + r)^t}\, x_{it}$$
-
-subject to
-
-$$\sum_t x_{it} \le 1\ \ (\text{reserve}),\qquad PC_{min} \le \sum_i O_i x_{it} \le PC_{max}\ \ (\text{plant}),\qquad MC_{min} \le \sum_i T_i x_{it} \le MC_{max}\ \ (\text{mining})$$
-
-$$\sum_i (g_i - G_{max})\,O_i\,x_{it} \le 0,\quad \sum_i (g_i - G_{min})\,O_i\,x_{it} \ge 0\ \ (\text{blending}),\qquad x_{jt} \le \sum_{\tau \le t} x_{k\tau}\ \ (\text{slope})$$
-
-Version 1 uses a fast **heuristic** that respects the same constraints at phase and bench level. A MILP solve (HiGHS in the browser) is on the roadmap and will use the heuristic as its starting solution.
-
-### 8.2 Order of extraction
-
-* Inside a phase: bench by bench from the top; inside a bench, blocks advance along the chosen azimuth.
-* Between phases: phase $p$ may work bench $k$ only if every inner phase $q < p$ is at bench $k - \text{lag}$ or deeper (vertical lag between pushbacks, **413** Appendix C: cutbacks overlap but the inner one stays ahead).
-
-### 8.3 Each month
-
-Let $T_m$ = coal target / 12 (clean or ROM), $B_{max,m}$ = BCM max / 12.
-
-1. **Coal first.** Mine from the innermost available phase, then the next, until mined + stockpiled coal reaches $T_m$, never exceeding $B_{max,m}$. Blocks can be split (fractions), so the target is met exactly when possible.
-2. **Pre-strip.** Keep mining (outer phases first) until the month's BCM reaches the desired rate $B^*$.
-
-The desired rate is reset at the start of each year by a **levelled stripping** look-ahead. Walking the remaining blocks in the order they will be mined, let $B(h)$ = BCM needed to expose $h$ years of coal:
-
-$$B^* = \operatorname{clamp}\!\left(\max_{h} \frac{B(h)}{h},\ BCM_{min},\ BCM_{max}\right)$$
-
-Moving at least this rate means coal never waits for stripping, and the stripping ratio stays steady instead of high-grading the first years (**419** strip-ratio discussion: overall, marginal and periodic SR).
-
-### 8.4 Plant and ROM stockpile
-
-All mined ROM joins a well-mixed stockpile pool. The plant feed is
-
-$$\text{Feed} = \min\!\left(\frac{PC_{max}}{12},\ \text{Pool ROM},\ \text{ROM needed for } T_m\right),\qquad
-\text{ROM needed} = T_m\cdot\frac{\text{Pool ROM}}{\text{Pool units}}$$
-
-The rest stays on the stockpile. Reclaimed tonnes (feed − ROM mined this month, if positive) pay a rehandle cost. When mining ends, the stockpile is drained.
-
-### 8.5 Blending
-
-Group quality of the feed is the clean-weighted mean (2.4). Each year is checked against **target ± tolerance**:
-
-$$|q_{g,t} - q_{target}| \le \text{tol}$$
-
-Years outside the band are flagged. (In the MIP this is the pair of linear blending constraints above.)
-
-### 8.6 Reported ratios (419)
-
-$$SR_t = \frac{\text{waste BCM}_t}{\text{ROM t}_t}\qquad
-SR_{BE} = \frac{\text{net value per t of coal}}{\text{waste cost per BCM}}$$
-
-Example from **419**: $SR_{BE} = (75 \times 0.85 - 15)/10 = 4.875$. Years with $SR_t$ far above the break-even ratio are where margin disappears.
-
-### 8.7 Yearly material limits
-
-The yearly min / max (Settings, *Apply yearly material limits*) can count **total material** or **waste only**. Switched off, the coal target alone sets the rate and the stripping follows the levelled look-ahead (8.3).
+* One price and one set of costs: no revenue factors, nested shells or schedule yet.
+* Haul is a lift by benches to the plant or dump elevation plus a flat leg; real ramps, exits and dump lifts are not designed.
+* Blocks are whole benches; the design shell is compared at block mid-height.
+* The FW rule needs the geotech's confirmation of the "FW rule from dip" threshold.
+* No boundary DXF (permit, infrastructure): the model edge is the only limit.
 
 ---
 
-## 9. Cash flow and NPV
-
-**Code:** `src/core/economics.ts`
-
-Per year $t$ (end-of-year convention):
-
-$$\text{Revenue}_t = \text{Clean}_t \cdot P_{net}$$
-
-$$\text{Margin}_t = \text{Revenue}_t - \text{Mining}_t - \text{Processing}_t - \text{Rehandle}_t - F\cdot a_t$$
-
-$F$ is the fixed site cost per year (overheads, camp, admin, fleet ownership that does not scale with tonnes). $a_t = 1$ in years with mining or plant feed (BCM > 0 or ROM fed > 1 kt), else 0. Without it, a schedule that stretches the mine over more years would look free.
-
-$$D = \frac{\text{Capex}_0}{\text{Life}}\ \ (\text{straight line})\qquad \text{Tax}_t = \tau\cdot\max(0,\ \text{Margin}_t - D - \text{Capex}_{sus,t})$$
-
-$$CF_t = \text{Margin}_t - \text{Capex}_{sus,t} - \text{Tax}_t\qquad(\text{closure cost added to Capex in the last year})$$
-
-$$NPV = -\text{Capex}_0 + \sum_{t=1}^{N} \frac{CF_t}{(1 + r)^t}$$
-
-* **IRR**: the $r$ with $NPV(r) = 0$, found by bisection (null if the cash flow never changes sign).
-* **Payback**: first time the cumulative cash flow becomes positive, interpolated within the year.
-* Present-worth factor $(P/F, i, N) = (1 + i)^{-N}$ (**FACC300** formula sheet; **325** discounting, Dowd 1994).
-* The discount rate is an input. **325** L8 shows how to set it: WACC with the cost of equity from CAPM, $R_i = R_f + \beta_i (R_m - R_f)$.
-
-### 9.1 Waste dumping: ex-pit dumps and in-pit backfill
-
-**Code:** `src/core/dump.ts`. Inputs: topo, dump toe outlines (closed polylines in a DXF), the final pit and the schedule. Works for any site.
-
-**Ex-pit dump room.** Inside a toe outline the dump rises from the toe (topo at the outline) at the overall spoil face angle $\beta$ up to the crest elevation $z_{crest}$ (0 = highest point of the toe line):
-
-$$z_{dump}(c) = \min\!\Big(z_{crest},\ \min_{b \in \text{toe}} \big[z_{topo}(b) + d(c, b)\tan\beta\big]\Big),\qquad
-\text{Room} = \sum_c \max\big(0,\ z_{dump}(c) - z_{topo}(c)\big)\,\Delta^2\ \ [\text{LCM}]$$
-
-The minimum over cones is computed with a two-pass chamfer distance transform (8 neighbours, steps $\Delta$ and $\sqrt2\Delta$). Cells inside the final pit are left out of the dump.
-
-**In-pit void.** A column is open for backfill once every in-pit block in it is mined; its floor $z_{floor}$ is the bottom of its lowest block. At the end of year $y$, with $O_y$ = in-pit columns not yet mined out (the active pit), the backfill top is
-
-$$z_{fill}(c) = \min\!\Big(z_{topo}(c) - \delta,\ z_{max},\ \min_{o \in O_y}\big[z_{floor}(o) + (d(c,o) - s)\tan\beta\big]\Big)$$
-
-with standoff $s$ from the active pit, offset $\delta$ below the original topo and optional cap $z_{max}$. The spoil face therefore never stands over ground that is still to be mined. The open void is
-
-$$V_y = \sum_{c\ \text{mined out by}\ y} \max\big(0,\ z_{fill}(c) - z_{floor}(c)\big)\,\Delta^2$$
-
-**Yearly placement.** Waste LCM $W_y = \text{waste BCM}_y \times$ swell. Void opened by the end of year $y-1$ is usable in year $y$:
-
-$$\text{In-pit}_y = \min\!\Big(W_y,\ V_{y-1} - \sum_{\tau<y}\text{In-pit}_\tau\Big),\qquad \text{Ex-pit}_y = \min\big(W_y - \text{In-pit}_y,\ \text{Room left}\big)$$
-
-and the rest is reported as waste with no room. In-pit waste goes to the open void nearest to the year's mining first.
-
-**Waste haul.** Each year, from the centroid $(x_s, y_s, z_s)$ of the waste mined that year to the centroid of where it is placed (in-pit fill that year, or the ex-pit dump volume at its current fill height):
-
-$$EFH = f_{road}\sqrt{\Delta x^2 + \Delta y^2} + \frac{\max(0, \Delta z)}{h} E_{up} + \frac{\max(0, -\Delta z)}{h} E_{down}$$
-
-$$\text{Haul cost}_y = \frac{c_{truck}}{1000}\left(\frac{\text{In-pit}_y}{s}\,EFH_{in} + \frac{\text{Ex-pit}_y + \text{No room}_y}{s}\,EFH_{ex}\right)$$
-
-with road factor $f_{road}$, EFH per bench climbed / descended $E_{up}, E_{down}$, truck cost $c_{truck}$ in dollars per BCM per EFH km and swell $s$. The haul cost is added to the year's mining cost; waste blocks then pay only the base mining cost (the per-bench haul increment stays on coal). For the 3D view the in-pit waste fills columns in the order they were mined out.
-
----
-
-## 10. Uncertainty: seam realizations and price
-
-**Code:** `src/core/stochastic.ts`
-
-The geology model is not exact. Instead of one "average" model, the app makes $N$ equally probable versions of it (realizations) and runs the **same** mining plan through each one.
-This is the risk analysis of a conventional schedule in **413** (Dimitrakopoulos et al. 2002; Project Part 2, Risk Analysis Tool) and **425** Ch. 10 (simulations in mine planning).
-
-### 10.1 Correlated random fields (425)
-
-Errors are spatially correlated: if the HW is 3 m too high here, it is probably also too high 50 m away.
-A unit-variance Gaussian field is made by the moving-average (convolution) method:
-
-$$Y(\mathbf{x}) = \sqrt{1 - c_0}\;\frac{1}{\sqrt{n_K}}\sum_{\mathbf{u} \in K} \varepsilon(\mathbf{x} + \mathbf{u}) \;+\; \sqrt{c_0}\;\varepsilon'(\mathbf{x}),\qquad \varepsilon, \varepsilon' \sim N(0, 1)$$
-
-$K$ is a disk of diameter = correlation range, $n_K$ its number of cells, $c_0$ a small nugget (5%).
-The covariance of $Y$ is the area of overlap of two disks, which falls to zero at the range: the "circular" model, close to the spherical model used in the **425** variogram labs:
-
-$$\gamma(h) = c_0 + (1 - c_0)\left[\tfrac32 \tfrac{h}{a} - \tfrac12 \left(\tfrac{h}{a}\right)^3\right],\ h \le a$$
-
-These are **unconditional** fields: they perturb the uploaded model, they are not conditioned to drillholes. When drillhole data is available, sequential Gaussian simulation (**425** Ch. 6: normal-score transform → random path → simple kriging mean and variance → draw → back-transform) or LU simulation ($\mathbf{y} = \mathbf{L}\mathbf{w}$ with $\mathbf{C} = \mathbf{L}\mathbf{L}^T$) can replace this step without changing the rest of the app.
-
-### 10.2 Perturbing each seam
-
-For each seam and column, with fields $Z_c$ (shared by all seams), $Z_h, Z_t, Z_q$ (per seam), and correlation $\rho = 0.7$ between seam HW errors:
-
-$$HW' = HW + \sigma_{HW}\left(\sqrt{\rho}\,Z_c + \sqrt{1 - \rho}\,Z_h\right)$$
-
-$$T' = T\cdot\max\!\left(0,\ 1 + \sigma_T\,Z_t\right),\qquad FW' = HW' - T',\qquad HW' \le z_{topo}$$
-
-$$q' = q\cdot\max\!\left(0.5,\ 1 + \sigma_q\,Z_q\right)$$
-
-The shared term $Z_c$ moves seams together (structural error: the whole sequence is a bit higher or lower); the seam terms move them apart.
-
-### 10.3 Price paths (325)
-
-Optional mean-reverting price (**325** L5, commodity price simulation):
-
-$$dx_t = \kappa(\theta - x_t)\,dt + \sigma\,x_t\,dz_t,\qquad dz = \varepsilon\sqrt{dt}$$
-
-discretised yearly ($dt = 1$): $x_{t+1} = x_t + \kappa(\theta - x_t) + \sigma\,x_t\,\varepsilon_t$, with $\theta$ = base price.
-$\kappa$ is the speed of return to the long-term mean (the **325** gold example used $\kappa = 0.55$, $\sigma = 0.115$). Geometric Brownian motion $\Delta S / S = \mu\Delta t + \sigma\varepsilon\sqrt{\Delta t}$ is the alternative without reversion.
-
-### 10.4 Outputs
-
-For each realization the fixed mining trace (block, fraction, month) is replayed with the new block contents: tonnes, quality, stockpile, cash flow and NPV are recomputed.
-The app reports per year the 10th, 50th and 90th percentiles (P10, P50, P90), the probability of meeting the coal target, and the probability that blend quality is inside tolerance.
-
-> **Flaw of averages** (**413** L1): NPV of the average model ≠ average NPV of the realizations. The base case usually sits above P50, because the plan was optimised for the base model.
-
-### 10.5 From measuring risk to optimising under it
-
-Section 10 **measures** the risk of one fixed plan. Section 11 **optimises** the plan under the same realizations.
-
----
-
-## 11. Optimising under uncertainty (COSMO-style stochastic annealing)
-
-**Code:** `src/core/stochasticOpt.ts` (Uncertainty tab → *Optimise under uncertainty*)
-
-This follows the simultaneous stochastic optimisation of mining complexes taught in **413** L9-L11 and Project Parts 3-5 (COSMO, Goodfellow and Dimitrakopoulos 2016): the extraction sequence is **one** decision shared by all realizations; tonnes, stockpile, blend and cash flow are **scenario dependent**.
-
-### 11.1 Panels (scheduling units)
-
-A block-by-block annealing over $10^5$ blocks is too slow in a browser, so blocks are grouped:
-
-$$\text{panel} = \text{phase} \times \text{bench} \times \text{plan tile of } \lceil \text{panel size}/\Delta x \rceil^2 \text{ columns}$$
-
-Only blocks inside the largest nested shell (RF max) are used. Phases inside the RF = 1 pit keep their numbers; blocks between RF = 1 and RF max form an extra "expansion" phase that the optimiser may mine or leave.
-Panel precedence comes from the block slope arcs (section 4.3): panel $a$ needs panel $u$ if any block of $a$ has an arc to a block of $u$. Slopes are therefore **hard** constraints:
-
-$$y_u \le y_a\qquad\text{for every } a \text{ and every } u \in \text{needs}(a)$$
-
-where $y_a \in \{1, \dots, Y\}$ is the mining year of panel $a$, or $Y + 1$ = not mined.
-
-### 11.2 Objective
-
-For each training realization $s = 1 \dots S$ and year $t$, panel totals (BCM, waste, ROM, clean, mining cost, clean per blend group, clean × quality) are summed over the panels with $y_a = t$. The year then goes through the same well-mixed ROM stockpile as section 8.4:
-
-$$\text{pool}_{s,t} = \text{stock}_{s,t-1} + \text{mined}_{s,t},\qquad \text{feed}_{s,t} = \min\!\left(\text{cap},\ \text{ROM}^{pool}_{s,t},\ \text{ROM for target}\right)$$
-
-$$CF_{s,t} = \text{Clean}^{fed}_{s,t}\,P^{net}_{s,t} - \text{Mining}_{s,t} - C_p\,\text{feed}_{s,t} - C_{rh}\,\text{reclaim}_{s,t} - F\,a_t$$
-
-$$\max\ \frac{1}{S}\sum_{s=1}^{S}\left[\sum_{t=1}^{Y}\frac{CF_{s,t}}{(1+r)^{t}} \;-\; \sum_{t=1}^{Y}\frac{\text{Pen}_{s,t}}{(1+d_g)^{t-1}}\right] + \text{value of stock left at the end}$$
-
-with soft-constraint penalties (**413** L10 two-stage SIP, L11 COSMO):
-
-$$\text{Pen}_{s,t} = c_{coal}\,(T - \text{Coal}^{fed}_{s,t})^+ + c_{over}\,(B_{s,t} - B_{max})^+ + c_{under}\,(B_{min} - B_{s,t})^+ + \sum_{\text{blend}} c_{blend}\,\text{Clean}^{fed}_{g}\,\left(|q_{g} - q^*| - \text{tol}\right)^+$$
-
-Default penalty costs, all multiplied by the **target priority** $\pi$ (0.5 relaxed, 1 normal, 3 strict) and with $P_{net}$ the base net price:
-
-| Penalty | Default |
-|---|---|
-| $c_{coal}$, per t short of the target | $0.5\,\pi\,P_{net}$ |
-| $c_{over}$, per BCM above the fleet maximum | $1.5\,\pi\,C_m$ |
-| $c_{under}$, per BCM below the minimum (idle fleet) | $0.5\,\pi\,C_m$ |
-| $c_{blend}$, per clean t per quality unit outside the band | $0.25\,\pi\,P_{net} / \max(0.1, \text{tol})$ |
-
-Penalties are discounted **only** by the geological risk discount rate $d_g$, not by the financial rate: with $d_g = 10\%$ a shortfall in year 1 costs more than one in year 10, so the optimiser protects the early years, where the geology is best known and the money matters most (**413** L10, Ramazan and Dimitrakopoulos).
-The mine life runs from year 1 to the last year with mining ($t \le t_{last}$); idle years inside the life pay $F$ and count as missing the BCM minimum, so the optimiser cannot "pause" the mine to push stripping out.
-
-### 11.3 Simulated annealing (413 L11)
-
-1. **Start** from the conventional plan: $y_a$ = year in which the last block of panel $a$ is finished, then pushed down so slopes hold.
-2. **Move**: pick a random panel and shift it $\pm 1$ or $\pm 2$ years (5% of moves drop it from the plan; an unmined panel is tried in one of the last 3 years). When a panel moves earlier, every panel it needs that is later is pulled to the same year; when it moves later, every panel that needs it is pushed. This cascade keeps the move slope-feasible (moves over 400 panels are rejected).
-3. **Accept** if the objective improves, else with probability $\exp(\Delta f / T)$ (Metropolis).
-4. **Temperature**: $T_0$ is set so that the median worsening move is accepted with probability 0.1; $T$ falls geometrically to $10^{-3}$ of the median worsening over the run. COSMO uses the same idea (an acceptance probability instead of a raw temperature).
-5. **Restart** from the best plan every 5% of the moves.
-6. **Clean-up**: sparse tail years (< 50% of the BCM minimum) are folded into the last full year.
-
-Each move only changes years $\ge t_0$, the earliest old or new year of the moved panels, so the stockpile state and value of earlier years are cached per realization and only the tail is recomputed (all years if the mine life changes). On the demo this is about 30 s for 150 000 moves and 20 realizations.
-
-### 11.4 Three plans, fair comparison
-
-| Plan | How it is made |
-|---|---|
-| Conventional | LG shells → phases → heuristic schedule (sections 5-8) |
-| Deterministic SA | the same annealing on the base model only ($S = 1$) |
-| Stochastic SA | the annealing on $S$ training realizations |
-
-All three are then replayed (section 10.4) on $N$ **new** test realizations (a different random seed), so a plan is not scored on the scenarios it was tuned to. The app reports $E[NPV]$, P10/P50/P90, $P(\text{coal} \ge 98\%\ T)$ and $P(\text{blend in tolerance})$, and the value of the stochastic solution:
-
-$$VSS = E[NPV]_{\text{stochastic SA}} - E[NPV]_{\text{deterministic SA}}$$
-
-Comparing against the deterministic SA (not the conventional plan) isolates the value of using the realizations from the value of the better search method (**413** L10, $VSS = ESS - EVS$).
-
-What COSMO does that this app does not (yet): destination and processing-stream decisions per block cluster, several pits and processors, multiple products with their own markets, and capital decisions. Coal has one destination (plant via stockpile), so extraction timing is the main decision here.
-
----
-
-## 12. Flags the app raises
-
-| Flag | Rule |
-|---|---|
-| Coal below target | Year (not the last) with coal < 98% of target |
-| BCM below minimum | Year (not the last) with BCM < 98% of BCM min (not enough working faces) |
-| Blend outside tolerance | $\lvert q - q_{target}\rvert > \text{tol}$ for a blend spec |
-| Horizon too short | Final pit not mined out by the horizon |
-| Ex-pit dumps full | First year with waste that fits neither in-pit nor in the ex-pit dumps |
-
----
-
-## 13. Limits of version 1 (honest list)
-
-* Phases are grouped nested shells; they are not yet smoothed to a minimum mining width in plan or checked for ramp access. Use the phase outlines as a guide for design in Hexagon.
-* The conventional schedule is a heuristic and the stochastic schedule is simulated annealing: both are good plans, not proven optima (MILP planned).
-* The stochastic optimiser works on panels, not single blocks, so it does not change the pit limit inside a panel.
-* Haul cost is a per-bench proxy, not a haul road network.
-* Uncertainty fields are unconditional (not tied to drillholes).
-* Waste haul distances to the ex-pit dumps and in-pit are not costed yet; the in-pit / ex-pit split is a volume balance.
-
----
-
-## 14. Course source index
+## 8. Course source index
 
 | Step | Source |
 |---|---|
-| Column model, seam tonnage | 329 L8 (traditional estimation), 329 Assignment 4 (coal block-and-strip, GSC 88-21) |
-| Block value | 413 Appendix C (Whittle block value), 413 L3 |
-| Slopes, bench geometry | 419 geometric considerations, 330 slope stability, site FW rule |
-| Arc chaining | 413 Appendix C (Whittle 1988) |
+| Column model, seam tonnage | 329 (traditional estimation, coal block-and-strip, GSC 88-21) |
+| Block value | 413 Appendix C, 413 L3 |
+| Slopes, bench geometry | 419 geometric considerations, 330 slope stability |
+| Arc chaining | 413 Appendix C (Whittle) |
 | Max closure / LG | 413 L3 + Appendix C (Lerchs-Grossmann 1965), 419 (maximum flow, pseudoflow), Picard 1976 |
-| Nested shells, pit-by-pit | 413 L3, 413 Project Part 1 (Whittle) |
-| Pushbacks | 413 L8 (pushback design), Appendix C (cutbacks) |
-| Scheduling MIP | 413 L6 (conventional OP scheduling) |
-| Stripping ratios | 419 strip mining, production rates |
-| Blending | 413 L6-L7, 419 bed blending |
-| NPV, IRR, tax | 325 L8, FACC300 LN 1-8 and formula sheet |
-| Price simulation | 325 L5 (GBM, mean reversion) |
-| Random fields, SGS, LU | 425 Ch. 3, 5, 6; Labs 1-11 |
-| Risk of a schedule | 413 L1-L2, Project Part 2; 425 Ch. 10 |
-| Stochastic optimisation | 413 L6-L11 (SIP, geological risk discount, VSS), 413 Project Parts 3-5 (COSMO) |
-| Simulated annealing, COSMO | 413 L11; Goodfellow and Dimitrakopoulos 2016 (Applied Soft Computing) |
-| Fixed site cost | 325 L8 (fixed vs variable costs), FACC300 |

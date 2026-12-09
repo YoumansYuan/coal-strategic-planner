@@ -1,6 +1,6 @@
-import type { Deposit, Grid, Seam, Surface } from './types';
+import type { Grid, Surface } from './types';
 import type { DxfFile, Tri } from './dxf';
-import { fillHoles, fitDip, newSurface } from './grid';
+import { fillHoles, newSurface } from './grid';
 
 /** All triangles of a DXF (optionally of some layers). */
 export function trisOf(f: DxfFile, layers?: string[]): Tri[] {
@@ -89,67 +89,4 @@ export function gridFor(bboxes: DxfFile['bbox'][], dx: number): Grid {
   const x0 = Math.floor(xmin / dx) * dx;
   const y0 = Math.floor(ymin / dx) * dx;
   return { x0, y0, dx, nx: Math.ceil((xmax - x0) / dx), ny: Math.ceil((ymax - y0) / dx) };
-}
-
-export interface SeamInput {
-  name: string;
-  dxf: DxfFile;
-  density: number;
-  yield: number;
-  group: string;
-  quality: Record<string, number>;
-  color: string;
-}
-
-/** Build a deposit from parsed DXFs. Grid covers the topo extent (seams are clipped to topo). */
-export function depositFromDxf(
-  name: string,
-  topo: DxfFile,
-  seamsIn: SeamInput[],
-  dx: number,
-  pit?: DxfFile,
-): { deposit: Deposit; dip: number; dipAzimuth: number; warnings: string[] } {
-  const warnings: string[] = [];
-  const grid = gridFor([topo.bbox], dx);
-  const cells = grid.nx * grid.ny;
-  if (cells > 2_000_000) warnings.push(`Grid has ${cells.toLocaleString()} columns; use a larger cell size.`);
-  const t = surfaceFrom(grid, topo);
-  const seams: Seam[] = seamsIn.map((s) => {
-    const iv = intervalsFromSolid(grid, s.dxf).map((list, c) => {
-      const out: number[] = [];
-      for (let q = 0; q + 1 < list.length; q += 2) {
-        const hw = Math.min(list[q + 1], t[c]);
-        if (hw > list[q]) out.push(list[q], hw);
-      }
-      return out;
-    });
-    const n = iv.filter((l) => l.length).length;
-    if (!n) warnings.push(`Seam ${s.name}: no closed solid found inside the topo extent (check that it is a 3DFACE/polyface solid).`);
-    return { name: s.name, density: s.density, yield: s.yield, group: s.group, quality: s.quality, color: s.color, intervals: iv };
-  });
-  let pitShell: Surface | undefined;
-  if (pit) {
-    pitShell = surfaceFrom(grid, pit, false);
-  }
-  // seam dip from the HW of the thickest seam
-  const xs: number[] = [], ys: number[] = [], zs: number[] = [];
-  const main = seams.reduce((a, s) => (count(s) > count(a) ? s : a), seams[0]);
-  if (main)
-    main.intervals.forEach((l, c) => {
-      if (!l.length || c % 7) return;
-      const i = c % grid.nx;
-      const j = (c - i) / grid.nx;
-      xs.push(grid.x0 + (i + 0.5) * dx);
-      ys.push(grid.y0 + (j + 0.5) * dx);
-      zs.push(l[l.length - 1]);
-    });
-  const { dip, azimuth } = fitDip(xs, ys, zs);
-  const qualityNames = [...new Set(seamsIn.flatMap((s) => Object.keys(s.quality)))];
-  return { deposit: { name, grid, topo: t, pitShell, seams, qualityNames }, dip, dipAzimuth: azimuth, warnings };
-}
-
-function count(s: Seam) {
-  let n = 0;
-  for (const l of s.intervals) if (l.length) n++;
-  return n;
 }

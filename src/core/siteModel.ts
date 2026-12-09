@@ -1,7 +1,5 @@
-import type { Settings } from './types';
-import type { Deposit, DumpArea, Grid, Seam } from './types';
+import type { Deposit, DumpArea, Grid, Inputs, Seam } from './types';
 import type { DxfFile } from './dxf';
-import { fitDip } from './grid';
 
 /**
  * Compact site model: the result of reading the DXFs once (grid, surfaces, per-seam FW/HW intervals per column).
@@ -16,7 +14,7 @@ export interface SiteModel {
   pitShell: string | null;
   seams: { name: string; cols: string; n: string; z: string }[]; // base64 Int32 column ids, Uint8 interval count, Float32 [fw, hw]...
   /** Optional site settings preset, added only to the private encrypted build (never committed). */
-  settings?: Partial<Settings>;
+  settings?: Partial<Inputs>;
   /** ex-pit dump toe outlines */
   dumps?: DumpArea[];
 }
@@ -30,14 +28,6 @@ export function dumpsFromDxf(f: DxfFile, name: string): DumpArea[] {
     y: l.map((p) => Math.round(p.y * 100) / 100),
     z: l.map((p) => Math.round(p.z * 100) / 100),
   }));
-}
-
-export interface SeamProps {
-  name: string;
-  density: number;
-  yield: number;
-  group: string;
-  quality: Record<string, number>;
 }
 
 /** Distinct colours for many seams: golden-angle hue steps, alternating lightness. */
@@ -98,19 +88,13 @@ export function unpackSeam(g: Grid, s: SiteModel['seams'][number]): number[][] {
   return out;
 }
 
-export function defaultSeamProps(name: string, qualityNames: string[]): SeamProps {
-  return { name, density: 1.45, yield: 0.65, group: 'HCC', quality: Object.fromEntries(qualityNames.map((q) => [q, 0])) };
-}
-
-/** Build a Deposit from a site model. Seams are clipped to topo; seam dip is fitted to the HW of the largest seam. */
-export function depositFromSite(m: SiteModel, props: SeamProps[], qualityNames: string[]): { deposit: Deposit; dip: number; dipAzimuth: number } {
+/** Build a Deposit from a site model. Seam intervals are clipped to the topo. */
+export function depositFromSite(m: SiteModel): Deposit {
   const g = m.grid;
   if (!m.topo) throw new Error('This site model has no topography yet. Add a topo DXF to the site model.');
   const topo = Float64Array.from(f32Of(m.topo));
   const pitShell = m.pitShell ? Float64Array.from(f32Of(m.pitShell)) : undefined;
-  const byName = new Map(props.map((p) => [p.name, p]));
   const seams: Seam[] = m.seams.map((s, i) => {
-    const p = byName.get(s.name) ?? defaultSeamProps(s.name, qualityNames);
     const iv = unpackSeam(g, s).map((l, c) => {
       const out: number[] = [];
       for (let q = 0; q + 1 < l.length; q += 2) {
@@ -119,25 +103,9 @@ export function depositFromSite(m: SiteModel, props: SeamProps[], qualityNames: 
       }
       return out;
     });
-    return { name: s.name, density: p.density, yield: p.yield, group: p.group, quality: p.quality, color: seamColor(i), intervals: iv };
+    return { name: s.name, color: seamColor(i), intervals: iv };
   });
-  const main = seams.reduce((a, s) => (count(s) > count(a) ? s : a), seams[0]);
-  const xs: number[] = [], ys: number[] = [], zs: number[] = [];
-  main?.intervals.forEach((l, c) => {
-    if (!l.length || c % 7) return;
-    const i = c % g.nx;
-    xs.push(g.x0 + (i + 0.5) * g.dx);
-    ys.push(g.y0 + ((c - i) / g.nx + 0.5) * g.dx);
-    zs.push(l[l.length - 1]);
-  });
-  const { dip, azimuth } = fitDip(xs, ys, zs);
-  return { deposit: { name: m.name, grid: g, topo, pitShell, seams, qualityNames, dumps: m.dumps }, dip, dipAzimuth: azimuth };
-}
-
-function count(s: Seam) {
-  let n = 0;
-  for (const l of s.intervals) if (l.length) n++;
-  return n;
+  return { name: m.name, grid: g, topo, pitShell, seams };
 }
 
 // --- password encryption (AES-GCM, key from PBKDF2-SHA256). Works in browsers and Node 20+. ---

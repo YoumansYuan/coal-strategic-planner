@@ -1,0 +1,343 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { BlockValue, Grid, Inputs } from '../core/types';
+import type { PitStats, SectionData } from '../core/lg';
+import { SeamViewer } from './SeamViewer';
+import type { LoadedSite } from './site';
+import { fmtTime } from './format';
+
+export interface LgSummary {
+  grid: Grid;
+  lg: PitStats;
+  design: PitStats | null;
+  both: PitStats;
+  lgOnly: PitStats;
+  designOnly: PitStats;
+  counts: { blocks: number; solved: number; arcs: number; forbidden: number; positive: number };
+  times: { blocks: number; slopes: number; arcs: number; solve: number; total: number };
+  hw: number;
+  patterns: number;
+  fwCols: number;
+  cols: number;
+  surface: Float64Array;
+  plan: Uint8Array;
+  nz: number;
+  zBase: number;
+}
+
+interface BlockInfo {
+  b: number; v: BlockValue; zBot: number; zTop: number; zMid: number; crest: number; design: number; thinBcm: number; plantKm: number;
+  dip: number; dipAz: number; fw: number; upDip: number; arcs: number; inLg: boolean; inDesign: boolean; forbidden: boolean;
+}
+type Msg = { type: string; [k: string]: unknown };
+
+const n0 = (x: number) => Math.round(x).toLocaleString();
+const n1 = (x: number, d = 1) => x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const Mx = (x: number, d = 1) => n1(x / 1e6, d);
+
+export function PitPanel({ res, inp, site, ask, subscribe, busy }: {
+  res: LgSummary; inp: Inputs; site: LoadedSite; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean;
+}) {
+  const g = res.grid;
+  // default section: the E-W row with the most LG pit columns
+  const bestRow = useMemo(() => {
+    let best = 0, bj = Math.floor(g.ny / 2);
+    for (let j = 0; j < g.ny; j++) {
+      let n = 0;
+      for (let i = 0; i < g.nx; i++) if (res.plan[j * g.nx + i] & 2) n++;
+      if (n > best) { best = n; bj = j; }
+    }
+    return bj;
+  }, [res, g]);
+  const [axis, setAxis] = useState<'ew' | 'ns'>('ew');
+  const [index, setIndex] = useState(bestRow);
+  const [sec, setSec] = useState<SectionData | null>(null);
+  const [info, setInfo] = useState<BlockInfo | null>(null);
+  const [colour, setColour] = useState<'value' | 'coal'>('value');
+  useEffect(() => { setIndex(axis === 'ew' ? bestRow : Math.floor(g.nx / 2)); }, [res]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => subscribe((m) => {
+    if (m.type === 'section') setSec(m.sec as SectionData);
+    if (m.type === 'block') setInfo(m.info as BlockInfo);
+  }), [subscribe]);
+  useEffect(() => { if (!busy) ask({ type: 'section', axis, index }); }, [axis, index, res, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setInfo(null), [res]);
+
+  const rows: [string, PitStats | null, string][] = [
+    ['LG pit', res.lg, 'max-closure pit with these inputs'],
+    ['Design pit shell', res.design, 'blocks with centre above the Hexagon shell'],
+    ['In both', res.both, ''],
+    ['LG only', res.lgOnly, 'LG takes, design leaves'],
+    ['Design only', res.designOnly, 'design takes, LG leaves'],
+  ];
+  const t = res.times;
+  const lgSurf = useMemo(() => ({ grid: g, z: res.surface }), [res, g]);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="card">
+        <h2>LG pit vs design pit shell</h2>
+        <table className="t">
+          <thead><tr><th>Pit</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>Coal Mt (in-situ)</th><th>ROM Mt</th><th>Clean Mt</th><th>SR (BCM/ROM t)</th><th>Value $M (undiscounted)</th><th></th></tr></thead>
+          <tbody>
+            {rows.map(([l, s, note]) => s && (
+              <tr key={l} style={{ fontWeight: l === 'LG pit' || l === 'Design pit shell' ? 650 : undefined }}>
+                <td>{l}</td><td>{n0(s.blocks)}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.coalT)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td>
+                <td>{s.romT > 0 ? s.sr.toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="muted" style={{ marginBottom: 0 }}>
+          Value = sum of block values (revenue − selling − processing − mining − haul), no discounting, no fixed costs, no tax. Both pits are valued with the same blocks and inputs.
+          Run: {n0(res.counts.blocks)} blocks, {n0(res.counts.positive)} with positive value, {n0(res.counts.solved)} in their slope cones solved with {n0(res.counts.arcs)} precedence arcs;
+          {' '}{n0(res.counts.forbidden)} blocks can't be mined because their slope would need ground outside the model.
+          HW {res.hw.toFixed(1)}°, FW rule on {Math.round((100 * res.fwCols) / res.cols)}% of columns ({res.patterns} slope patterns).
+          Time {fmtTime(t.total / 1000)} (blocks {fmtTime(t.blocks / 1000)}, slopes {fmtTime((t.slopes + t.arcs) / 1000)}, min cut {fmtTime(t.solve / 1000)}).
+        </p>
+      </div>
+
+      <div className="card">
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 }}>
+          <h2 style={{ margin: 0 }}>Cross-section</h2>
+          <div className="seg">
+            <button className={axis === 'ew' ? 'on' : ''} onClick={() => { setAxis('ew'); setIndex(bestRow); }}>West → East</button>
+            <button className={axis === 'ns' ? 'on' : ''} onClick={() => { setAxis('ns'); setIndex(Math.floor(g.nx / 2)); }}>South → North</button>
+          </div>
+          <input type="range" min={0} max={(axis === 'ew' ? g.ny : g.nx) - 1} value={index} onChange={(e) => setIndex(Number(e.target.value))} style={{ flex: 1 }} />
+          <span className="muted">section {index + 1} of {axis === 'ew' ? g.ny : g.nx} ({(index * g.dx).toFixed(0)} m from the {axis === 'ew' ? 'south' : 'west'} edge of the model)</span>
+          <div className="seg">
+            <button className={colour === 'value' ? 'on' : ''} onClick={() => setColour('value')}>Colour by value</button>
+            <button className={colour === 'coal' ? 'on' : ''} onClick={() => setColour('coal')}>Coal / waste</button>
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr 380px', gap: 12 }}>
+          <PlanMap res={res} axis={axis} index={index} onPick={(i, j) => setIndex(axis === 'ew' ? j : i)} />
+          {sec ? <SectionCanvas sec={sec} colour={colour} picked={info?.b ?? -1} onPick={(b) => ask({ type: 'block', b })} /> : <div className="muted">Loading section…</div>}
+          <BlockPanel info={info} inp={inp} />
+        </div>
+        <div className="legend">
+          {colour === 'value'
+            ? <><span><i style={{ background: '#2e8b57' }} />positive value</span><span><i style={{ background: '#c0504d' }} />negative value (darker = more)</span></>
+            : <><span><i style={{ background: '#222' }} />coal (≥ min thickness)</span><span><i style={{ background: '#c9b48a' }} />waste</span></>}
+          <span><i style={{ background: '#999', opacity: 0.4 }} />faded = outside the LG pit</span>
+          <span><i style={{ background: '#7a7a7a' }} />grey = can't be mined (slope needs ground outside the model)</span>
+          <span><i style={{ background: '#e0663a' }} />LG pit outline</span>
+          <span><i style={{ background: '#3a7bd5' }} />design pit shell</span>
+          <span><i style={{ background: '#4caf50' }} />topo</span>
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>3D: LG pit with seams, topo and the design shell</h2>
+        <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} lgPit={lgSurf} />
+      </div>
+    </div>
+  );
+}
+
+/** Plan of the model: which columns each pit takes. Click to move the section. North is up. */
+function PlanMap({ res, axis, index, onPick }: { res: LgSummary; axis: 'ew' | 'ns'; index: number; onPick: (i: number, j: number) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const g = res.grid;
+  const W = 260;
+  const s = W / g.nx;
+  const H = Math.round(g.ny * s);
+  useEffect(() => {
+    const cv = ref.current!;
+    const ctx = cv.getContext('2d')!;
+    const img = ctx.createImageData(g.nx, g.ny);
+    for (let j = 0; j < g.ny; j++)
+      for (let i = 0; i < g.nx; i++) {
+        const v = res.plan[j * g.nx + i];
+        const p = ((g.ny - 1 - j) * g.nx + i) * 4;
+        const c = v === 3 ? [224, 130, 80] : v === 2 ? [200, 60, 40] : v === 1 ? [90, 130, 200] : [235, 232, 225];
+        img.data.set([...c, 255], p);
+      }
+    const off = new OffscreenCanvas(g.nx, g.ny);
+    off.getContext('2d')!.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(off, 0, 0, W, H);
+    ctx.strokeStyle = '#111';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    if (axis === 'ew') { const y = (g.ny - 1 - index + 0.5) * s; ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    else { const x = (index + 0.5) * s; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    ctx.stroke();
+  }, [res, axis, index, g, s, H]);
+  return (
+    <div>
+      <canvas ref={ref} width={W} height={H} style={{ width: W, height: H, cursor: 'crosshair', border: '1px solid var(--line)' }}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          onPick(Math.floor((e.clientX - r.left) / s), g.ny - 1 - Math.floor((e.clientY - r.top) / s));
+        }} />
+      <div className="legend" style={{ fontSize: 11 }}>
+        <span><i style={{ background: 'rgb(224,130,80)' }} />both</span><span><i style={{ background: 'rgb(200,60,40)' }} />LG only</span><span><i style={{ background: 'rgb(90,130,200)' }} />design only</span>
+      </div>
+      <p className="muted" style={{ fontSize: 11 }}>North up. Click to move the section. Coordinates are hidden in this build.</p>
+    </div>
+  );
+}
+
+function SectionCanvas({ sec, colour, picked, onPick }: { sec: SectionData; colour: 'value' | 'coal'; picked: number; onPick: (b: number) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const W = 900, H = 460, PAD = 40;
+  // extent: columns with blocks in either pit (or coal), plus a margin
+  const view = useMemo(() => {
+    let p0 = Infinity, p1 = -Infinity, zLo = Infinity, zHi = -Infinity;
+    for (let q = 0; q < sec.pos.length; q++)
+      if (sec.flags[q] & 11) {
+        p0 = Math.min(p0, sec.pos[q]); p1 = Math.max(p1, sec.pos[q]);
+        zLo = Math.min(zLo, sec.zBase + sec.k[q] * sec.bh);
+      }
+    if (!Number.isFinite(p0)) { p0 = 0; p1 = sec.n - 1; }
+    p0 = Math.max(0, p0 - 8); p1 = Math.min(sec.n - 1, p1 + 8);
+    for (let p = p0; p <= p1; p++) if (!Number.isNaN(sec.topo[p])) zHi = Math.max(zHi, sec.topo[p]);
+    if (!Number.isFinite(zLo)) zLo = sec.zBase;
+    zLo -= 2 * sec.bh; zHi += sec.bh;
+    const sx = (W - 2 * PAD) / ((p1 - p0 + 1) * sec.dx);
+    const sz = (H - 2 * PAD) / (zHi - zLo);
+    let vmax = 1;
+    for (let q = 0; q < sec.value.length; q++) if (sec.pos[q] >= p0 && sec.pos[q] <= p1) vmax = Math.max(vmax, Math.abs(sec.value[q]));
+    return { p0, p1, zLo, zHi, sx, sz, vmax };
+  }, [sec]);
+  const X = (p: number) => PAD + (p - view.p0) * sec.dx * view.sx;
+  const Z = (z: number) => H - PAD - (z - view.zLo) * view.sz;
+  useEffect(() => {
+    const ctx = ref.current!.getContext('2d')!;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#fbfaf7';
+    ctx.fillRect(0, 0, W, H);
+    const bw = sec.dx * view.sx;
+    for (let q = 0; q < sec.pos.length; q++) {
+      const p = sec.pos[q];
+      if (p < view.p0 || p > view.p1) continue;
+      const zb = sec.zBase + sec.k[q] * sec.bh;
+      if (zb + sec.bh < view.zLo) continue;
+      const f = sec.flags[q];
+      const top = Math.min(zb + sec.bh, sec.topo[p]);
+      let col: string;
+      if (f & 4) col = '#7a7a7a';
+      else if (colour === 'coal') col = sec.coalFrac[q] > 0 ? `rgb(${Math.round(201 - 170 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(180 - 150 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(138 - 110 * Math.min(1, sec.coalFrac[q] * 2))})` : '#c9b48a';
+      else {
+        const t = Math.min(1, Math.sqrt(Math.abs(sec.value[q]) / view.vmax));
+        col = sec.value[q] >= 0 ? `rgb(${Math.round(200 - 154 * t)},${Math.round(225 - 86 * t)},${Math.round(200 - 113 * t)})` : `rgb(${Math.round(240 - 48 * t)},${Math.round(215 - 135 * t)},${Math.round(205 - 128 * t)})`;
+      }
+      ctx.globalAlpha = f & 1 ? 1 : 0.35;
+      ctx.fillStyle = col;
+      ctx.fillRect(X(p), Z(top), Math.max(1, bw - (bw > 4 ? 0.5 : 0)), Math.max(1, (top - zb) * view.sz - (bw > 4 ? 0.5 : 0)));
+      if (sec.b[q] === picked) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(X(p), Z(top), bw, (top - zb) * view.sz);
+      }
+    }
+    ctx.globalAlpha = 1;
+    const line = (z: (p: number) => number, color: string, width: number, dash: number[] = [], step = false) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      let on = false;
+      for (let p = view.p0; p <= view.p1; p++) {
+        const v = z(p);
+        if (Number.isNaN(v)) { on = false; continue; }
+        if (step) {
+          if (!on) ctx.moveTo(X(p), Z(v)); else ctx.lineTo(X(p), Z(v));
+          ctx.lineTo(X(p + 1), Z(v));
+        } else {
+          const x = X(p + 0.5);
+          if (!on) ctx.moveTo(x, Z(v)); else ctx.lineTo(x, Z(v));
+        }
+        on = true;
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+    line((p) => sec.topo[p], '#4caf50', 2);
+    line((p) => (Number.isNaN(sec.design[p]) || sec.design[p] >= sec.topo[p] - 0.5 ? NaN : sec.design[p]), '#3a7bd5', 2, [6, 4]);
+    line((p) => (Number.isNaN(sec.lgFloor[p]) ? sec.topo[p] : sec.lgFloor[p]), '#e0663a', 2.5, [], true);
+    // axes
+    ctx.fillStyle = '#555';
+    ctx.font = '11px system-ui';
+    ctx.strokeStyle = '#ccc';
+    ctx.lineWidth = 1;
+    const zStep = view.zHi - view.zLo > 600 ? 100 : 50;
+    for (let z = Math.ceil(view.zLo / zStep) * zStep; z <= view.zHi; z += zStep) {
+      ctx.beginPath(); ctx.moveTo(PAD - 4, Z(z)); ctx.lineTo(PAD, Z(z)); ctx.stroke();
+      ctx.fillText(String(z), 2, Z(z) + 4);
+    }
+    const len = (view.p1 - view.p0 + 1) * sec.dx;
+    const dStep = len > 3000 ? 500 : len > 1200 ? 200 : 100;
+    for (let d = 0; d <= len; d += dStep) {
+      const x = PAD + d * view.sx;
+      ctx.beginPath(); ctx.moveTo(x, H - PAD); ctx.lineTo(x, H - PAD + 4); ctx.stroke();
+      ctx.fillText(`${d} m`, x - 10, H - PAD + 16);
+    }
+    const vex = view.sz / view.sx;
+    ctx.fillText(`Elevation (m) · distance along section from its ${sec.axis === 'ew' ? 'west' : 'south'} end of this view · vertical exaggeration ×${vex.toFixed(1)}`, PAD, 14);
+  }, [sec, view, colour, picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <canvas ref={ref} width={W} height={H} style={{ width: '100%', maxWidth: W, cursor: 'pointer', border: '1px solid var(--line)' }}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        const x = ((e.clientX - r.left) * W) / r.width;
+        const y = ((e.clientY - r.top) * H) / r.height;
+        const p = view.p0 + Math.floor((x - PAD) / (sec.dx * view.sx));
+        const z = view.zLo + (H - PAD - y) / view.sz;
+        const k = Math.floor((z - sec.zBase) / sec.bh);
+        for (let q = 0; q < sec.pos.length; q++) if (sec.pos[q] === p && sec.k[q] === k) { onPick(sec.b[q]); return; }
+      }} />
+  );
+}
+
+/** Every step of one block's value, with the numbers. */
+function BlockPanel({ info, inp }: { info: BlockInfo | null; inp: Inputs }) {
+  if (!info) return <div className="muted" style={{ padding: 8 }}>Click a block in the section to see how its value is calculated.</div>;
+  const v = info.v;
+  const A = inp.blockSize * inp.blockSize;
+  const h = info.zTop - info.zBot;
+  const minedBcm = v.coalBcm * inp.recovery;
+  const lift = (zTo: number) => {
+    const n = (zTo - info.zMid) / inp.benchHeight;
+    const m = n >= 0 ? (n <= 1 ? n * inp.efhFirstBench : inp.efhFirstBench + (n - 1) * inp.efhPerBench) : -n * inp.efhDownPerBench;
+    const how = n >= 0
+      ? `${n1(n, 2)} benches up: ${n <= 1 ? `${n1(n, 2)} × ${inp.efhFirstBench}` : `${inp.efhFirstBench} + ${n1(n - 1, 2)} × ${inp.efhPerBench}`}`
+      : `${n1(-n, 2)} benches down × ${inp.efhDownPerBench}`;
+    return { m, how };
+  };
+  const lc = lift(inp.plantElevation);
+  const lw = lift(inp.wasteDumpElevation);
+  const rowsL: [string, string, string][] = [
+    ['Block', `${n1(info.zBot, 0)} to ${n1(info.zTop, 0)} m`, info.forbidden ? "can't be mined (slope needs ground outside the model)" : `${info.inLg ? 'in LG pit' : 'outside LG pit'} · ${info.inDesign ? 'in design shell' : 'outside design shell'}`],
+    ['Volume', `${n0(v.bcm)} BCM`, `${A} m² × ${n1(h, 2)} m`],
+    ['Coal volume', `${n0(v.coalBcm)} BCM`, `seam intersections ≥ ${inp.minThickness} m${info.thinBcm > 0 ? ` (+${n0(info.thinBcm)} BCM thin coal counted as waste)` : ''}`],
+    ['Coal in-situ', `${n0(v.coalT)} t`, `${n0(v.coalBcm)} × ${inp.coalDensity} t/m³`],
+    ['ROM', `${n0(v.romT)} t`, `${n0(v.coalT)} × ${inp.recovery} / (1 − ${inp.dilution})`],
+    ['Clean coal', `${n0(v.cleanT)} t`, `${n0(v.romT)} × ${inp.yieldFrac} yield`],
+    ['Revenue', `$${n0(v.revenue)}`, `${n0(v.cleanT)} × ${inp.priceUsd} USD × ${inp.fx}`],
+    ['− Selling', `$${n0(v.sellingCost)}`, `${n0(v.cleanT)} × ${inp.sellingCost}`],
+    ['− Processing', `$${n0(v.processingCost)}`, `${n0(v.romT)} × ${inp.processingCost}`],
+    ['− Mining', `$${n0(v.miningCost)}`, `${n0(v.bcm)} BCM × ${inp.miningCost}`],
+    ['Coal EFH', `${n1(v.efhCoalKm, 2)} km`, `block mid ${n1(info.zMid, 0)} m to plant ${inp.plantElevation} m: ${lc.how} = ${n0(lc.m)} m, + ${n1(info.plantKm, 2)} km flat to plant`],
+    ['Waste EFH', `${n1(v.efhWasteKm, 2)} km`, `to dump ${inp.wasteDumpElevation} m: ${lw.how} = ${n0(lw.m)} m, + ${inp.wasteSurfaceKm} km flat`],
+    ['− Coal haul', `$${n0(v.coalHaulCost)}`, `${n0(minedBcm)} BCM × ${inp.truckCost} × ${n1(v.efhCoalKm, 2)}`],
+    ['− Waste haul', `$${n0(v.wasteHaulCost)}`, `${n0(v.wasteBcm)} BCM × ${inp.truckCost} × ${n1(v.efhWasteKm, 2)}`],
+    ['= Block value', `$${n0(v.value)}`, ''],
+    ['Slope here', Number.isNaN(info.fw) ? 'HW only' : `FW ${info.fw}°`, `local bedding dip ${n1(info.dip, 1)}° towards ${n0(info.dipAz)}°${Number.isNaN(info.fw) ? ` (< ${inp.fwMinAngle}°, HW angle all round)` : `, FW angle on walls facing ${n0((info.upDip + 180) % 360)}°`} · ${info.arcs} arcs per block`],
+  ];
+  return (
+    <div style={{ fontSize: 12.5 }}>
+      <table className="t">
+        <tbody>
+          {rowsL.map(([a, b, c]) => (
+            <tr key={a} style={{ fontWeight: a.startsWith('=') ? 700 : undefined }}>
+              <td>{a}</td><td>{b}</td><td className="muted" style={{ textAlign: 'left', whiteSpace: 'normal' }}>{c}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted">Costs in CAD. Mined coal BCM = coal BCM × recovery; waste BCM = block BCM − mined coal BCM.</p>
+    </div>
+  );
+}

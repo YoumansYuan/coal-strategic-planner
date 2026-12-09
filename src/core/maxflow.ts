@@ -160,6 +160,19 @@ export function minCutSourceSide(
     cap[b] = 0;
     rev[b] = a;
   }
+  return minCutResidual(N, s, t, start, to, cap, rev);
+}
+
+/** Push-relabel phase 1 on a residual graph in CSR form (start, to, cap, rev = index of the paired reverse edge). */
+export function minCutResidual(
+  N: number,
+  s: number,
+  t: number,
+  start: Int32Array,
+  to: Int32Array,
+  cap: Float64Array,
+  rev: Int32Array,
+): Uint8Array {
   const label = new Int32Array(N);
   const excess = new Float64Array(N);
   const cur = new Int32Array(N);
@@ -344,6 +357,51 @@ export function maxClosure(nTotal: number, nodes: Int32Array, weight: Float64Arr
   const out = new Uint8Array(nTotal);
   for (let q = 0; q < N; q++) if (side[q]) out[nodes[q]] = 1;
   return out;
+}
+
+/**
+ * Max-weight closure when the precedence arcs are already in CSR form over local node numbers 0..N-1:
+ * node v needs adj[start[v]] .. adj[start[v+1]-1]. Builds the residual graph directly (no edge-list copy), which
+ * roughly halves the memory of large pits.
+ */
+export function maxClosureCsr(N: number, weight: Float64Array, start: Int32Array, adj: Int32Array): Uint8Array {
+  const S = N;
+  const T = N + 1;
+  const NN = N + 2;
+  const deg = new Int32Array(NN + 1);
+  for (let v = 0; v < N; v++) {
+    deg[v + 1] += start[v + 1] - start[v];
+    for (let q = start[v]; q < start[v + 1]; q++) deg[adj[q] + 1]++;
+    if (weight[v] > 0) {
+      deg[v + 1]++;
+      deg[S + 1]++;
+    } else if (weight[v] < 0) {
+      deg[v + 1]++;
+      deg[T + 1]++;
+    }
+  }
+  for (let v = 0; v < NN; v++) deg[v + 1] += deg[v];
+  const M2 = deg[NN];
+  const pos = Int32Array.from(deg.subarray(0, NN));
+  const to = new Int32Array(M2);
+  const cap = new Float64Array(M2);
+  const rev = new Int32Array(M2);
+  const link = (u: number, v: number, c: number) => {
+    const a = pos[u]++;
+    const b = pos[v]++;
+    to[a] = v;
+    cap[a] = c;
+    rev[a] = b;
+    to[b] = u;
+    rev[b] = a;
+  };
+  for (let v = 0; v < N; v++) {
+    if (weight[v] > 0) link(S, v, weight[v]);
+    else if (weight[v] < 0) link(v, T, -weight[v]);
+    for (let q = start[v]; q < start[v + 1]; q++) link(v, adj[q], Infinity);
+  }
+  const side = minCutResidual(NN, S, T, deg, to, cap, rev);
+  return side.subarray(0, N);
 }
 
 /** Same closure with Dinic (kept as a cross-check in tests). */

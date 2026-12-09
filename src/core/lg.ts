@@ -1,0 +1,220 @@
+import type { BlockModel, BlockValue, Deposit, Inputs } from './types';
+import { blockValue, buildBlocks, plantDistance, regrid } from './blocks';
+import { buildSlopes, forbiddenBlocks, forEachNeed, type SlopeModel } from './slopes';
+import { maxClosureCsr } from './maxflow';
+
+export interface PitStats {
+  blocks: number;
+  bcm: number;
+  wasteBcm: number;
+  coalT: number; // in-situ coal tonnes (seams >= min thickness)
+  romT: number;
+  cleanT: number;
+  sr: number; // strip ratio, waste BCM / ROM t
+  value: number; // undiscounted, CAD
+}
+
+export interface LgResult {
+  dep: Deposit; // at the run's block size
+  bm: BlockModel;
+  slopes: SlopeModel;
+  value: Float64Array; // block value (CAD)
+  inLg: Uint8Array;
+  inDesign: Uint8Array;
+  forbidden: Uint8Array;
+  /** LG pit floor per column (bottom of the lowest mined block), NaN = not mined */
+  lgFloor: Float64Array;
+  lg: PitStats;
+  design: PitStats | null;
+  both: PitStats;
+  lgOnly: PitStats;
+  designOnly: PitStats;
+  counts: { blocks: number; solved: number; arcs: number; forbidden: number; positive: number };
+  times: { blocks: number; slopes: number; arcs: number; solve: number; total: number };
+}
+
+const emptyStats = (): PitStats => ({ blocks: 0, bcm: 0, wasteBcm: 0, coalT: 0, romT: 0, cleanT: 0, sr: 0, value: 0 });
+
+function add(s: PitStats, v: BlockValue) {
+  s.blocks++;
+  s.bcm += v.bcm;
+  s.wasteBcm += v.wasteBcm;
+  s.coalT += v.coalT;
+  s.romT += v.romT;
+  s.cleanT += v.cleanT;
+  s.value += v.value;
+}
+const finish = (s: PitStats) => ((s.sr = s.romT > 0 ? s.wasteBcm / s.romT : 0), s);
+
+/**
+ * Ultimate pit limit by max closure (same pit as Lerchs-Grossmann).
+ * 1. Blocks (column x bench) and their values.
+ * 2. Slope precedence per column (HW angle, FW angle where beds dip).
+ * 3. Only blocks needed by some positive block can be in the best pit, so the solve is limited to the upward cones
+ *    of the positive blocks (the answer is the same, the graph is much smaller).
+ * 4. Max closure by min cut (push-relabel).
+ */
+export function runLg(dep0: Deposit, inp: Inputs, progress?: (msg: string) => void): LgResult {
+  const t0 = performance.now();
+  const dep = regrid(dep0, inp.blockSize);
+  progress?.('Building blocks');
+  const bm = buildBlocks(dep, inp);
+  const plantKm = plantDistance(dep, inp);
+  const value = new Float64Array(bm.n);
+  for (let b = 0; b < bm.n; b++) value[b] = blockValue(bm, b, dep, inp, plantKm).value;
+  const t1 = performance.now();
+  progress?.(`Slope rules (${bm.n.toLocaleString()} blocks)`);
+  const slopes = buildSlopes(dep, inp);
+  const t2 = performance.now();
+  progress?.('Precedence (slope) rules');
+  const forbidden = forbiddenBlocks(bm, slopes);
+  // upward cones of the positive blocks: local numbers 0..N-1 in the order found
+  const local = new Int32Array(bm.n).fill(-1);
+  const nodes: number[] = [];
+  let positive = 0;
+  for (let b = 0; b < bm.n; b++)
+    if (value[b] > 0 && !forbidden[b]) {
+      positive++;
+      local[b] = nodes.length;
+      nodes.push(b);
+    }
+  for (let q = 0; q < nodes.length; q++)
+    forEachNeed(bm, slopes, nodes[q], (u) => {
+      if (u >= 0 && local[u] < 0) {
+        local[u] = nodes.length;
+        nodes.push(u);
+      }
+    });
+  const N = nodes.length;
+  const start = new Int32Array(N + 1);
+  for (let q = 0; q < N; q++) {
+    let d = 0;
+    forEachNeed(bm, slopes, nodes[q], (u) => u >= 0 && d++);
+    start[q + 1] = start[q] + d;
+  }
+  const adj = new Int32Array(start[N]);
+  for (let q = 0, w = 0; q < N; q++) forEachNeed(bm, slopes, nodes[q], (u) => u >= 0 && (adj[w++] = local[u]));
+  const weight = Float64Array.from(nodes, (b) => value[b]);
+  const t3 = performance.now();
+  progress?.(`Solving max closure (${N.toLocaleString()} blocks, ${adj.length.toLocaleString()} arcs)`);
+  const inLg = new Uint8Array(bm.n);
+  if (N) {
+    const side = maxClosureCsr(N, weight, start, adj);
+    for (let q = 0; q < N; q++) if (side[q]) inLg[nodes[q]] = 1;
+  }
+  const t4 = performance.now();
+
+  // design shell: block mined if its centre is at or above the shell surface
+  const inDesign = new Uint8Array(bm.n);
+  const hasDesign = !!dep.pitShell;
+  if (dep.pitShell)
+    for (let b = 0; b < bm.n; b++) {
+      const sh = dep.pitShell[bm.col[b]];
+      if (!Number.isNaN(sh) && bm.zBase + (bm.k[b] + 0.5) * bm.bh >= sh) inDesign[b] = 1;
+    }
+  const lg = emptyStats(), design = emptyStats(), both = emptyStats(), lgOnly = emptyStats(), designOnly = emptyStats();
+  const lgFloor = new Float64Array(dep.grid.nx * dep.grid.ny).fill(NaN);
+  for (let b = 0; b < bm.n; b++) {
+    const a = inLg[b], d = inDesign[b];
+    if (!a && !d) continue;
+    const v = blockValue(bm, b, dep, inp, plantKm);
+    if (a) {
+      add(lg, v);
+      const z = bm.zBase + bm.k[b] * bm.bh;
+      const c = bm.col[b];
+      if (!(lgFloor[c] <= z)) lgFloor[c] = z;
+    }
+    if (d) add(design, v);
+    if (a && d) add(both, v);
+    else if (a) add(lgOnly, v);
+    else add(designOnly, v);
+  }
+  let nf = 0;
+  for (let b = 0; b < bm.n; b++) nf += forbidden[b];
+  const t5 = performance.now();
+  return {
+    dep,
+    bm,
+    slopes,
+    value,
+    inLg,
+    inDesign,
+    forbidden,
+    lgFloor,
+    lg: finish(lg),
+    design: hasDesign ? finish(design) : null,
+    both: finish(both),
+    lgOnly: finish(lgOnly),
+    designOnly: finish(designOnly),
+    counts: { blocks: bm.n, solved: N, arcs: adj.length, forbidden: nf, positive },
+    times: { blocks: t1 - t0, slopes: t2 - t1, arcs: t3 - t2, solve: t4 - t3, total: t5 - t0 },
+  };
+}
+
+/**
+ * Run-time estimate from the block count. Measured on the real site model in Node (2026-12-09):
+ * 569k blocks (50 m) 5.4 s, 2.26M blocks (25 m) 60 s, i.e. time grows with blocks^1.8 (the min cut dominates).
+ * `scale` corrects for the computer: measured / estimated from the last run in this browser.
+ */
+export function estimateSeconds(blocks: number, scale = 1): number {
+  return 60 * Math.pow(blocks / 2.26e6, 1.8) * scale;
+}
+
+/** LG pit surface for display: pit floor where mined, topo elsewhere. */
+export function pitSurface(r: LgResult): Float64Array {
+  const s = Float64Array.from(r.dep.topo);
+  r.lgFloor.forEach((z, c) => {
+    if (!Number.isNaN(z)) s[c] = z;
+  });
+  return s;
+}
+
+export interface SectionData {
+  axis: 'ew' | 'ns';
+  index: number;
+  n: number; // columns along the section
+  dx: number;
+  zBase: number;
+  bh: number;
+  topo: Float64Array;
+  design: Float64Array; // NaN where no design shell
+  lgFloor: Float64Array;
+  /** blocks along the section: position along (column number), bench, block id, value, flags (1 LG, 2 design, 4 forbidden, 8 has coal) */
+  pos: Int32Array;
+  k: Int32Array;
+  b: Int32Array;
+  value: Float64Array;
+  flags: Uint8Array;
+  /** fraction of the block that is coal */
+  coalFrac: Float32Array;
+}
+
+/** Blocks on one E-W row (index = row, west to east) or N-S column (index = column, south to north). */
+export function section(r: LgResult, axis: 'ew' | 'ns', index: number): SectionData {
+  const g = r.dep.grid;
+  const bm = r.bm;
+  const n = axis === 'ew' ? g.nx : g.ny;
+  const colAt = (p: number) => (axis === 'ew' ? index * g.nx + p : p * g.nx + index);
+  const topo = new Float64Array(n), design = new Float64Array(n), floor = new Float64Array(n);
+  const pos: number[] = [], kk: number[] = [], ids: number[] = [], val: number[] = [], fl: number[] = [], cf: number[] = [];
+  for (let p = 0; p < n; p++) {
+    const c = colAt(p);
+    topo[p] = r.dep.topo[c];
+    design[p] = r.dep.pitShell ? r.dep.pitShell[c] : NaN;
+    floor[p] = r.lgFloor[c];
+    for (let k = 0; k < bm.nz; k++) {
+      const b = bm.id[c * bm.nz + k];
+      if (b < 0) continue;
+      pos.push(p);
+      kk.push(k);
+      ids.push(b);
+      val.push(r.value[b]);
+      fl.push((r.inLg[b] ? 1 : 0) | (r.inDesign[b] ? 2 : 0) | (r.forbidden[b] ? 4 : 0) | (bm.coalBcm[b] > 0 ? 8 : 0));
+      cf.push(bm.coalBcm[b] / bm.bcm[b]);
+    }
+  }
+  return {
+    axis, index, n, dx: g.dx, zBase: bm.zBase, bh: bm.bh, topo, design, lgFloor: floor,
+    pos: Int32Array.from(pos), k: Int32Array.from(kk), b: Int32Array.from(ids), value: Float64Array.from(val), flags: Uint8Array.from(fl), coalFrac: Float32Array.from(cf),
+  };
+}

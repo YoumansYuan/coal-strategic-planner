@@ -1,47 +1,68 @@
 /// <reference lib="webworker" />
-import { runPipeline } from './core/pipeline';
-import { riskAnalysis } from './core/stochastic';
-import { runStochastic } from './core/stochasticOpt';
-import { yearFlags } from './core/economics';
-import { withWaste } from './core/pipeline';
-import type { Deposit, Settings } from './core/types';
-import type { RunResult } from './core/pipeline';
+import { depositFromSite, type SiteModel } from './core/siteModel';
+import { runLg, pitSurface, section, type LgResult } from './core/lg';
+import { blockValue, plantDistance } from './core/blocks';
+import type { Deposit, Inputs } from './core/types';
 
-let last: { dep: Deposit; st: Settings; res: RunResult } | null = null;
+// The worker keeps the last run so the page can ask for sections and block details without copying every block.
+let dep: Deposit | null = null;
+let depName = '';
+let last: { r: LgResult; inp: Inputs } | null = null;
 
 self.onmessage = (e: MessageEvent) => {
-  const msg = e.data as { type: 'run'; dep: Deposit; st: Settings } | { type: 'risk' | 'stochastic'; st: Settings };
-  const progress = (text: string) => self.postMessage({ type: 'progress', text });
+  const m = e.data;
   try {
-    if (msg.type === 'run') {
-      const res = runPipeline(msg.dep, msg.st, progress);
-      last = { dep: msg.dep, st: res.runSt, res };
-      self.postMessage({ type: 'result', res });
-    } else if (msg.type === 'risk') {
-      if (!last) throw new Error('Run the base case first.');
-      const risk = riskAnalysis(last.dep, { ...last.st, ...pickRisk(msg.st) }, last.res, progress);
-      self.postMessage({ type: 'risk', risk });
-    } else if (msg.type === 'stochastic') {
-      if (!last) throw new Error('Run the base case first.');
-      const st = { ...last.st, ...pickRisk(msg.st), ...pickSa(msg.st) };
-      const run = runStochastic(last.dep, st, last.res, progress);
-      // the stochastic plan as a full result, so the Plan tab can show it with the same charts and tables
-      const { years, summary, waste } = withWaste(last.dep, last.res.bm, run.plan, last.res.phases.phaseOf, last.st);
-      const flags = [...run.plan.flags, ...yearFlags(years, last.st, Math.ceil(run.plan.minedPeriods / 12)), ...(waste?.flags ?? [])];
-      const view: RunResult = { ...last.res, plan: run.plan, periods: run.plan.periods, years, summary, waste, flags, timings: { ...last.res.timings, ...run.timings } };
-      self.postMessage({ type: 'stochastic', stoch: { ...run, view } });
+    if (m.type === 'run') {
+      const model = m.model as SiteModel | undefined;
+      if (model && (!dep || depName !== model.name)) {
+        dep = depositFromSite(model);
+        depName = model.name;
+      }
+      if (!dep) throw new Error('No site model loaded.');
+      const inp = m.inp as Inputs;
+      last = null;
+      const r = runLg(dep, inp, (text) => postMessage({ type: 'progress', text }));
+      last = { r, inp };
+      const g = r.dep.grid;
+      const ncol = g.nx * g.ny;
+      // plan map: 0 none, 1 design only, 2 LG only, 3 both (per column, any block)
+      const plan = new Uint8Array(ncol);
+      for (let b = 0; b < r.bm.n; b++) plan[r.bm.col[b]] |= (r.inLg[b] ? 2 : 0) | (r.inDesign[b] ? 1 : 0);
+      let fwCols = 0;
+      let hasSeam = 0;
+      for (let c = 0; c < ncol; c++) if (!Number.isNaN(r.slopes.fwAngle[c])) fwCols++;
+      for (const s of r.dep.seams) s.intervals.forEach((l) => l && l.length && hasSeam++);
+      postMessage({
+        type: 'result',
+        res: {
+          grid: g, lg: r.lg, design: r.design, both: r.both, lgOnly: r.lgOnly, designOnly: r.designOnly,
+          counts: r.counts, times: r.times, hw: r.slopes.hw, patterns: r.slopes.patterns.length, fwCols, cols: ncol,
+          surface: pitSurface(r), plan, nz: r.bm.nz, zBase: r.bm.zBase,
+        },
+      });
+    } else if (m.type === 'section') {
+      if (!last) return;
+      postMessage({ type: 'section', sec: section(last.r, m.axis, m.index) });
+    } else if (m.type === 'block') {
+      if (!last) return;
+      const { r, inp } = last;
+      const b = m.b as number;
+      const c = r.bm.col[b];
+      const v = blockValue(r.bm, b, r.dep, inp, plantDistance(r.dep, inp));
+      const zMid = r.bm.zBase + (r.bm.k[b] + 0.5) * r.bm.bh;
+      const pat = r.slopes.patternOf[c];
+      postMessage({
+        type: 'block',
+        info: {
+          b, v, zBot: r.bm.zBase + r.bm.k[b] * r.bm.bh, zTop: Math.min(r.bm.zBase + (r.bm.k[b] + 1) * r.bm.bh, r.dep.topo[c]), zMid,
+          crest: r.dep.topo[c], design: r.dep.pitShell ? r.dep.pitShell[c] : NaN, thinBcm: r.bm.thinBcm[b],
+          plantKm: plantDistance(r.dep, inp)(c), dip: r.slopes.dip[c], dipAz: r.slopes.dipAz[c], fw: r.slopes.fwAngle[c],
+          upDip: r.slopes.cases[pat].upDipAz, arcs: r.slopes.patterns[pat].length,
+          inLg: !!r.inLg[b], inDesign: !!r.inDesign[b], forbidden: !!r.forbidden[b],
+        },
+      });
     }
-  } catch (err) {
-    self.postMessage({ type: 'error', text: err instanceof Error ? err.message : String(err) });
+  } catch (x) {
+    postMessage({ type: 'error', text: x instanceof Error ? x.message : String(x) });
   }
 };
-
-function pickRisk(st: Settings): Partial<Settings> {
-  const { nReal, seed, sigmaHW, sigmaThickPct, sigmaQuality, correlationRange, priceModel, priceKappa, priceSigma } = st;
-  return { nReal, seed, sigmaHW, sigmaThickPct, sigmaQuality, correlationRange, priceModel, priceKappa, priceSigma };
-}
-
-function pickSa(st: Settings): Partial<Settings> {
-  const { panelSize, targetPriority, geoDiscount, saIterations } = st;
-  return { panelSize, targetPriority, geoDiscount, saIterations };
-}
