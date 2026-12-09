@@ -176,7 +176,19 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
     });
     if (!meshObjs.pit && pitShell) meshObjs.pit = surface((c) => pitShell[c], material('#b9b3a8', 0.35), 'Pit shell');
     if (!meshObjs.topo && topo) meshObjs.topo = surface((c) => topo[c], material('#8fae78', 0.45), 'Topography');
-    if (lgPit) meshObjs.lg = surface((c) => lgPit.z[c], material('#e0663a', 0.6), 'LG pit', lgPit.grid);
+    if (lgPit) {
+      // The LG pit coincides with the topo and the design shell in many places. Draw it after them and pull it
+      // slightly towards the camera, so its opacity slider fades it smoothly instead of it being hidden under
+      // the other transparent layers (or z-fighting with them when fully opaque).
+      const lm = material('#e0663a', 0.6);
+      lm.polygonOffset = true;
+      lm.polygonOffsetFactor = -2;
+      lm.polygonOffsetUnits = -4;
+      meshObjs.lg = surface((c) => lgPit.z[c], lm, 'LG pit', lgPit.grid);
+      meshObjs.lg.renderOrder = 5;
+    }
+    if (meshObjs.topo) meshObjs.topo.renderOrder = 2;
+    if (meshObjs.pit) meshObjs.pit.renderOrder = 3;
 
     // ex-pit dump toe outlines
     for (const d of dumps ?? []) {
