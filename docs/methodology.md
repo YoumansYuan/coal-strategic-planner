@@ -238,7 +238,15 @@ Both must give the same value (and, without ties, the same pit). You can edit th
 
 **Code:** `src/core/lg.ts`
 
-A block is in the **design** pit if its mid-height is at or above the design shell surface in its column. Both pits are valued with the same blocks and inputs and reported as total BCM, waste BCM, in-situ coal t, ROM t, clean t, strip ratio (waste BCM / ROM t) and value, plus the blocks in both, LG only and design only. The cross-section shows the topo, the design shell (dashed) and the LG pit outline; the 3D view shows the LG pit surface with the seams.
+A block is in the **design** pit if its mid-height is at or above the design shell surface in its column. Both pits are valued with the same blocks and inputs and reported as total BCM, waste BCM, in-situ coal t, ROM t, clean t, strip ratio and value, plus the blocks in both, LG only and design only.
+
+The strip ratio definition is picked from a drop-down (mined coal = in-situ coal × recovery; waste BCM = total BCM − mined coal BCM):
+
+| Option | Formula |
+|---|---|
+| BCM waste / BCM coal | $V_{waste} / (V_{coal}\,r)$ |
+| t waste / t coal | $V_{waste}\,\rho_{waste} / R$ (ROM t; waste density on the Inputs tab) |
+| BCM waste / ROM t | $V_{waste} / R$ | The cross-section shows the topo, the design shell (dashed) and the LG pit outline; the 3D view shows the LG pit surface with the seams.
 
 ---
 

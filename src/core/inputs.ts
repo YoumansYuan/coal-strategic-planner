@@ -17,6 +17,7 @@ export const DEFAULT_INPUTS: Inputs = {
   slopeLevels: 6,
 
   coalDensity: 1.35,
+  wasteDensity: 2.4,
   recovery: 0.95,
   dilution: 0,
   minThickness: 1,
@@ -71,6 +72,7 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
     title: 'Coal',
     fields: [
       { k: 'coalDensity', label: 'Coal density (in-situ)', unit: 't/m³', step: 0.01, help: 'All seams.' },
+      { k: 'wasteDensity', label: 'Waste density (in-situ)', unit: 't/m³', step: 0.01, help: 'Only used for the strip ratio in tonnes (t waste / t coal).' },
       { k: 'recovery', label: 'Mining recovery', unit: 'fraction', step: 0.01, help: 'Share of in-situ coal that is mined.' },
       { k: 'dilution', label: 'Dilution', unit: 'fraction of ROM', step: 0.01, help: 'Waste in ROM tonnes: ROM = mined coal / (1 - dilution).' },
       { k: 'minThickness', label: 'Min mineable thickness', unit: 'm', step: 0.1, help: 'Seam intersections thinner than this (vertical, per column) are treated as waste.' },

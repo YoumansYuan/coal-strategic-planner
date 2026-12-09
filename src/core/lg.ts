@@ -10,7 +10,8 @@ export interface PitStats {
   coalT: number; // in-situ coal tonnes (seams >= min thickness)
   romT: number;
   cleanT: number;
-  sr: number; // strip ratio, waste BCM / ROM t
+  minedCoalBcm: number; // coal BCM x recovery
+  sr: number; // strip ratio, waste BCM / ROM t (the UI offers other definitions, see stripRatio)
   value: number; // undiscounted, CAD
 }
 
@@ -33,16 +34,31 @@ export interface LgResult {
   times: { blocks: number; slopes: number; arcs: number; solve: number; total: number };
 }
 
-const emptyStats = (): PitStats => ({ blocks: 0, bcm: 0, wasteBcm: 0, coalT: 0, romT: 0, cleanT: 0, sr: 0, value: 0 });
+const emptyStats = (): PitStats => ({ blocks: 0, bcm: 0, wasteBcm: 0, minedCoalBcm: 0, coalT: 0, romT: 0, cleanT: 0, sr: 0, value: 0 });
 
 function add(s: PitStats, v: BlockValue) {
   s.blocks++;
   s.bcm += v.bcm;
   s.wasteBcm += v.wasteBcm;
+  s.minedCoalBcm += v.bcm - v.wasteBcm;
   s.coalT += v.coalT;
   s.romT += v.romT;
   s.cleanT += v.cleanT;
   s.value += v.value;
+}
+export type SrMode = 'bcm' | 't' | 'bcmRom';
+export const SR_MODES: { k: SrMode; label: string; unit: string }[] = [
+  { k: 'bcm', label: 'BCM waste / BCM coal', unit: 'BCM/BCM' },
+  { k: 't', label: 't waste / t coal', unit: 't/t' },
+  { k: 'bcmRom', label: 'BCM waste / ROM t', unit: 'BCM/t' },
+];
+/**
+ * Strip ratio. Coal = mined coal (in-situ coal x recovery): BCM, or t = ROM t. Waste t = waste BCM x waste density.
+ */
+export function stripRatio(s: PitStats, mode: SrMode, wasteDensity: number): number {
+  if (mode === 'bcm') return s.minedCoalBcm > 0 ? s.wasteBcm / s.minedCoalBcm : NaN;
+  if (mode === 't') return s.romT > 0 ? (s.wasteBcm * wasteDensity) / s.romT : NaN;
+  return s.romT > 0 ? s.wasteBcm / s.romT : NaN;
 }
 const finish = (s: PitStats) => ((s.sr = s.romT > 0 ? s.wasteBcm / s.romT : 0), s);
 

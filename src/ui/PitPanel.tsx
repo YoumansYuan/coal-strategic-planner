@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BlockValue, Grid, Inputs } from '../core/types';
-import type { PitStats, SectionData } from '../core/lg';
+import { SR_MODES, stripRatio, type PitStats, type SectionData, type SrMode } from '../core/lg';
 import { SeamViewer } from './SeamViewer';
 import type { LoadedSite } from './site';
 import { fmtTime } from './format';
@@ -34,8 +34,8 @@ const n0 = (x: number) => Math.round(x).toLocaleString();
 const n1 = (x: number, d = 1) => x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 
-export function PitPanel({ res, inp, site, ask, subscribe, busy }: {
-  res: LgSummary; inp: Inputs; site: LoadedSite; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean;
+export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity }: {
+  res: LgSummary; inp: Inputs; wasteDensity: number; site: LoadedSite; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean;
 }) {
   const g = res.grid;
   // default section: the E-W row with the most LG pit columns
@@ -53,6 +53,8 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy }: {
   const [sec, setSec] = useState<SectionData | null>(null);
   const [info, setInfo] = useState<BlockInfo | null>(null);
   const [colour, setColour] = useState<'value' | 'coal'>('value');
+  const [srMode, setSrModeState] = useState<SrMode>(() => (localStorage.getItem('csp.srMode') as SrMode) || 'bcm');
+  const setSrMode = (m: SrMode) => { setSrModeState(m); try { localStorage.setItem('csp.srMode', m); } catch { /* ignore */ } };
   useEffect(() => { setIndex(axis === 'ew' ? bestRow : Math.floor(g.nx / 2)); }, [res]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => subscribe((m) => {
     if (m.type === 'section') setSec(m.sec as SectionData);
@@ -75,12 +77,12 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy }: {
       <div className="card">
         <h2>LG pit vs design pit shell</h2>
         <table className="t">
-          <thead><tr><th>Pit</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>Coal Mt (in-situ)</th><th>ROM Mt</th><th>Clean Mt</th><th>SR (BCM/ROM t)</th><th>Value $M (undiscounted)</th><th></th></tr></thead>
+          <thead><tr><th>Pit</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>Coal Mt (in-situ)</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((m) => <option key={m.k} value={m.k}>{m.label}</option>)}</select></th><th>Value $M (undiscounted)</th><th></th></tr></thead>
           <tbody>
             {rows.map(([l, s, note]) => s && (
               <tr key={l} style={{ fontWeight: l === 'LG pit' || l === 'Design pit shell' ? 650 : undefined }}>
                 <td>{l}</td><td>{n0(s.blocks)}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.coalT)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td>
-                <td>{s.romT > 0 ? s.sr.toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+                <td>{Number.isFinite(stripRatio(s, srMode, wasteDensity)) ? stripRatio(s, srMode, wasteDensity).toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted" style={{ textAlign: 'left' }}>{note}</td>
               </tr>
             ))}
           </tbody>

@@ -110,7 +110,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     listeners.current.add(fn);
     return () => { listeners.current.delete(fn); };
   };
-  const stale = !!res && !!runInp && JSON.stringify(runInp) !== JSON.stringify(inp);
+  const stale = !!res && !!runInp && JSON.stringify({ ...runInp, wasteDensity: 0 }) !== JSON.stringify({ ...inp, wasteDensity: 0 });
 
   const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['example', 'Check example'], ['method', 'Methodology']];
   return (
@@ -148,7 +148,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         {tab === 'inputs' && <InputsPanel inp={inp} setInp={setInp} base={baseInputs(site)} preset={!!site?.model.settings} count={count} est={est} modelCell={site?.model.grid.dx} />}
         {tab === 'pit' && (
           res && site
-            ? <PitPanel res={res} inp={runInp ?? inp} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />
+            ? <PitPanel res={res} inp={runInp ?? inp} wasteDensity={inp.wasteDensity} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />
             : <div className="card">{busy ? `Running: ${busy}` : site ? <>Check the <b>Inputs</b> tab, then press <b>Run LG pit limit</b> (about {fmtTime(est)}).</> : 'Load a site model on the Data tab first.'}</div>
         )}
         {tab === 'example' && <ExamplePanel />}

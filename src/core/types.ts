@@ -56,6 +56,7 @@ export interface Inputs {
   slopeLevels: number; // benches used to build each slope pattern
   // --- coal ---
   coalDensity: number; // t/m3 in-situ
+  wasteDensity: number; // t/m3 in-situ, for strip ratio in tonnes
   recovery: number; // fraction of in-situ coal mined
   dilution: number; // fraction of ROM tonnes that is waste
   minThickness: number; // m, thinner seam intersections in a column are waste
