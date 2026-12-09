@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { decryptBytes } from '../core/siteModel';
 import { App } from './App';
 import { EMBEDDED_MESH, EMBEDDED_SITE, gunzip, siteFromGz, unpackSite, type LoadedSite } from './site';
-import type { SiteMeshes } from '../core/siteModel';
+import { unpackMeshes } from '../core/siteModel';
 
 /** Password gate for builds that embed an encrypted site model. Builds without one open straight into the app. */
 export function Root() {
@@ -17,7 +17,7 @@ export function Root() {
     setErr(null);
     try {
       const s = unpackSite(await siteFromGz(await decryptBytes(EMBEDDED_SITE!, pw)));
-      if (EMBEDDED_MESH) s.meshes = JSON.parse(new TextDecoder().decode(await gunzip(await decryptBytes(EMBEDDED_MESH, pw)))) as SiteMeshes;
+      if (EMBEDDED_MESH) s.meshes = unpackMeshes(await gunzip(await decryptBytes(EMBEDDED_MESH, pw)));
       setSite(s);
     } catch (x) {
       setErr(x instanceof Error ? x.message : String(x));

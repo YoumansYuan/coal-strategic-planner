@@ -122,6 +122,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     listeners.current.add(fn);
     return () => { listeners.current.delete(fn); };
   };
+  const lgSurf = useMemo(() => (res ? { grid: res.grid, z: res.surface } : undefined), [res]);
   const stale = !!res && !!runInp && (JSON.stringify({ ...runInp, wasteDensity: 0 }) !== JSON.stringify({ ...inp, wasteDensity: 0 }) || JSON.stringify(runLimit) !== JSON.stringify(limit));
 
   const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['example', 'Check example'], ['method', 'Methodology']];
@@ -153,7 +154,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
               </label>
             </div>
             {site
-              ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} />
+              ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} lgPit={lgSurf} />
               : <p className="muted" style={{ margin: 0 }}>A site model is the compact form of the Hexagon DXFs (seam solids, topo, design pit shell), made once with scripts/siteModel.ts. It loads in seconds and shows every seam in 3D.</p>}
           </div>
         )}

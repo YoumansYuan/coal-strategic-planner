@@ -181,12 +181,23 @@ export function estimateSeconds(blocks: number, scale = 1): number {
   return 60 * Math.pow(blocks / 2.26e6, 1.8) * scale;
 }
 
-/** LG pit surface for display: pit floor where mined, topo elsewhere. */
+/** LG pit surface for display: pit floor where mined, topo on the ring of columns next to the pit (so the walls reach
+ *  the crest), NaN elsewhere (outside the pit nothing is drawn). */
 export function pitSurface(r: LgResult): Float64Array {
-  const s = Float64Array.from(r.dep.topo);
-  r.lgFloor.forEach((z, c) => {
-    if (!Number.isNaN(z)) s[c] = z;
-  });
+  const g = r.dep.grid;
+  const s = new Float64Array(g.nx * g.ny).fill(NaN);
+  for (let j = 0; j < g.ny; j++)
+    for (let i = 0; i < g.nx; i++) {
+      const c = j * g.nx + i;
+      if (!Number.isNaN(r.lgFloor[c])) { s[c] = r.lgFloor[c]; continue; }
+      let near = false;
+      for (let dj = -1; dj <= 1 && !near; dj++)
+        for (let di = -1; di <= 1; di++) {
+          const ii = i + di, jj = j + dj;
+          if (ii >= 0 && jj >= 0 && ii < g.nx && jj < g.ny && !Number.isNaN(r.lgFloor[jj * g.nx + ii])) { near = true; break; }
+        }
+      if (near) s[c] = r.dep.topo[c];
+    }
   return s;
 }
 

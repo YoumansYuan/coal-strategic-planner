@@ -99,9 +99,9 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
       const { box } = meshes;
       for (const m of meshes.meshes) {
         const raw = new Uint8Array(m.vcount * 8);
-        MeshoptDecoder.decodeVertexBuffer(raw, m.vcount, 8, unb64(m.v));
+        MeshoptDecoder.decodeVertexBuffer(raw, m.vcount, 8, typeof m.v === 'string' ? unb64(m.v) : m.v);
         const idx = new Uint32Array(m.icount);
-        MeshoptDecoder.decodeIndexBuffer(new Uint8Array(idx.buffer), m.icount, 4, unb64(m.i));
+        MeshoptDecoder.decodeIndexBuffer(new Uint8Array(idx.buffer), m.icount, 4, typeof m.i === 'string' ? unb64(m.i) : m.i);
         const u = new Uint16Array(raw.buffer);
         const pos = new Float32Array(m.vcount * 3);
         for (let v = 0; v < m.vcount; v++) {

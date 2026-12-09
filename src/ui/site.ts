@@ -1,4 +1,4 @@
-import { unpackSeam, seamColor, type SiteMeshes, type SiteModel } from '../core/siteModel';
+import { f32Of, unpackSeam, seamColor, type SiteMeshes, type SiteModel } from '../core/siteModel';
 import type { ViewSeam } from './SeamViewer';
 
 /** Encrypted site model embedded by the private build (scripts/publishSite), if any. */
@@ -31,13 +31,7 @@ export interface LoadedSite {
 }
 
 export function unpackSite(m: SiteModel): LoadedSite {
-  const f = (s: string | null) => {
-    if (!s) return undefined;
-    const bin = atob(s);
-    const b = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
-    return new Float32Array(b.buffer);
-  };
+  const f = (s: string | null) => (s ? f32Of(s) : undefined);
   return {
     model: m,
     view: m.seams.map((s, i) => ({ name: s.name, color: seamColor(i), intervals: unpackSeam(m.grid, s) })),

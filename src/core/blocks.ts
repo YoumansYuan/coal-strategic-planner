@@ -102,7 +102,7 @@ export function buildBlocks(dep: Deposit, inp: Inputs): BlockModel {
         const fw = l[q];
         const hw = Math.min(l[q + 1], dep.topo[c]);
         if (!(hw > fw)) continue;
-        (hw - fw >= inp.minThickness ? thick[c] : thin[c]).push(fw, hw);
+        (hw - fw >= inp.minThickness - 0.05 ? thick[c] : thin[c]).push(fw, hw);
       }
     });
   const id = new Int32Array(ncol * nz).fill(-1);

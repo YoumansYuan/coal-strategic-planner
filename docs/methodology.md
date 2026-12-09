@@ -115,7 +115,7 @@ For a block from $z_b$ to $z_t$ in column $c$ with plan area $A = \Delta_b^2$:
 
 $$V = A\,(z_t - z_b)\qquad V_{coal} = A \sum_{\text{seams}}\sum_{\text{intervals}} \max\big(0,\ \min(HW, z_t) - \max(FW, z_b)\big)$$
 
-Only seam intervals at least $t_{min}$ thick (vertical, in that column) count as coal; thinner ones are waste. This is the block-and-strip idea of **329** (GSC 88-21): exact seam volumes per column, no averaging of thin dipping seams into "grades".
+Only seam intervals at least $t_{min}$ thick (vertical, in that column) count as coal; thinner ones are waste. A 0.05 m tolerance is used ($\ge t_{min} - 0.05$) so a seam modelled at exactly $t_{min}$ is not lost to rounding; elevations are stored to 0.1 m. This is the block-and-strip idea of **329** (GSC 88-21): exact seam volumes per column, no averaging of thin dipping seams into "grades".
 
 The run-time estimate on the Inputs tab counts these blocks: measured time grows with about blocks$^{1.8}$ (the min cut dominates), and the estimate is corrected after each run in your browser.
 

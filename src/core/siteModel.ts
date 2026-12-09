@@ -10,7 +10,7 @@ export interface SiteModel {
   v: 1;
   name: string;
   grid: Grid;
-  topo: string | null; // base64 Float32, NaN = no data
+  topo: string | null; // elevations (see zPack), NaN = no data
   pitShell: string | null;
   seams: { name: string; cols: string; n: string; z: string }[]; // base64 Int32 column ids, Uint8 interval count, Float32 [fw, hw]...
   /** Optional site settings preset, added only to the private encrypted build (never committed). */
@@ -56,10 +56,33 @@ function unb64(s: string): Uint8Array {
   return out;
 }
 const f32 = (a: ArrayLike<number>) => b64(new Uint8Array(Float32Array.from(a).buffer));
-const f32Of = (s: string) => new Float32Array(unb64(s).buffer);
+/**
+ * Elevations are stored to 0.1 m as 16-bit integers around an offset: "q:<offset>:<base64 Int16>", -32768 = no data
+ * (half the size of 32-bit floats; +/- 0.05 m is far below anything the planner resolves). Older files hold base64
+ * Float32 and are still read.
+ */
+const zPack = (a: ArrayLike<number>): string => {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < a.length; i++) if (!Number.isNaN(a[i])) { lo = Math.min(lo, a[i]); hi = Math.max(hi, a[i]); }
+  if (!Number.isFinite(lo)) lo = hi = 0;
+  const off = Math.round((lo + hi) / 2);
+  if (hi - lo > 6500) return f32(a);
+  const q = new Int16Array(a.length);
+  for (let i = 0; i < a.length; i++) q[i] = Number.isNaN(a[i]) ? -32768 : Math.round((a[i] - off) * 10);
+  return `q:${off}:${b64(new Uint8Array(q.buffer))}`;
+};
+export const f32Of = (s: string): Float32Array => {
+  if (!s.startsWith('q:')) return new Float32Array(unb64(s).buffer);
+  const k = s.indexOf(':', 2);
+  const off = Number(s.slice(2, k));
+  const q = new Int16Array(unb64(s.slice(k + 1)).buffer);
+  const out = new Float32Array(q.length);
+  for (let i = 0; i < q.length; i++) out[i] = q[i] === -32768 ? NaN : off + q[i] / 10;
+  return out;
+};
 
 export function packSurface(s: Float64Array | null): string | null {
-  return s ? f32(s) : null;
+  return s ? zPack(s) : null;
 }
 
 export function packSeam(name: string, intervals: number[][]): SiteModel['seams'][number] {
@@ -72,7 +95,7 @@ export function packSeam(name: string, intervals: number[][]): SiteModel['seams'
     n.push(Math.min(255, l.length / 2));
     for (let q = 0; q < Math.min(510, l.length); q++) z.push(l[q]);
   });
-  return { name, cols: b64(new Uint8Array(Int32Array.from(cols).buffer)), n: b64(Uint8Array.from(n)), z: f32(z) };
+  return { name, cols: b64(new Uint8Array(Int32Array.from(cols).buffer)), n: b64(Uint8Array.from(n)), z: zPack(z) };
 }
 
 export function unpackSeam(g: Grid, s: SiteModel['seams'][number]): number[][] {
@@ -144,11 +167,47 @@ export interface SiteMesh {
   kind: 'seam' | 'topo' | 'pit';
   vcount: number;
   icount: number;
-  v: string; // base64 meshopt vertex buffer, stride 8 (uint16 x, y, z, pad)
-  i: string; // base64 meshopt index buffer (uint32)
+  v: string | Uint8Array; // meshopt vertex buffer (base64 in .json.gz files, bytes in the binary pack), stride 8 (uint16 x, y, z, pad)
+  i: string | Uint8Array; // meshopt index buffer (uint32)
 }
 export interface SiteMeshes {
   v: 1;
   box: { x0: number; y0: number; z0: number; sx: number; sy: number; sz: number };
   meshes: SiteMesh[];
+}
+
+/**
+ * Binary pack of display meshes for the site build (no base64 inside, so gzip works on the raw meshopt bytes):
+ * "CSPM" | uint32 header length | header JSON {box, meshes: [{name, kind, vcount, icount, vLen, iLen}]} | buffers.
+ */
+export function packMeshes(m: SiteMeshes): Uint8Array {
+  const bytes = (x: string | Uint8Array) => (typeof x === 'string' ? unb64(x) : x);
+  const bufs: Uint8Array[] = [];
+  const meta = m.meshes.map((x) => {
+    const v = bytes(x.v), i = bytes(x.i);
+    bufs.push(v, i);
+    return { name: x.name, kind: x.kind, vcount: x.vcount, icount: x.icount, vLen: v.length, iLen: i.length };
+  });
+  const head = new TextEncoder().encode(JSON.stringify({ v: m.v, box: m.box, meshes: meta }));
+  const total = 8 + head.length + bufs.reduce((a, b) => a + b.length, 0);
+  const out = new Uint8Array(total);
+  out.set([67, 83, 80, 77], 0);
+  new DataView(out.buffer).setUint32(4, head.length, true);
+  out.set(head, 8);
+  let p = 8 + head.length;
+  for (const b of bufs) { out.set(b, p); p += b.length; }
+  return out;
+}
+
+export function unpackMeshes(b: Uint8Array): SiteMeshes {
+  if (!(b[0] === 67 && b[1] === 83 && b[2] === 80 && b[3] === 77)) return JSON.parse(new TextDecoder().decode(b)) as SiteMeshes;
+  const n = new DataView(b.buffer, b.byteOffset).getUint32(4, true);
+  const h = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n)));
+  let p = 8 + n;
+  const meshes: SiteMesh[] = h.meshes.map((x: { name: string; kind: SiteMesh['kind']; vcount: number; icount: number; vLen: number; iLen: number }) => {
+    const v = b.slice(p, p + x.vLen); p += x.vLen;
+    const i = b.slice(p, p + x.iLen); p += x.iLen;
+    return { name: x.name, kind: x.kind, vcount: x.vcount, icount: x.icount, v, i };
+  });
+  return { v: 1, box: h.box, meshes };
 }
