@@ -3,6 +3,7 @@
 Youmans's strategic coal pit planner (private repo, started 2026-12-07). Read README.md and docs/methodology.md first.
 
 ## Rules
+- Exception (user decision 2026-12-09): `pages/index.html` is the password-encrypted site build and is committed on purpose; `.github/workflows/pages.yml` deploys it to GitHub Pages. Update it with the republish recipe below. Raw site data (DXFs, unencrypted .json.gz) still never goes in the repo.
 - Never commit company data: no DXFs from site, no FRO mine standard numbers, no real prices/costs. Defaults in `src/core/settings.ts` stay generic placeholders.
 - Use HW/FW (hanging wall / footwall), not roof/floor.
 - Keep docs/methodology.md in sync with the code: every formula the code uses is written there with its course source. The in-app Methodology tab renders that file.
