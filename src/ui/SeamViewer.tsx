@@ -182,7 +182,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
     for (const d of dumps ?? []) {
       const pts = d.x.map((x, q) => new THREE.Vector3(x - ex0, d.z[q] + 3, -(d.y[q] - ny0)));
       const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffa040 }));
-      line.name = `Dump ${d.name}`;
+      line.name = d.name;
       root.add(line);
     }
 

@@ -1,18 +1,23 @@
-import type { Inputs } from '../core/types';
+import { useState } from 'react';
+import type { Grid, Inputs } from '../core/types';
+import { parseDxf } from '../core/dxf';
+import { dumpsFromDxf } from '../core/siteModel';
+import { limitMask, polyArea, type PitLimit } from '../core/limit';
 import { INPUT_GROUPS } from '../core/inputs';
 import { hwAngle } from '../core/slopes';
 import { estimateSeconds } from '../core/lg';
 import { fmtTime } from './format';
 
 /** Every number the LG run uses, grouped, with the block count and estimated run time. */
-export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell }: {
+export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, limit, setLimit, grid }: {
   inp: Inputs; setInp: (i: Inputs) => void; base: Inputs; preset: boolean;
+  limit: PitLimit | null; setLimit: (l: PitLimit | null) => void; grid?: Grid;
   count: { blocks: number; columns: number; benches: number; bottom: number } | null; est: number; modelCell?: number;
 }) {
   const set = (k: keyof Inputs, v: number) => setInp({ ...inp, [k]: v });
   const changed = (k: keyof Inputs) => Math.abs(inp[k] - base[k]) > 1e-12;
   const cadPerClean = inp.priceUsd * inp.fx;
-  const sizes = [12.5, 25, 50, 75, 100];
+  const sizes = [20, 25, 30, 40, 50];
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
       <div className="card" style={{ gridColumn: '1 / -1', display: 'flex', gap: 24, alignItems: 'center' }}>
@@ -38,13 +43,14 @@ export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell }
         )}
         <button className="btn ghost" onClick={() => setInp(base)}>{preset ? 'Reset to site preset' : 'Reset to defaults'}</button>
       </div>
+      <LimitCard limit={limit} setLimit={setLimit} grid={grid} />
       {INPUT_GROUPS.map((g) => (
         <div className="card" key={g.title}>
           <h2>{g.title}</h2>
           <div className="form">
             {g.fields.map((fd) => (
               <Row key={fd.k} label={fd.label} unit={fd.unit} help={fd.help} changed={changed(fd.k)}>
-                <input type="number" step={fd.step ?? 1} value={inp[fd.k]} onChange={(e) => e.target.value !== '' && set(fd.k, Number(e.target.value))} />
+                <input type="number" step={fd.step ?? 1} min={fd.min} value={inp[fd.k]} onChange={(e) => e.target.value !== '' && set(fd.k, Number(e.target.value))} />
               </Row>
             ))}
           </div>
@@ -62,5 +68,43 @@ function Row({ label, unit, help, changed, children }: { label: string; unit?: s
       <label title={help}>{label}{unit && <span className="muted"> ({unit})</span>}{changed && <span title="Changed from the preset" style={{ color: 'var(--accent)' }}> ●</span>}<small>{help}</small></label>
       {children}
     </>
+  );
+}
+
+/** Upload a closed polyline DXF: the whole pit (every block and its slope) must stay inside it. */
+function LimitCard({ limit, setLimit, grid }: { limit: PitLimit | null; setLimit: (l: PitLimit | null) => void; grid?: Grid }) {
+  const [err, setErr] = useState<string | null>(null);
+  const load = async (f: File) => {
+    setErr(null);
+    try {
+      const outlines = dumpsFromDxf(parseDxf(await f.text()), f.name).filter((d) => d.x.length >= 3);
+      if (!outlines.length) throw new Error('No closed polyline (POLYLINE / LWPOLYLINE with 3+ vertices) found in this DXF.');
+      const lim: PitLimit = { name: f.name.replace(/\.dxf$/i, ''), polys: outlines.map((d) => ({ x: d.x, y: d.y })) };
+      if (grid) {
+        let n = 0;
+        for (const v of limitMask(grid, lim)) n += v;
+        if (!n) throw new Error('The outline does not cover any column of the site model (check the coordinate system).');
+      }
+      setLimit(lim);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  };
+  const area = limit ? limit.polys.reduce((a, p) => a + polyArea(p.x, p.y), 0) : 0;
+  return (
+    <div className="card" style={{ gridColumn: '1 / -1', display: 'flex', gap: 16, alignItems: 'center' }}>
+      <div style={{ flex: 1 }}>
+        <h2 style={{ margin: 0 }}>Pit limit boundary</h2>
+        <span className="muted">
+          {limit
+            ? <>Using <b>{limit.name}</b>: {limit.polys.length} outline{limit.polys.length > 1 ? 's' : ''}, {(area / 1e6).toFixed(2)} km². Every block of the LG pit, including its slope, stays inside. Kept in this browser only.</>
+            : 'None: the model edge is the only limit. Upload a DXF with a closed polyline (permit, lease, infrastructure offset); the LG pit will stay inside it.'}
+        </span>
+        {err && <div style={{ color: 'var(--bad)', fontSize: 13 }}>{err}</div>}
+      </div>
+      <label className="btn ghost" style={{ cursor: 'pointer' }}>
+        {limit ? 'Replace boundary DXF' : 'Upload boundary DXF'}
+        <input type="file" accept=".dxf" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) load(f); e.target.value = ''; }} />
+      </label>
+      {limit && <button className="btn ghost" onClick={() => setLimit(null)}>Remove</button>}
+    </div>
   );
 }

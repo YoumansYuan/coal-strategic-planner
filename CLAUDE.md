@@ -12,11 +12,11 @@ Youmans's strategic coal pit planner (PUBLIC repo since 2026-12-09, started 2026
 
 ## Rebuild (user decision 2026-12-09)
 The app is rebuilt one feature at a time, inputs discussed with the user before coding. Old full version (phases, schedule, stochastic SA, waste dumps) is on branch `archive/v1-full`; reuse code from there when a step needs it.
-Step 1 (done 2026-12-09) = LG pit limit only: tabs Data / Inputs / Pit limit (LG) / Check example / Methodology.
+Step 1 (done 2026-12-09) = LG pit limit only, with optional pit limit boundary DXF (closed polyline, stored per site in localStorage `csp.limit.<name>`); tabs Data / Inputs / Pit limit (LG) / Check example / Methodology.
 
 ## Real site data (private)
 - `scripts/siteModel.ts` turns Hexagon DXFs into a compact site model (.json.gz). `scripts/embedSite.ts` encrypts it (AES-GCM, PBKDF2) with the site inputs preset into a single-file build with a password screen (`src/ui/Root.tsx`). Both outputs hold site data: keep them outside the repo (except the encrypted `pages/index.html`).
-- Private files in /mnt/project-files/coal-model/: site-model.json.gz (12.5 m columns since 2026-12-09, 8 MB; old 25 m copy site-model-25m.json.gz), site-mesh.json.gz, site-inputs.json (Partial<Inputs>, the site preset). Rebuild from the raw DXFs: 47 seams in /mnt/project-files/*.dxf, 30 more in uploads/hearth (no names: match by file size to the cache file names `<seam>-<bytes>-25-...` in coal-model/cache, symlink as <seam>.dxf); takes ~5 min at 12.5 m.
+- Private files in /mnt/project-files/coal-model/: site-model.json.gz (20 m columns since 2026-12-09, 3.4 MB, user wants blocks 20-50 m in 5 m steps; copies site-model-25m.json.gz, site-model-12.5m.json.gz), site-mesh.json.gz, site-inputs.json (Partial<Inputs>, the site preset). Rebuild from the raw DXFs: 47 seams in /mnt/project-files/*.dxf, 30 more in uploads/hearth (no names: match by file size to the cache file names `<seam>-<bytes>-25-...` in coal-model/cache, symlink as <seam>.dxf); takes ~5 min (use --cache in /tmp, cell 20).
 - Run in Node: `node --max-old-space-size=7000 node_modules/.bin/tsx scripts/lg.ts site-model.json.gz site-inputs.json [--blockSize=50 ...]`.
 - Republish: `npx vite build -c vite.single.config.ts && npx tsx scripts/embedSite.ts site-model.json.gz PW /tmp/site-build/body.html site-mesh.json.gz site-inputs.json`, prepend `<!DOCTYPE html>`, write to `pages/index.html` (commit, Pages deploys) and publish the same file to the private artifact.
 - The app keeps input edits per site in localStorage (`csp.inputs.v2.site.<name>`); "Reset to site preset" on the Inputs tab.

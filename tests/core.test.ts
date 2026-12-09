@@ -5,6 +5,7 @@ import { intervalsFromSolid, surfaceFrom } from '../src/core/importer';
 import { blockValue, buildBlocks, climbEfh, overlap, plantDistance, regrid, toeBelow } from '../src/core/blocks';
 import { buildSlopes, forEachNeed, hwAngle, slopePattern, wallAngle } from '../src/core/slopes';
 import { runLg } from '../src/core/lg';
+import { insidePoly, limitMask } from '../src/core/limit';
 import { solveExample } from '../src/core/example';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
 import type { Deposit, Inputs } from '../src/core/types';
@@ -179,6 +180,24 @@ describe('LG pit on a synthetic deposit', () => {
         });
       }
     expect(r.lg.value).toBeCloseTo(sum, 2);
+  });
+});
+
+describe('pit limit boundary', () => {
+  it('point in polygon', () => {
+    const x = [0, 10, 10, 0], y = [0, 0, 10, 10];
+    expect(insidePoly(5, 5, x, y)).toBe(true);
+    expect(insidePoly(15, 5, x, y)).toBe(false);
+  });
+  it('LG pit stays inside the boundary', () => {
+    const dep = testDeposit();
+    const lim = { name: 'L', polys: [{ x: [-100, 300, 300, -100], y: [-100, -100, 250, 250] }] };
+    const r = runLg(dep, INP, undefined, lim);
+    const mask = limitMask(r.dep.grid, lim);
+    let n = 0;
+    for (let b = 0; b < r.bm.n; b++) if (r.inLg[b]) { n++; expect(mask[r.bm.col[b]]).toBe(1); }
+    expect(n).toBeGreaterThan(0);
+    expect(r.lg.value).toBeLessThanOrEqual(runLg(dep, INP).lg.value + 1e-6);
   });
 });
 

@@ -246,14 +246,21 @@ export function forEachNeed(bm: BlockModel, sl: SlopeModel, b: number, fn: (u: n
   }
 }
 
-/** Blocks that can never be mined: they need unknown ground outside the grid, directly or through blocks above. */
-export function forbiddenBlocks(bm: BlockModel, sl: SlopeModel): Uint8Array {
+/**
+ * Blocks that can never be mined: blocks in columns outside the pit limit boundary (allowed[c] = 0), and blocks that
+ * need unknown ground outside the grid or a forbidden block, directly or through blocks above.
+ */
+export function forbiddenBlocks(bm: BlockModel, sl: SlopeModel, allowed?: Uint8Array): Uint8Array {
   const f = new Uint8Array(bm.n);
   const ncol = bm.grid.nx * bm.grid.ny;
   for (let k = bm.nz - 1; k >= 0; k--)
     for (let c = 0; c < ncol; c++) {
       const b = bm.id[c * bm.nz + k];
       if (b < 0) continue;
+      if (allowed && !allowed[c]) {
+        f[b] = 1;
+        continue;
+      }
       forEachNeed(bm, sl, b, (u) => {
         if (u === -2 || f[u]) f[b] = 1;
       });

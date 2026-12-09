@@ -11,11 +11,16 @@ import { PitPanel, type LgSummary } from './PitPanel';
 import { ExamplePanel } from './ExamplePanel';
 import { isMeshes, readGz, unpackSite, type LoadedSite } from './site';
 import { fmtTime } from './format';
+import type { PitLimit } from '../core/limit';
 import PlannerWorker from '../worker.ts?worker&inline';
 
 type Tab = 'data' | 'inputs' | 'pit' | 'example' | 'method';
 const KEY = 'csp.inputs.v2';
 const SCALE_KEY = 'csp.timeScale';
+const limitKey = (site?: LoadedSite | null) => `csp.limit.${site ? site.model.name : 'none'}`;
+function loadLimit(site?: LoadedSite | null): PitLimit | null {
+  try { const raw = localStorage.getItem(limitKey(site)); return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
 
 const inputsKey = (site?: LoadedSite | null) => (site ? `${KEY}.site.${site.model.name}` : KEY);
 /** Only keys that exist in Inputs (old presets carry other keys). */
@@ -40,6 +45,8 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [site, setSite] = useState<LoadedSite | null>(initialSite ?? null);
   const [tab, setTab] = useState<Tab>(initialSite ? 'inputs' : 'data');
   const [inp, setInp] = useState<Inputs>(() => loadInputs(initialSite));
+  const [limit, setLimit] = useState<PitLimit | null>(() => loadLimit(initialSite));
+  const [runLimit, setRunLimit] = useState<PitLimit | null>(null);
   const [res, setRes] = useState<LgSummary | null>(null);
   const [runInp, setRunInp] = useState<Inputs | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -53,6 +60,9 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   useEffect(() => {
     try { localStorage.setItem(inputsKey(site), JSON.stringify(inp)); } catch { /* ignore */ }
   }, [inp, site]);
+  useEffect(() => {
+    try { if (limit) localStorage.setItem(limitKey(site), JSON.stringify(limit)); else localStorage.removeItem(limitKey(site)); } catch { /* ignore */ }
+  }, [limit, site]);
 
   const dep = useMemo(() => (site?.topo ? depositFromSite(site.model) : null), [site]);
   const count = useMemo(() => (dep ? countBlocks(dep, inp) : null), [dep, inp.blockSize, inp.benchHeight, inp.benchRefElevation, inp.maxDepth]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -69,6 +79,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
       const s = unpackSite(x);
       setSite(s);
       setInp(loadInputs(s));
+      setLimit(loadLimit(s));
       setRes(null);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
@@ -100,9 +111,10 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     setError(null);
     setBusy('Starting');
     setRunInp(inp);
+    setRunLimit(limit);
     started.current = performance.now();
     estRef.current = est;
-    getWorker().postMessage({ type: 'run', model: site.model, inp });
+    getWorker().postMessage({ type: 'run', model: site.model, inp, limit });
     setTab('pit');
   };
   const ask = (msg: object) => getWorker().postMessage(msg);
@@ -110,7 +122,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     listeners.current.add(fn);
     return () => { listeners.current.delete(fn); };
   };
-  const stale = !!res && !!runInp && JSON.stringify({ ...runInp, wasteDensity: 0 }) !== JSON.stringify({ ...inp, wasteDensity: 0 });
+  const stale = !!res && !!runInp && (JSON.stringify({ ...runInp, wasteDensity: 0 }) !== JSON.stringify({ ...inp, wasteDensity: 0 }) || JSON.stringify(runLimit) !== JSON.stringify(limit));
 
   const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['example', 'Check example'], ['method', 'Methodology']];
   return (
@@ -145,10 +157,10 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
               : <p className="muted" style={{ margin: 0 }}>A site model is the compact form of the Hexagon DXFs (seam solids, topo, design pit shell), made once with scripts/siteModel.ts. It loads in seconds and shows every seam in 3D.</p>}
           </div>
         )}
-        {tab === 'inputs' && <InputsPanel inp={inp} setInp={setInp} base={baseInputs(site)} preset={!!site?.model.settings} count={count} est={est} modelCell={site?.model.grid.dx} />}
+        {tab === 'inputs' && <InputsPanel inp={inp} setInp={setInp} base={baseInputs(site)} preset={!!site?.model.settings} count={count} est={est} modelCell={site?.model.grid.dx} limit={limit} setLimit={setLimit} grid={site?.model.grid} />}
         {tab === 'pit' && (
           res && site
-            ? <PitPanel res={res} inp={runInp ?? inp} wasteDensity={inp.wasteDensity} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />
+            ? <PitPanel res={res} inp={runInp ?? inp} limit={runLimit} wasteDensity={inp.wasteDensity} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />
             : <div className="card">{busy ? `Running: ${busy}` : site ? <>Check the <b>Inputs</b> tab, then press <b>Run LG pit limit</b> (about {fmtTime(est)}).</> : 'Load a site model on the Data tab first.'}</div>
         )}
         {tab === 'example' && <ExamplePanel />}

@@ -195,6 +195,10 @@ $$\sqrt{\Delta i^2 + \Delta j^2}\;\Delta_b \;\le\; l\cdot\frac{h}{\tan\theta(\ph
 
 A block whose cone reaches outside the model, where the model edge still has ground, can't be mined (the ground there is unknown), and neither can any block that needs it.
 
+### 4.5 Pit limit boundary
+
+An optional closed outline (DXF polyline: permit, lease, infrastructure offset) limits the pit. A column whose centre is outside every outline (ray-casting point-in-polygon test) has all its blocks forbidden, so every block that needs one of them is forbidden too: the whole pit, walls included, stays inside the outline. Without a boundary the model edge is the only limit.
+
 ---
 
 ## 5. Pit limit: maximum closure (= Lerchs-Grossmann)
@@ -256,7 +260,7 @@ The strip ratio definition is picked from a drop-down (mined coal = in-situ coal
 * Haul is a lift by benches to the plant or dump elevation plus a flat leg; real ramps, exits and dump lifts are not designed.
 * Blocks are whole benches; the design shell is compared at block mid-height.
 * The FW rule needs the geotech's confirmation of the "FW rule from dip" threshold.
-* No boundary DXF (permit, infrastructure): the model edge is the only limit.
+* The boundary is tested at column centres, so the pit edge can sit up to half a block outside a curved outline.
 
 ---
 

@@ -2,6 +2,7 @@ import type { BlockModel, BlockValue, Deposit, Inputs } from './types';
 import { blockValue, buildBlocks, plantDistance, regrid } from './blocks';
 import { buildSlopes, forbiddenBlocks, forEachNeed, type SlopeModel } from './slopes';
 import { maxClosureCsr } from './maxflow';
+import { limitMask, type PitLimit } from './limit';
 
 export interface PitStats {
   blocks: number;
@@ -16,6 +17,8 @@ export interface PitStats {
 }
 
 export interface LgResult {
+  /** per column: 1 inside the pit limit boundary (undefined = no boundary) */
+  allowed?: Uint8Array;
   dep: Deposit; // at the run's block size
   bm: BlockModel;
   slopes: SlopeModel;
@@ -70,7 +73,7 @@ const finish = (s: PitStats) => ((s.sr = s.romT > 0 ? s.wasteBcm / s.romT : 0), 
  *    of the positive blocks (the answer is the same, the graph is much smaller).
  * 4. Max closure by min cut (push-relabel).
  */
-export function runLg(dep0: Deposit, inp: Inputs, progress?: (msg: string) => void): LgResult {
+export function runLg(dep0: Deposit, inp: Inputs, progress?: (msg: string) => void, limit?: PitLimit | null): LgResult {
   const t0 = performance.now();
   const dep = regrid(dep0, inp.blockSize);
   progress?.('Building blocks');
@@ -83,7 +86,8 @@ export function runLg(dep0: Deposit, inp: Inputs, progress?: (msg: string) => vo
   const slopes = buildSlopes(dep, inp);
   const t2 = performance.now();
   progress?.('Precedence (slope) rules');
-  const forbidden = forbiddenBlocks(bm, slopes);
+  const allowed = limit && limit.polys.length ? limitMask(dep.grid, limit) : undefined;
+  const forbidden = forbiddenBlocks(bm, slopes, allowed);
   // upward cones of the positive blocks: local numbers 0..N-1 in the order found
   const local = new Int32Array(bm.n).fill(-1);
   const nodes: number[] = [];
@@ -149,6 +153,7 @@ export function runLg(dep0: Deposit, inp: Inputs, progress?: (msg: string) => vo
   for (let b = 0; b < bm.n; b++) nf += forbidden[b];
   const t5 = performance.now();
   return {
+    allowed,
     dep,
     bm,
     slopes,

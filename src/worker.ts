@@ -21,7 +21,7 @@ self.onmessage = (e: MessageEvent) => {
       if (!dep) throw new Error('No site model loaded.');
       const inp = m.inp as Inputs;
       last = null;
-      const r = runLg(dep, inp, (text) => postMessage({ type: 'progress', text }));
+      const r = runLg(dep, inp, (text) => postMessage({ type: 'progress', text }), m.limit ?? null);
       last = { r, inp };
       const g = r.dep.grid;
       const ncol = g.nx * g.ny;
@@ -37,7 +37,7 @@ self.onmessage = (e: MessageEvent) => {
         res: {
           grid: g, lg: r.lg, design: r.design, both: r.both, lgOnly: r.lgOnly, designOnly: r.designOnly,
           counts: r.counts, times: r.times, hw: r.slopes.hw, patterns: r.slopes.patterns.length, fwCols, cols: ncol,
-          surface: pitSurface(r), plan, nz: r.bm.nz, zBase: r.bm.zBase,
+          surface: pitSurface(r), plan, nz: r.bm.nz, zBase: r.bm.zBase, allowed: r.allowed ?? null,
         },
       });
     } else if (m.type === 'section') {

@@ -4,6 +4,8 @@ import { SR_MODES, stripRatio, type PitStats, type SectionData, type SrMode } fr
 import { SeamViewer } from './SeamViewer';
 import type { LoadedSite } from './site';
 import { fmtTime } from './format';
+import type { PitLimit } from '../core/limit';
+import { sampleSurface } from '../core/grid';
 
 export interface LgSummary {
   grid: Grid;
@@ -22,6 +24,7 @@ export interface LgSummary {
   plan: Uint8Array;
   nz: number;
   zBase: number;
+  allowed: Uint8Array | null;
 }
 
 interface BlockInfo {
@@ -34,8 +37,8 @@ const n0 = (x: number) => Math.round(x).toLocaleString();
 const n1 = (x: number, d = 1) => x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 
-export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity }: {
-  res: LgSummary; inp: Inputs; wasteDensity: number; site: LoadedSite; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean;
+export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, limit }: {
+  res: LgSummary; inp: Inputs; wasteDensity: number; limit: PitLimit | null; site: LoadedSite; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean;
 }) {
   const g = res.grid;
   // default section: the E-W row with the most LG pit columns
@@ -72,6 +75,12 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity }:
   ];
   const t = res.times;
   const lgSurf = useMemo(() => ({ grid: g, z: res.surface }), [res, g]);
+  // pit limit outlines draped on the topo for the 3D view
+  const limitLines = useMemo(() => {
+    if (!limit || !site.topo) return undefined;
+    const topo = Float64Array.from(site.topo);
+    return limit.polys.map((p, i) => ({ name: `Pit limit ${i + 1}`, x: p.x, y: p.y, z: p.x.map((x, q) => { const z = sampleSurface(site.model.grid, topo, x, p.y[q]); return Number.isNaN(z) ? 0 : z; }) }));
+  }, [limit, site]);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="card">
@@ -91,6 +100,7 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity }:
           Value = sum of block values (revenue − selling − processing − mining − haul), no discounting, no fixed costs, no tax. Both pits are valued with the same blocks and inputs.
           Run: {n0(res.counts.blocks)} blocks, {n0(res.counts.positive)} with positive value, {n0(res.counts.solved)} in their slope cones solved with {n0(res.counts.arcs)} precedence arcs;
           {' '}{n0(res.counts.forbidden)} blocks can't be mined because their slope would need ground outside the model.
+          {limit ? <>Pit limit boundary: <b>{limit.name}</b> (columns outside it can't be mined). </> : 'No pit limit boundary. '}
           HW {res.hw.toFixed(1)}°, FW rule on {Math.round((100 * res.fwCols) / res.cols)}% of columns ({res.patterns} slope patterns).
           Time {fmtTime(t.total / 1000)} (blocks {fmtTime(t.blocks / 1000)}, slopes {fmtTime((t.slopes + t.arcs) / 1000)}, min cut {fmtTime(t.solve / 1000)}).
         </p>
@@ -120,7 +130,7 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity }:
             ? <><span><i style={{ background: '#2e8b57' }} />positive value</span><span><i style={{ background: '#c0504d' }} />negative value (darker = more)</span></>
             : <><span><i style={{ background: '#222' }} />coal (≥ min thickness)</span><span><i style={{ background: '#c9b48a' }} />waste</span></>}
           <span><i style={{ background: '#999', opacity: 0.4 }} />faded = outside the LG pit</span>
-          <span><i style={{ background: '#7a7a7a' }} />grey = can't be mined (slope needs ground outside the model)</span>
+          <span><i style={{ background: '#7a7a7a' }} />grey = can't be mined (outside the pit limit, or its slope needs ground outside it or the model)</span>
           <span><i style={{ background: '#e0663a' }} />LG pit outline</span>
           <span><i style={{ background: '#3a7bd5' }} />design pit shell</span>
           <span><i style={{ background: '#4caf50' }} />topo</span>
@@ -129,7 +139,7 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity }:
 
       <div className="card">
         <h2>3D: LG pit with seams, topo and the design shell</h2>
-        <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} lgPit={lgSurf} />
+        <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} lgPit={lgSurf} dumps={limitLines} />
       </div>
     </div>
   );
@@ -150,7 +160,8 @@ function PlanMap({ res, axis, index, onPick }: { res: LgSummary; axis: 'ew' | 'n
       for (let i = 0; i < g.nx; i++) {
         const v = res.plan[j * g.nx + i];
         const p = ((g.ny - 1 - j) * g.nx + i) * 4;
-        const c = v === 3 ? [224, 130, 80] : v === 2 ? [200, 60, 40] : v === 1 ? [90, 130, 200] : [235, 232, 225];
+        const out = res.allowed && !res.allowed[j * g.nx + i];
+        const c = v === 3 ? [224, 130, 80] : v === 2 ? [200, 60, 40] : v === 1 ? [90, 130, 200] : out ? [190, 186, 178] : [235, 232, 225];
         img.data.set([...c, 255], p);
       }
     const off = new OffscreenCanvas(g.nx, g.ny);
@@ -179,7 +190,7 @@ function PlanMap({ res, axis, index, onPick }: { res: LgSummary; axis: 'ew' | 'n
           onPick(Math.floor((e.clientX - r.left) / s), g.ny - 1 - Math.floor((e.clientY - r.top) / s));
         }} />
       <div className="legend" style={{ fontSize: 11 }}>
-        <span><i style={{ background: 'rgb(224,130,80)' }} />both</span><span><i style={{ background: 'rgb(200,60,40)' }} />LG only</span><span><i style={{ background: 'rgb(90,130,200)' }} />design only</span>
+        <span><i style={{ background: 'rgb(224,130,80)' }} />both</span><span><i style={{ background: 'rgb(200,60,40)' }} />LG only</span><span><i style={{ background: 'rgb(90,130,200)' }} />design only</span>{res.allowed && <span><i style={{ background: 'rgb(190,186,178)' }} />outside pit limit</span>}
       </div>
       <p className="muted" style={{ fontSize: 11 }}>North up. The section's left end is S (or W), right end is N (or E). Click to move the section. Coordinates are hidden in this build.</p>
     </div>
