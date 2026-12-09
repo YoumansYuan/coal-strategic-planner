@@ -26,7 +26,7 @@ Youmans's strategic coal pit planner (PUBLIC repo since 2026-12-09, started 2026
 - Tests: `npm test`. Demo run in Node: `npx tsx scripts/run.ts` (~15 s, mostly the 19 pit-shell solves).
 
 ## Waste dumping
-`src/core/dump.ts`: ex-pit dump room from toe outlines (cone from toe at spoil face angle, chamfer distance), in-pit void by year (columns mined out to the final floor, face kept a standoff from the active pit), yearly placement in-pit first then ex-pit. `stripPhases` in phases.ts = strips across an advance direction (phaseMode 'strips', auto tries 8 directions) so void opens early. Waste haul is costed each year by EFH (centroid of the year's waste to nearest open void or to the dump at its fill height).
+Off by default (`wasteModule` false, user 2026-12-09: focus on mine planning). `src/core/dump.ts`: ex-pit dump room from toe outlines (cone from toe at spoil face angle, chamfer distance), in-pit void by year (columns mined out to the final floor, face kept a standoff from the active pit), yearly placement in-pit first then ex-pit. `stripPhases` in phases.ts = strips across an advance direction (phaseMode 'strips', auto tries 8 directions) so void opens early. Waste haul is costed each year by EFH (centroid of the year's waste to nearest open void or to the dump at its fill height).
 
 ## Roadmap
 LG is only the start point and reference; the stochastic SA is the main optimiser. Next: MILP schedule (HiGHS WASM) seeded by the heuristic; phase smoothing to minimum mining width; in-pit dump volume by year; conditional simulation from drillholes; two-stage SIP.

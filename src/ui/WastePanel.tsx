@@ -7,7 +7,7 @@ import { M, money } from './format';
 
 /** Waste dumping: ex-pit dumps first-come, in-pit backfill as soon as the pit is mined out. */
 export function WastePanel({ res, st }: { res: RunResult; st: Settings }) {
-  const w = res.waste;
+  const w = res.waste!;
   const noRoom = w.years.reduce((a, y) => a + y.overflow, 0);
   const cfg = useMemo<ChartConfiguration>(() => ({
     type: 'bar',

@@ -31,9 +31,11 @@ for (const y of r.years) console.log(y.year, 'bcm', (y.bcm / 1e6).toFixed(1), 'r
 console.log(r.summary); console.log('trials', JSON.stringify(r.stripTrials.map(t => ({ az: t.azimuth, npv: Math.round(t.npv / 1e6), over: Math.round(t.overflow / 1e6), inpit: Math.round(t.inpitPct * 100) }))));
 console.log(r.flags.slice(0, 15).join('\n'));
 const w = r.waste;
+if (w) {
 console.log('dumps', w.dumps.map((d) => `${d.name} ${(d.capacity / 1e6).toFixed(0)} Mm3 LCM, crest ${d.crest.toFixed(0)} m, ${(d.cells * m.grid.dx ** 2 / 1e6).toFixed(2)} km2`).join('; '));
 console.log('waste LCM', (w.totalLcm / 1e6).toFixed(0), 'in-pit', (w.inpitTotal / 1e6).toFixed(0), `(${(w.inpitPct * 100).toFixed(0)}%)`, 'all in-pit from year', w.allInpitFrom, 'ex-pit full year', w.expitFullYear, 'final void', (w.inpitVoidTotal / 1e6).toFixed(0));
 for (const y of w.years) console.log(y.year, 'efhEx', Math.round(y.efhExpit), 'efhIn', Math.round(y.efhInpit), 'haul$M', (y.haulCost / 1e6).toFixed(0), 'waste', (y.wasteLcm / 1e6).toFixed(0), 'in', (y.inpit / 1e6).toFixed(0), 'ex', (y.expit / 1e6).toFixed(0), 'over', (y.overflow / 1e6).toFixed(0), 'void', (y.inpitVoid / 1e6).toFixed(0), 'exFree', (y.expitFree / 1e6).toFixed(0));
+}
 if (stoch) {
   const t1 = Date.now();
   const s = runStochastic(dep, r.runSt, r);

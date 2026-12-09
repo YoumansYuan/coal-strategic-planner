@@ -148,6 +148,7 @@ export interface Settings {
   stripCount: number; // number of strip phases
   stripAzimuth: number; // deg from north, direction the strips advance; -1 = try 8 directions and keep the best
   // --- waste dumping ---
+  wasteModule: boolean; // master switch: ex-pit dumps, in-pit backfill and waste haul (off = mine planning only)
   dumpEnabled: boolean; // use ex-pit dump outlines
   swellFactor: number; // LCM / BCM of placed waste
   dumpFaceAngle: number; // deg, overall spoil face angle (ex-pit and in-pit)

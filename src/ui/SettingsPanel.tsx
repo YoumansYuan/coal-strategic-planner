@@ -54,6 +54,7 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
   {
     title: 'Waste dumping',
     fields: [
+      { k: 'wasteModule', label: 'Waste dumping module', options: ['false', 'true'] },
       { k: 'dumpEnabled', label: 'Use ex-pit dump outlines', options: ['true', 'false'] },
       { k: 'dumpCrestElevation', label: 'Ex-pit dump crest', unit: 'm, 0 = auto' },
       { k: 'dumpFaceAngle', label: 'Spoil face angle', unit: '°', step: 0.5 },
@@ -147,7 +148,7 @@ export function SettingsPanel({ st, setSt, groups, qualities, defaults = DEFAULT
         <button className="btn ghost" onClick={() => setSt({ ...defaults })}>{preset ? 'Reset to site preset' : 'Reset'}</button>
       </div>
       <div className="grid3">
-        {SECTIONS.map((s) => (
+        {SECTIONS.map((s) => (s.title === 'Waste dumping' && !st.wasteModule ? { ...s, fields: s.fields.slice(0, 1) } : s)).map((s) => (
           <div className="card" key={s.title}>
             <h2>{s.title}</h2>
             <div className="form">

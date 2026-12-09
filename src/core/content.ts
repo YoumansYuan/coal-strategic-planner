@@ -4,7 +4,7 @@ import { miningCostPerBcm, overlap } from './blockModel';
 /** Mining cost of a block: base cost on all BCM; the per-bench haul increment on all BCM, or on coal only when waste haul is costed by distance. */
 function blockMineCost(bm: BlockModel, b: number, st: Settings, coalBcm: number): number {
   const full = miningCostPerBcm(bm, b, st);
-  if (!st.wasteHaulEnabled) return bm.bcm[b] * full;
+  if (!st.wasteModule || !st.wasteHaulEnabled) return bm.bcm[b] * full;
   return bm.bcm[b] * st.miningCost + Math.min(coalBcm, bm.bcm[b]) * (full - st.miningCost);
 }
 

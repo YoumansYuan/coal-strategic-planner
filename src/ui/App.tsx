@@ -202,7 +202,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
                 </label>
               </div>
               {site
-                ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} dumps={site.model.dumps} />
+                ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} dumps={st.wasteModule ? site.model.dumps : undefined} />
                 : <p className="muted" style={{ margin: 0 }}>A site model is the compact form of the Hexagon DXFs (made once with scripts/siteModel.ts). It loads in seconds and shows every seam in 3D.</p>}
             </div>
             <DataPanel dep={dep} setDep={setDep} st={st} setSt={setSt} />

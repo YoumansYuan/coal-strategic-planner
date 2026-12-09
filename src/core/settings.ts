@@ -80,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
   stripCount: 10,
   stripAzimuth: -1,
 
+  wasteModule: false,
   dumpEnabled: true,
   swellFactor: 1.3,
   dumpFaceAngle: 26,
@@ -103,6 +104,7 @@ export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
   phaseMode: 'shells: nested-shell pushbacks chosen for NPV. strips: the pit is cut into strips across the advance direction and each strip is mined to the floor before moving on, which opens room for in-pit backfill early.',
   stripCount: 'Number of strip phases (strips mode).',
   stripAzimuth: 'Direction the strips advance (deg from north). -1 = try 8 directions and keep the best (least waste with no room, then highest NPV).',
+  wasteModule: 'Waste dumping module: ex-pit dump room, in-pit backfill by year and waste haul by distance. Off = mine planning only.',
   dumpEnabled: 'Place waste in the ex-pit dump outlines loaded with the site (toe lines).',
   swellFactor: 'Loose (LCM) / bank (BCM) volume of placed waste.',
   dumpFaceAngle: 'Overall spoil face angle (deg), for ex-pit dumps and the in-pit backfill face.',

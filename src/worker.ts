@@ -27,7 +27,7 @@ self.onmessage = (e: MessageEvent) => {
       const run = runStochastic(last.dep, st, last.res, progress);
       // the stochastic plan as a full result, so the Plan tab can show it with the same charts and tables
       const { years, summary, waste } = withWaste(last.dep, last.res.bm, run.plan, last.res.phases.phaseOf, last.st);
-      const flags = [...run.plan.flags, ...yearFlags(years, last.st, Math.ceil(run.plan.minedPeriods / 12)), ...waste.flags];
+      const flags = [...run.plan.flags, ...yearFlags(years, last.st, Math.ceil(run.plan.minedPeriods / 12)), ...(waste?.flags ?? [])];
       const view: RunResult = { ...last.res, plan: run.plan, periods: run.plan.periods, years, summary, waste, flags, timings: { ...last.res.timings, ...run.timings } };
       self.postMessage({ type: 'stochastic', stoch: { ...run, view } });
     }
