@@ -29,7 +29,7 @@ export interface LgSummary {
 
 interface BlockInfo {
   b: number; v: BlockValue; zBot: number; zTop: number; zMid: number; crest: number; design: number; thinBcm: number; plantKm: number;
-  dip: number; dipAz: number; fw: number; upDip: number; arcs: number; inLg: boolean; inDesign: boolean; forbidden: boolean;
+  dip: number; dipAz: number; fw: number; upDip: number; arcs: number; inLg: boolean; inDesign: boolean; forbidden: boolean; outsideLimit: boolean;
 }
 type Msg = { type: string; [k: string]: unknown };
 
@@ -130,7 +130,7 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, l
             ? <><span><i style={{ background: '#2e8b57' }} />positive value</span><span><i style={{ background: '#c0504d' }} />negative value (darker = more)</span></>
             : <><span><i style={{ background: '#222' }} />coal (≥ min thickness)</span><span><i style={{ background: '#c9b48a' }} />waste</span></>}
           <span><i style={{ background: '#999', opacity: 0.4 }} />faded = outside the LG pit</span>
-          <span><i style={{ background: '#7a7a7a' }} />grey = can't be mined (outside the pit limit, or its slope needs ground outside it or the model)</span>
+          <span><i style={{ background: 'linear-gradient(45deg, transparent 45%, #555 50%, transparent 55%)' }} />crossed out = can't be mined (outside the pit limit, or its slope would need ground outside the pit limit or the model)</span>
           <span><i style={{ background: '#e0663a' }} />LG pit outline</span>
           <span><i style={{ background: '#3a7bd5' }} />design pit shell</span>
           <span><i style={{ background: '#4caf50' }} />topo</span>
@@ -235,8 +235,7 @@ function SectionCanvas({ sec, colour, picked, onPick }: { sec: SectionData; colo
       const f = sec.flags[q];
       const top = Math.min(zb + sec.bh, sec.topo[p]);
       let col: string;
-      if (f & 4) col = '#7a7a7a';
-      else if (colour === 'coal') col = sec.coalFrac[q] > 0 ? `rgb(${Math.round(201 - 170 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(180 - 150 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(138 - 110 * Math.min(1, sec.coalFrac[q] * 2))})` : '#c9b48a';
+      if (colour === 'coal') col = sec.coalFrac[q] > 0 ? `rgb(${Math.round(201 - 170 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(180 - 150 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(138 - 110 * Math.min(1, sec.coalFrac[q] * 2))})` : '#c9b48a';
       else {
         const t = Math.min(1, Math.sqrt(Math.abs(sec.value[q]) / view.vmax));
         col = sec.value[q] >= 0 ? `rgb(${Math.round(200 - 154 * t)},${Math.round(225 - 86 * t)},${Math.round(200 - 113 * t)})` : `rgb(${Math.round(240 - 48 * t)},${Math.round(215 - 135 * t)},${Math.round(205 - 128 * t)})`;
@@ -244,6 +243,16 @@ function SectionCanvas({ sec, colour, picked, onPick }: { sec: SectionData; colo
       ctx.globalAlpha = f & 1 ? 1 : 0.35;
       ctx.fillStyle = col;
       ctx.fillRect(X(p), Z(top), Math.max(1, bw - (bw > 4 ? 0.5 : 0)), Math.max(1, (top - zb) * view.sz - (bw > 4 ? 0.5 : 0)));
+      if (f & 4) {
+        // can't be mined: keep its colour (coal stays visible), cross it out in grey
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = '#555';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(X(p), Z(top) + (top - zb) * view.sz);
+        ctx.lineTo(X(p) + bw, Z(top));
+        ctx.stroke();
+      }
       if (sec.b[q] === picked) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = '#000';
@@ -341,7 +350,7 @@ function BlockPanel({ info, inp }: { info: BlockInfo | null; inp: Inputs }) {
   const lc = lift(inp.plantElevation);
   const lw = lift(inp.wasteDumpElevation);
   const rowsL: [string, string, string][] = [
-    ['Block', `${n1(info.zBot, 0)} to ${n1(info.zTop, 0)} m`, info.forbidden ? "can't be mined (slope needs ground outside the model)" : `${info.inLg ? 'in LG pit' : 'outside LG pit'} · ${info.inDesign ? 'in design shell' : 'outside design shell'}`],
+    ['Block', `${n1(info.zBot, 0)} to ${n1(info.zTop, 0)} m`, info.forbidden ? `can't be mined: ${info.outsideLimit ? 'outside the pit limit boundary' : 'its slope would need ground outside the pit limit boundary or the model'}` : `${info.inLg ? 'in LG pit' : 'outside LG pit'} · ${info.inDesign ? 'in design shell' : 'outside design shell'}`],
     ['Volume', `${n0(v.bcm)} BCM`, `${A} m² × ${n1(h, 2)} m`],
     ['Coal volume', `${n0(v.coalBcm)} BCM`, `seam intersections ≥ ${inp.minThickness} m${info.thinBcm > 0 ? ` (+${n0(info.thinBcm)} BCM thin coal counted as waste)` : ''}`],
     ['Coal in-situ', `${n0(v.coalT)} t`, `${n0(v.coalBcm)} × ${inp.coalDensity} t/m³`],

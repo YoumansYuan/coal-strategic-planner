@@ -58,7 +58,7 @@ self.onmessage = (e: MessageEvent) => {
           crest: r.dep.topo[c], design: r.dep.pitShell ? r.dep.pitShell[c] : NaN, thinBcm: r.bm.thinBcm[b],
           plantKm: plantDistance(r.dep, inp)(c), dip: r.slopes.dip[c], dipAz: r.slopes.dipAz[c], fw: r.slopes.fwAngle[c],
           upDip: r.slopes.cases[pat].upDipAz, arcs: r.slopes.patterns[pat].length,
-          inLg: !!r.inLg[b], inDesign: !!r.inDesign[b], forbidden: !!r.forbidden[b],
+          inLg: !!r.inLg[b], inDesign: !!r.inDesign[b], forbidden: !!r.forbidden[b], outsideLimit: !!r.allowed && !r.allowed[c],
         },
       });
     }
