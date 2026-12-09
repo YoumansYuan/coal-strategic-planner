@@ -52,7 +52,7 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
   {
     title: 'Blocks',
     fields: [
-      { k: 'blockSize', label: 'Block size (plan)', unit: 'm', step: 12.5, help: 'Plan size of each square block. Smaller = more detail but slower (about 4x the blocks when halved).' },
+      { k: 'blockSize', label: 'Block size (plan)', unit: 'm', step: 5, help: 'Plan size of each square block. Smaller = more detail but slower (about 4x the blocks when halved).' },
       { k: 'benchHeight', label: 'Bench height', unit: 'm', help: 'Block height.' },
       { k: 'benchRefElevation', label: 'Bench toe reference', unit: 'm', help: 'One bench toe elevation. All toes are this value plus or minus a multiple of the bench height.' },
       { k: 'maxDepth', label: 'Max depth below topo', unit: 'm', step: 50, help: 'Blocks stop at the lowest seam FW, and never deeper than this below topo.' },

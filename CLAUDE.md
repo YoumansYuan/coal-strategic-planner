@@ -16,7 +16,7 @@ Step 1 (done 2026-12-09) = LG pit limit only: tabs Data / Inputs / Pit limit (LG
 
 ## Real site data (private)
 - `scripts/siteModel.ts` turns Hexagon DXFs into a compact site model (.json.gz). `scripts/embedSite.ts` encrypts it (AES-GCM, PBKDF2) with the site inputs preset into a single-file build with a password screen (`src/ui/Root.tsx`). Both outputs hold site data: keep them outside the repo (except the encrypted `pages/index.html`).
-- Private files in /mnt/project-files/coal-model/: site-model.json.gz, site-mesh.json.gz, site-inputs.json (Partial<Inputs>, the site preset).
+- Private files in /mnt/project-files/coal-model/: site-model.json.gz (12.5 m columns since 2026-12-09, 8 MB; old 25 m copy site-model-25m.json.gz), site-mesh.json.gz, site-inputs.json (Partial<Inputs>, the site preset). Rebuild from the raw DXFs: 47 seams in /mnt/project-files/*.dxf, 30 more in uploads/hearth (no names: match by file size to the cache file names `<seam>-<bytes>-25-...` in coal-model/cache, symlink as <seam>.dxf); takes ~5 min at 12.5 m.
 - Run in Node: `node --max-old-space-size=7000 node_modules/.bin/tsx scripts/lg.ts site-model.json.gz site-inputs.json [--blockSize=50 ...]`.
 - Republish: `npx vite build -c vite.single.config.ts && npx tsx scripts/embedSite.ts site-model.json.gz PW /tmp/site-build/body.html site-mesh.json.gz site-inputs.json`, prepend `<!DOCTYPE html>`, write to `pages/index.html` (commit, Pages deploys) and publish the same file to the private artifact.
 - The app keeps input edits per site in localStorage (`csp.inputs.v2.site.<name>`); "Reset to site preset" on the Inputs tab.
@@ -24,7 +24,7 @@ Step 1 (done 2026-12-09) = LG pit limit only: tabs Data / Inputs / Pit limit (LG
 ## Layout
 - `src/core/`: dxf, importer, grid, siteModel (site model pack/unpack, encryption), types, inputs (defaults + field help), blocks (regrid, block model, block value, EFH), slopes (HW angle, local dip, FW rule, minimal-arc patterns, forbidden blocks), maxflow (push-relabel min cut, CSR closure, Dinic for tests), lg (run, stats, sections, time estimate), example (2D LG DP vs max closure).
 - `src/worker.ts` runs LG and keeps the result to answer section / block queries. `src/ui/`: App, InputsPanel, PitPanel (KPI table, plan map, section canvas, block breakdown, 3D), ExamplePanel, SeamViewer, Methodology.
-- Real model (25 m, 2.26M blocks): about 60-70 s, 1.4 GB in Node; time grows with blocks^1.8.
+- Real model at 25 m blocks (2.26M): about 60-90 s; 20 m (3.5M) ~3-4 min; 12.5 m (9M) too big for a browser (Node only). Time grows with blocks^1.8.
 
 ## Next steps (to agree with the user one at a time)
 Nested shells by revenue factor, then phases, then the yearly schedule; uncertainty last. Open input questions: plant yield (asked the plant), geotech check of the "FW rule from dip" threshold, real pit exits / waste dump elevations.
