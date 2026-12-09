@@ -29,7 +29,7 @@ export function WastePanel({ res, st }: { res: RunResult; st: Settings }) {
   const kpis: [string, string, string][] = [
     ['Ex-pit dump room', `${M(w.expitCapacity, 0)} Mm³`, w.dumps.length ? w.dumps.map((d) => `${d.name} crest ${d.crest.toFixed(0)} m`).join(', ') : 'no dump outline loaded'],
     ['In-pit backfill', `${(w.inpitPct * 100).toFixed(0)}%`, `${M(w.inpitTotal, 0)} of ${M(w.totalLcm, 0)} Mm³ LCM`],
-    ['All waste in-pit from', w.allInpitFrom ? `Year ${w.allInpitFrom}` : 'never', 'every later year fully in-pit'],
+    ['First year all in-pit', w.firstAllInpit ? `Year ${w.firstAllInpit}` : 'never', w.firstAllInpit ? `${(w.inpitYearsShare * 100).toFixed(0)}% of later years fully in-pit; all from Y${w.allInpitFrom ?? '–'}` : 'pit never mined out early enough'],
     ['Ex-pit dumps full', w.expitFullYear ? `Year ${w.expitFullYear}` : 'never', 'first year with waste left over'],
     ['Waste with no room', `${M(noRoom, 0)} Mm³`, noRoom > 0 ? 'needs another dump or a higher crest' : 'all waste placed'],
   ];

@@ -126,7 +126,7 @@ $$\begin{bmatrix} S_{xx} & S_{xy}\\ S_{xy} & S_{yy}\end{bmatrix}\begin{bmatrix} 
 
 ### 2.1 Blocks
 
-A block is one column × one bench slab. Benches are aligned so that a bench toe sits on the haul reference elevation:
+A block is one column × one bench slab. Benches are aligned so that a bench toe sits on the **bench reference elevation** $z_{ref}$ (Settings; e.g. 2105 m gives toes at 2105 ± 15 n):
 
 $$z_{base} = z_{ref} - \left\lceil \frac{z_{ref} - (z_{min} - h)}{h} \right\rceil h,\qquad \text{bench } k = [z_{base} + kh,\ z_{base} + (k+1)h]$$
 
@@ -300,6 +300,14 @@ $$NPV_{spec} = \sum_{\text{phases}}\ \sum_{\text{benches, top down}} \frac{V_{k}
 Each bench of a phase takes as long as its binding limit (fleet BCM or coal target), and its value is discounted to the middle of that time.
 Aggregation to a (shell increment × bench) table makes each evaluation take microseconds.
 
+### 7.1 Strip phases (for in-pit backfill)
+
+Nested-shell phases deepen the whole pit together, so a column reaches the final floor only near the end of the mine and there is little room to backfill. **Strips mode** is the terrace / strip-mining layout (**419** strip mining): the final pit is cut across an advance direction $az$ into $N$ strips of equal BCM, using the plan position of each column
+
+$$t_c = x_c \sin az + y_c \cos az$$
+
+Phase $k$ = the slope closure of strips $1 \dots k$ minus phase $k-1$: every block of strip $k$ plus every in-pit block it needs above it through the precedence pattern (section 4.3). So each cumulative phase is a valid pit and each strip is mined to the floor before the advance moves on, opening void behind it. With direction "auto" the app tries 8 directions (every 45°) and keeps the one with the least waste that has no room (section 9.1), then the highest NPV.
+
 ---
 
 ## 8. Monthly schedule
@@ -362,6 +370,10 @@ SR_{BE} = \frac{\text{net value per t of coal}}{\text{waste cost per BCM}}$$
 
 Example from **419**: $SR_{BE} = (75 \times 0.85 - 15)/10 = 4.875$. Years with $SR_t$ far above the break-even ratio are where margin disappears.
 
+### 8.7 Yearly material limits
+
+The yearly min / max (Settings, *Apply yearly material limits*) can count **total material** or **waste only**. Switched off, the coal target alone sets the rate and the stripping follows the levelled look-ahead (8.3).
+
 ---
 
 ## 9. Cash flow and NPV
@@ -386,6 +398,31 @@ $$NPV = -\text{Capex}_0 + \sum_{t=1}^{N} \frac{CF_t}{(1 + r)^t}$$
 * **Payback**: first time the cumulative cash flow becomes positive, interpolated within the year.
 * Present-worth factor $(P/F, i, N) = (1 + i)^{-N}$ (**FACC300** formula sheet; **325** discounting, Dowd 1994).
 * The discount rate is an input. **325** L8 shows how to set it: WACC with the cost of equity from CAPM, $R_i = R_f + \beta_i (R_m - R_f)$.
+
+### 9.1 Waste dumping: ex-pit dumps and in-pit backfill
+
+**Code:** `src/core/dump.ts`. Inputs: topo, dump toe outlines (closed polylines in a DXF), the final pit and the schedule. Works for any site.
+
+**Ex-pit dump room.** Inside a toe outline the dump rises from the toe (topo at the outline) at the overall spoil face angle $\beta$ up to the crest elevation $z_{crest}$ (0 = highest point of the toe line):
+
+$$z_{dump}(c) = \min\!\Big(z_{crest},\ \min_{b \in \text{toe}} \big[z_{topo}(b) + d(c, b)\tan\beta\big]\Big),\qquad
+\text{Room} = \sum_c \max\big(0,\ z_{dump}(c) - z_{topo}(c)\big)\,\Delta^2\ \ [\text{LCM}]$$
+
+The minimum over cones is computed with a two-pass chamfer distance transform (8 neighbours, steps $\Delta$ and $\sqrt2\Delta$). Cells inside the final pit are left out of the dump.
+
+**In-pit void.** A column is open for backfill once every in-pit block in it is mined; its floor $z_{floor}$ is the bottom of its lowest block. At the end of year $y$, with $O_y$ = in-pit columns not yet mined out (the active pit), the backfill top is
+
+$$z_{fill}(c) = \min\!\Big(z_{topo}(c) - \delta,\ z_{max},\ \min_{o \in O_y}\big[z_{floor}(o) + (d(c,o) - s)\tan\beta\big]\Big)$$
+
+with standoff $s$ from the active pit, offset $\delta$ below the original topo and optional cap $z_{max}$. The spoil face therefore never stands over ground that is still to be mined. The open void is
+
+$$V_y = \sum_{c\ \text{mined out by}\ y} \max\big(0,\ z_{fill}(c) - z_{floor}(c)\big)\,\Delta^2$$
+
+**Yearly placement.** Waste LCM $W_y = \text{waste BCM}_y \times$ swell. Void opened by the end of year $y-1$ is usable in year $y$:
+
+$$\text{In-pit}_y = \min\!\Big(W_y,\ V_{y-1} - \sum_{\tau<y}\text{In-pit}_\tau\Big),\qquad \text{Ex-pit}_y = \min\big(W_y - \text{In-pit}_y,\ \text{Room left}\big)$$
+
+and the rest is reported as waste with no room. For the 3D view the in-pit waste fills columns in the order they were mined out.
 
 ---
 
@@ -526,6 +563,7 @@ What COSMO does that this app does not (yet): destination and processing-stream 
 | BCM below minimum | Year (not the last) with BCM < 98% of BCM min (not enough working faces) |
 | Blend outside tolerance | $\lvert q - q_{target}\rvert > \text{tol}$ for a blend spec |
 | Horizon too short | Final pit not mined out by the horizon |
+| Ex-pit dumps full | First year with waste that fits neither in-pit nor in the ex-pit dumps |
 
 ---
 
@@ -536,7 +574,7 @@ What COSMO does that this app does not (yet): destination and processing-stream 
 * The stochastic optimiser works on panels, not single blocks, so it does not change the pit limit inside a panel.
 * Haul cost is a per-bench proxy, not a haul road network.
 * Uncertainty fields are unconditional (not tied to drillholes).
-* In-pit dumping is not modelled yet (planned: void volume available by year, swell, spoil angle, in-pit vs ex-pit cost).
+* Waste haul distances to the ex-pit dumps and in-pit are not costed yet; the in-pit / ex-pit split is a volume balance.
 
 ---
 

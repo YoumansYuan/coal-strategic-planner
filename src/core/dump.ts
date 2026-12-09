@@ -38,6 +38,9 @@ export interface WastePlan {
   inpitPct: number;
   /** first year from which all later waste goes in-pit (null = never) */
   allInpitFrom: number | null;
+  /** first year whose waste all goes in-pit (null = never), and share of years from then on that are fully in-pit */
+  firstAllInpit: number | null;
+  inpitYearsShare: number;
   /** year the ex-pit dumps are full (null = never) */
   expitFullYear: number | null;
   /** for the 3D view: ex-pit dump design top, in-pit backfill top and the year each column was last raised (NaN / -1 = none) */
@@ -228,6 +231,11 @@ export function wastePlan(dep: Deposit, bm: BlockModel, periodOf: Int32Array, ph
     if (r.wasteLcm > 0 && r.inpit < r.wasteLcm - 1) break;
     if (r.wasteLcm > 0) allInpitFrom = y;
   }
+  const full = (r: WasteYear) => r.wasteLcm > 0 && r.inpit >= r.wasteLcm * 0.99;
+  const fi = out.findIndex((r, q) => q > 0 && full(r));
+  const firstAllInpit = fi >= 0 ? fi + 1 : null;
+  const after = fi >= 0 ? out.slice(fi).filter((r) => r.wasteLcm > 0) : [];
+  const inpitYearsShare = after.length ? after.filter(full).length / after.length : 0;
   if (expitFullYear !== null) flags.push(`Year ${expitFullYear}: ex-pit dump capacity used up; ${(out.reduce((s, r) => s + r.overflow, 0) / 1e6).toFixed(0)} Mm³ LCM of waste has no room.`);
   if (st.dumpEnabled && !(dep.dumps ?? []).length) flags.push('No ex-pit dump outline loaded: all waste not placed in-pit is counted as overflow.');
   return {
@@ -239,6 +247,8 @@ export function wastePlan(dep: Deposit, bm: BlockModel, periodOf: Int32Array, ph
     inpitTotal,
     inpitPct: totalLcm > 0 ? inpitTotal / totalLcm : 0,
     allInpitFrom,
+    firstAllInpit,
+    inpitYearsShare,
     expitFullYear,
     dumpSurface: ex.surface,
     backfillSurface: backfill,
