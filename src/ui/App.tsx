@@ -11,6 +11,9 @@ import { SettingsPanel } from './SettingsPanel';
 import { DataPanel } from './DataPanel';
 import { Methodology } from './Methodology';
 import { StochasticPanel, type StochResult } from './StochasticPanel';
+import { SeamViewer } from './SeamViewer';
+import { siteFromGz, unpackSite, type LoadedSite } from './site';
+import { depositFromSite, type SeamProps } from '../core/siteModel';
 import PlannerWorker from '../worker.ts?worker&inline';
 import { M, money, pct, f, PHASE_COLORS } from './format';
 
@@ -25,10 +28,22 @@ function loadSettings(): Settings {
   return { ...DEFAULT_SETTINGS };
 }
 
-export function App() {
-  const [tab, setTab] = useState<Tab>('plan');
-  const [st, setSt] = useState<Settings>(loadSettings);
-  const [dep, setDep] = useState<Deposit>(() => makeDemoDeposit(loadSettings().cellSize));
+const propsKey = (name: string) => `csp.seams.${name}`;
+function loadProps(name: string): SeamProps[] {
+  try { return JSON.parse(localStorage.getItem(propsKey(name)) ?? '[]'); } catch { return []; }
+}
+function siteDeposit(site: LoadedSite): Deposit | null {
+  if (!site.topo) return null;
+  const props = loadProps(site.model.name);
+  const qn = [...new Set(props.flatMap((p) => Object.keys(p.quality)))];
+  return depositFromSite(site.model, props, qn.length ? qn : ['Ash %']).deposit;
+}
+
+export function App({ site: initialSite }: { site?: LoadedSite | null }) {
+  const [site, setSite] = useState<LoadedSite | null>(initialSite ?? null);
+  const [tab, setTab] = useState<Tab>(initialSite ? 'data' : 'plan');
+  const [st, setSt] = useState<Settings>(() => (initialSite ? { ...loadSettings(), cellSize: initialSite.model.grid.dx } : loadSettings()));
+  const [dep, setDep] = useState<Deposit>(() => (initialSite && siteDeposit(initialSite)) || makeDemoDeposit(loadSettings().cellSize));
   const [res, setRes] = useState<RunResult | null>(null);
   const [risk, setRisk] = useState<RiskResult | null>(null);
   const [stoch, setStoch] = useState<StochResult | null>(null);
@@ -44,6 +59,23 @@ export function App() {
     setStale(true);
   }, [st]);
   useEffect(() => { setStale(true); setRisk(null); setStoch(null); setPlanSrc('conv'); }, [dep]);
+  // remember the seam table of a real site in this browser
+  useEffect(() => {
+    if (site && dep.name === site.model.name)
+      try {
+        localStorage.setItem(propsKey(site.model.name), JSON.stringify(dep.seams.map((x) => ({ name: x.name, density: x.density, yield: x.yield, group: x.group, quality: x.quality }))));
+      } catch { /* ignore */ }
+  }, [dep, site]);
+  const siteNoTopo = !!site && !site.topo;
+  const loadSiteFile = async (f: File) => {
+    try {
+      const s = unpackSite(await siteFromGz(new Uint8Array(await f.arrayBuffer())));
+      setSite(s);
+      setSt((x) => ({ ...x, cellSize: s.model.grid.dx }));
+      const d = siteDeposit(s);
+      if (d) setDep(d);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
 
   const getWorker = () => {
     if (!worker.current) {
@@ -77,7 +109,7 @@ export function App() {
     getWorker().postMessage({ type: 'stochastic', st });
   };
   // first run on load
-  useEffect(() => { run(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!siteNoTopo) run(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const groups = useMemo(() => groupsOf(dep), [dep]);
   const rst = runSt.current;
@@ -111,7 +143,9 @@ export function App() {
                 <span className="muted">{planSrc === 'stoch' ? 'Base geology model, stochastic plan. Expected values over realizations are on the Uncertainty tab.' : ''}</span>
               </div>
             )}
-            <PlanTab dep={dep} res={planSrc === 'stoch' && stoch ? stoch.view : res} st={rst} />
+            {siteNoTopo && !res
+              ? <div className="card">Site model <b>{site!.model.name}</b> is loaded ({site!.model.seams.length} seams, pit shell {site!.pitShell ? 'yes' : 'no'}) but has no topography yet, so tonnes, waste and the schedule can't be computed. See the seams in 3D on the Data &amp; seams tab.</div>
+              : <PlanTab dep={dep} res={planSrc === 'stoch' && stoch ? stoch.view : res} st={rst} />}
           </>
         )}
         {tab === 'risk' && (
@@ -136,7 +170,25 @@ export function App() {
             {stoch && <StochasticPanel stoch={stoch} st={rst} />}
           </div>
         )}
-        {tab === 'data' && <DataPanel dep={dep} setDep={setDep} st={st} setSt={setSt} />}
+        {tab === 'data' && (
+          <>
+            <div className="card" style={{ marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: site ? 10 : 0 }}>
+                <h2 style={{ margin: 0, flex: 1 }}>
+                  {site ? <>Site model: {site.model.name} · {site.model.seams.length} seams · pit shell {site.pitShell ? 'yes' : 'no'} · topo {site.topo ? 'yes' : <span style={{ color: 'var(--bad)' }}>missing</span>}</> : 'Site model'}
+                </h2>
+                <label className="btn ghost" style={{ cursor: 'pointer' }}>
+                  Load site model (.json.gz)
+                  <input type="file" accept=".gz" style={{ display: 'none' }} onChange={(e) => e.target.files?.[0] && loadSiteFile(e.target.files[0])} />
+                </label>
+              </div>
+              {site
+                ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} />
+                : <p className="muted" style={{ margin: 0 }}>A site model is the compact form of the Hexagon DXFs (made once with scripts/siteModel.ts). It loads in seconds and shows every seam in 3D.</p>}
+            </div>
+            <DataPanel dep={dep} setDep={setDep} st={st} setSt={setSt} />
+          </>
+        )}
         {tab === 'settings' && <SettingsPanel st={st} setSt={setSt} groups={groups} qualities={dep.qualityNames} />}
         {tab === 'method' && <Methodology />}
       </main>

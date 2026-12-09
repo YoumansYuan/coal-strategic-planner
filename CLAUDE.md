@@ -9,6 +9,10 @@ Youmans's strategic coal pit planner (private repo, started 2026-12-07). Read RE
 - English UI, desktop only.
 - User collects feedback items and says "改" when to apply them all.
 
+## Real site data (private)
+- `scripts/siteModel.ts` turns Hexagon DXFs into a compact site model (.json.gz, ~1 MB for 33 seams vs 2 GB of DXF). `scripts/embedSite.ts` encrypts it (AES-GCM, PBKDF2) into a private single-file build with a password screen (`src/ui/Root.tsx`). Both outputs hold site data: keep them outside the repo.
+- Data tab: SeamViewer (each seam on/off, opacity, solo; pit shell, topo), "Load site model" button.
+
 ## Layout
 - `src/core/` pure TS engine (no DOM): demo, dxf, importer, blockModel, precedence, maxflow (push-relabel min cut), pitShells, phases, content, schedule, economics, stochastic (risk of a fixed plan), stochasticOpt (COSMO-style SA over panels, incremental evaluation), pipeline.
 - `src/worker.ts` runs the pipeline off the UI thread. `src/ui/` React + three.js + Chart.js.
