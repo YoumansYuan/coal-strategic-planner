@@ -5,7 +5,7 @@ import { fillHoles, fitDip, newSurface } from './grid';
 /** All triangles of a DXF (optionally of some layers). */
 export function trisOf(f: DxfFile, layers?: string[]): Tri[] {
   const out: Tri[] = [];
-  for (const [name, l] of f.layers) if (!layers || layers.includes(name)) out.push(...l.tris);
+  for (const [name, l] of f.layers) if (!layers || layers.includes(name)) for (const t of l.tris) out.push(t); // no spread: large files overflow the call stack
   return out;
 }
 
