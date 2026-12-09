@@ -35,8 +35,8 @@ export function buildBlockModel(dep: Deposit, st: Settings): BlockModel {
     }
     if (dep.pitShell && !Number.isNaN(dep.pitShell[c])) zmin = Math.min(zmin, dep.pitShell[c]);
   }
-  // align benches so that one bench toe sits on the haul reference elevation (keeps bench elevations "round")
-  const ref = st.haulRefElevation;
+  // align benches so that one bench toe sits on the bench reference elevation: toes at ref +/- k x bench height
+  const ref = st.benchRefElevation;
   const zBase = ref - Math.ceil((ref - (zmin - bh)) / bh) * bh;
   const nz = Math.max(1, Math.ceil((zmax - zBase) / bh));
 

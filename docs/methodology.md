@@ -59,6 +59,12 @@ Step 11 then does what COSMO does (**413** L9-L11, Goodfellow and Dimitrakopoulo
 
 **Code:** `src/core/dxf.ts`, `src/core/importer.ts`
 
+### 1.0 Large sites: the compact site model
+
+Hexagon seam solids are large (up to 1 M faces per seam, about 2 GB for 77 seams) and each face is written 3 or 6 times. Reading them in a browser on every visit is not practical, so they are read once (`scripts/siteModel.ts`) into the column model below: per seam, the sorted $[FW, HW]$ crossings of every column, plus topo and pit shell elevations. For 77 seams at 25 m this is about 2 MB, and every calculation in the app uses it.
+
+The 3D view uses separate **display surfaces** (`scripts/siteMesh.ts`): the HW of each seam sampled by vertical rays on a 5 m grid, cells joined only where the corners differ by less than 20 m (so thrust repeats stay apart), then simplified with meshoptimizer to an absolute error of 0.5 m (larger where a seam would exceed 25 000 triangles). Topo and pit shell are the original triangles, de-duplicated and simplified the same way. These are for viewing only.
+
 ### 1.1 What is read
 
 | Input | DXF content | What the app does |
@@ -144,6 +150,8 @@ This is the "volume × density" tonnage of **329** (traditional resource estimat
 With mining recovery $r_m$, out-of-seam dilution $d$ (mass fraction of ROM), and plant yield $Y_s$ per seam:
 
 $$\text{ROM} = \frac{r_m \sum_s C_s}{1 - d},\qquad \text{Clean} = \sum_s r_m\, C_s\, Y_s$$
+
+**One coal or per seam (Settings → Coal properties).** For high-level planning every seam can use one density $\rho_c$ and one yield $Y$ (default: switched to "all seams", $\rho_c$ = 1.3 t/m³). Ticking *Use per-seam density, yield and quality* switches to the seam table values $\rho_s, Y_s, q_s$. With blending switched off (Settings → Blend targets), the blend terms drop out of the schedule, the flags and the stochastic objective, so all coal is one product.
 
 ### 2.4 Quality and blend groups
 

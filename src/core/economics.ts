@@ -130,8 +130,9 @@ export function yearFlags(years: YearRecord[], st: Settings, lastMiningYear: num
     const units = st.targetBasis === 'clean' ? y.clean : y.romFed;
     if (y.year < lastMiningYear && units < 0.98 * target)
       flags.push(`Year ${y.year}: coal ${(units / 1e6).toFixed(2)} Mt is below the ${st.coalTarget} Mt target (BCM cap or phase lag).`);
-    if (y.year < lastMiningYear && y.bcm < 0.98 * st.bcmMin * 1e6)
-      flags.push(`Year ${y.year}: ${(y.bcm / 1e6).toFixed(1)} Mbcm is below the ${st.bcmMin} Mbcm minimum (not enough working faces).`);
+    const mv = st.limitBasis === 'waste' ? y.wasteBcm : y.bcm;
+    if (y.year < lastMiningYear && st.bcmMin > 0 && mv < 0.98 * st.bcmMin * 1e6)
+      flags.push(`Year ${y.year}: ${(mv / 1e6).toFixed(1)} Mbcm ${st.limitBasis === 'waste' ? 'waste' : 'total'} is below the ${st.bcmMin} Mbcm minimum (not enough working faces).`);
     for (const b of st.blend) {
       const v = y.quality[b.group]?.[b.quality];
       if (v === undefined || !Number.isFinite(v)) continue;

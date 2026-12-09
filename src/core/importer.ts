@@ -14,9 +14,14 @@ export function trisOf(f: DxfFile, layers?: string[]): Tri[] {
  * (barycentric test in plan, then plane interpolation). Calls hit(column, z).
  */
 export function castColumns(g: Grid, tris: Tri[], hit: (c: number, z: number) => void): void {
+  // faces with a vertex far outside the grid are export errors (seen: stray vertices at E 3.48M, N 2k); a face like
+  // that would slice across the whole model and break the FW/HW pairing, so it is skipped
+  const m = 1000;
+  const gx1 = g.x0 + g.nx * g.dx + m, gy1 = g.y0 + g.ny * g.dx + m;
   for (const t of tris) {
     const minX = Math.min(t.ax, t.bx, t.cx), maxX = Math.max(t.ax, t.bx, t.cx);
     const minY = Math.min(t.ay, t.by, t.cy), maxY = Math.max(t.ay, t.by, t.cy);
+    if (minX < g.x0 - m || minY < g.y0 - m || maxX > gx1 || maxY > gy1) continue;
     const i0 = Math.max(0, Math.ceil((minX - g.x0) / g.dx - 0.5));
     const i1 = Math.min(g.nx - 1, Math.floor((maxX - g.x0) / g.dx - 0.5));
     const j0 = Math.max(0, Math.ceil((minY - g.y0) / g.dx - 0.5));

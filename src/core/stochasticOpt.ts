@@ -211,7 +211,7 @@ export function annealSchedule(
     for (let t = t0; t < Y; t++) {
       const o = t * SD + s * D;
       for (let d = 0; d < D; d++) pool[d] = stock[d] + agg[o + d];
-      const minedBcm = agg[o + O_BCM];
+      const minedBcm = agg[o + (st.limitBasis === 'waste' ? O_WASTE : O_BCM)];
       const minedRom = agg[o + O_ROM];
       const units = clean ? pool[O_CLEAN] : pool[O_ROM];
       const romForTarget = units > 1e-6 * pool[O_ROM] ? (target * pool[O_ROM]) / units : pool[O_ROM];

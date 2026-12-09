@@ -12,8 +12,9 @@ import { DataPanel } from './DataPanel';
 import { Methodology } from './Methodology';
 import { StochasticPanel, type StochResult } from './StochasticPanel';
 import { SeamViewer } from './SeamViewer';
-import { siteFromGz, unpackSite, type LoadedSite } from './site';
+import { isMeshes, readGz, unpackSite, type LoadedSite } from './site';
 import { depositFromSite, type SeamProps } from '../core/siteModel';
+import { effectiveDeposit, effectiveSettings } from '../core/toggles';
 import PlannerWorker from '../worker.ts?worker&inline';
 import { M, money, pct, f, PHASE_COLORS } from './format';
 
@@ -42,7 +43,7 @@ function siteDeposit(site: LoadedSite): Deposit | null {
 export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [site, setSite] = useState<LoadedSite | null>(initialSite ?? null);
   const [tab, setTab] = useState<Tab>(initialSite ? 'data' : 'plan');
-  const [st, setSt] = useState<Settings>(() => (initialSite ? { ...loadSettings(), cellSize: initialSite.model.grid.dx } : loadSettings()));
+  const [st, setSt] = useState<Settings>(() => (initialSite ? { ...loadSettings(), cellSize: initialSite.model.grid.dx, ...(initialSite.pitShell ? { pitMode: 'design' as const } : {}) } : loadSettings()));
   const [dep, setDep] = useState<Deposit>(() => (initialSite && siteDeposit(initialSite)) || makeDemoDeposit(loadSettings().cellSize));
   const [res, setRes] = useState<RunResult | null>(null);
   const [risk, setRisk] = useState<RiskResult | null>(null);
@@ -69,7 +70,13 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const siteNoTopo = !!site && !site.topo;
   const loadSiteFile = async (f: File) => {
     try {
-      const s = unpackSite(await siteFromGz(new Uint8Array(await f.arrayBuffer())));
+      const x = await readGz(new Uint8Array(await f.arrayBuffer()));
+      if (isMeshes(x)) {
+        if (!site) throw new Error('Load the site model (.json.gz) before its display meshes.');
+        setSite({ ...site, meshes: x });
+        return;
+      }
+      const s = unpackSite(x);
       setSite(s);
       setSt((x) => ({ ...x, cellSize: s.model.grid.dx }));
       const d = siteDeposit(s);
@@ -95,21 +102,22 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const run = () => {
     setError(null);
     setBusy('Starting');
-    runSt.current = st;
-    getWorker().postMessage({ type: 'run', dep, st });
+    const eff = effectiveSettings(st);
+    runSt.current = eff;
+    getWorker().postMessage({ type: 'run', dep: effectiveDeposit(dep, st), st: eff });
   };
   const runRisk = () => {
     setError(null);
     setBusy('Starting realizations');
-    getWorker().postMessage({ type: 'risk', st });
+    getWorker().postMessage({ type: 'risk', st: effectiveSettings(st) });
   };
   const runStoch = () => {
     setError(null);
     setBusy('Starting stochastic optimisation');
-    getWorker().postMessage({ type: 'stochastic', st });
+    getWorker().postMessage({ type: 'stochastic', st: effectiveSettings(st) });
   };
   // first run on load
-  useEffect(() => { if (!siteNoTopo) run(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!site) run(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const groups = useMemo(() => groupsOf(dep), [dep]);
   const rst = runSt.current;
@@ -143,7 +151,9 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
                 <span className="muted">{planSrc === 'stoch' ? 'Base geology model, stochastic plan. Expected values over realizations are on the Uncertainty tab.' : ''}</span>
               </div>
             )}
-            {siteNoTopo && !res
+            {site && !siteNoTopo && !res
+              ? <div className="card">Site model <b>{site.model.name}</b> is loaded ({site.model.seams.length} seams). Check the seam table and Settings (prices, costs, targets), then press <b>Run optimisation</b>. With the pit shell as the limit (design mode) a run takes about 1-2 minutes.</div>
+              : siteNoTopo && !res
               ? <div className="card">Site model <b>{site!.model.name}</b> is loaded ({site!.model.seams.length} seams, pit shell {site!.pitShell ? 'yes' : 'no'}) but has no topography yet, so tonnes, waste and the schedule can't be computed. See the seams in 3D on the Data &amp; seams tab.</div>
               : <PlanTab dep={dep} res={planSrc === 'stoch' && stoch ? stoch.view : res} st={rst} />}
           </>
@@ -179,11 +189,11 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
                 </h2>
                 <label className="btn ghost" style={{ cursor: 'pointer' }}>
                   Load site model (.json.gz)
-                  <input type="file" accept=".gz" style={{ display: 'none' }} onChange={(e) => e.target.files?.[0] && loadSiteFile(e.target.files[0])} />
+                  <input type="file" accept=".gz" multiple style={{ display: 'none' }} onChange={async (e) => { const fs = [...(e.target.files ?? [])].sort((a, b) => Number(a.name.includes('mesh')) - Number(b.name.includes('mesh'))); for (const f of fs) await loadSiteFile(f); }} />
                 </label>
               </div>
               {site
-                ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} />
+                ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} />
                 : <p className="muted" style={{ margin: 0 }}>A site model is the compact form of the Hexagon DXFs (made once with scripts/siteModel.ts). It loads in seconds and shows every seam in 3D.</p>}
             </div>
             <DataPanel dep={dep} setDep={setDep} st={st} setSt={setSt} />

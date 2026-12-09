@@ -212,6 +212,10 @@ export function sequenceMine(
   const nG = c.groups.length;
   const nQ = c.qualities.length;
   const targetM = (st.coalTarget * 1e6) / 12;
+  // yearly limits count total material or waste only
+  const waste = st.limitBasis === 'waste';
+  const meter = waste ? c.wasteBcm : c.bcm;
+  const metered = (a: Agg) => (waste ? a.wasteBcm : a.bcm);
   const bcmMaxM = (st.bcmMax * 1e6) / 12;
   const bcmMinM = (st.bcmMin * 1e6) / 12;
   const horizon = Math.max(1, Math.round(st.horizonYears)) * 12;
@@ -234,7 +238,7 @@ export function sequenceMine(
       for (let q = pos[p]; q < lists[p].length; q++) {
         const b = lists[p][q];
         const f = q === pos[p] ? rem[p] : 1;
-        cumB += c.bcm[b] * f;
+        cumB += meter[b] * f;
         cumU += units[b] * f;
         while (cumU >= h * T) {
           best = Math.max(best, cumB / h);
@@ -249,7 +253,7 @@ export function sequenceMine(
   const take = (p: number, agg: Agg, period: number, unitsLeft: number, bcmLeft: number): boolean => {
     const b = lists[p][pos[p]];
     let f = rem[p];
-    if (c.bcm[b] > 0) f = Math.min(f, bcmLeft / c.bcm[b]);
+    if (meter[b] > 0) f = Math.min(f, bcmLeft / meter[b]);
     if (units[b] > 0 && Number.isFinite(unitsLeft)) f = Math.min(f, unitsLeft / units[b]);
     if (f <= 1e-9) return false;
     addBlock(agg, c, b, f, p);
@@ -278,7 +282,7 @@ export function sequenceMine(
       let guard = 0;
       while (avail(p) && guard++ < 1e6) {
         const need = targetM - (proc.units(agg) + stockU);
-        const bcmLeft = bcmMaxM - agg.bcm;
+        const bcmLeft = bcmMaxM - metered(agg);
         if (need <= 1e-6 || bcmLeft <= 1e-6) break;
         if (!take(p, agg, period, need, bcmLeft)) break;
       }
@@ -292,7 +296,7 @@ export function sequenceMine(
     for (const p of order) {
       let guard = 0;
       while (avail(p) && guard++ < 1e6) {
-        const bcmLeft = desiredM - agg.bcm;
+        const bcmLeft = desiredM - metered(agg);
         if (bcmLeft <= 1e-6) break;
         if (!take(p, agg, period, Infinity, bcmLeft)) break;
       }

@@ -4,7 +4,7 @@
  * Optional: --password PW --enc out.enc.txt writes an AES-GCM encrypted copy for embedding in a private build.
  * Seam names come from the file name (anything before the first '-' is a prefix and dropped, e.g. "ab12cd34-20210.dxf" -> "20210").
  */
-import { readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { gzipSync } from 'zlib';
 import { parseDxf, type DxfFile } from '../src/core/dxf';
 import { gridFor, intervalsFromSolid, surfaceFrom } from '../src/core/importer';
@@ -25,7 +25,8 @@ const pitPath = opt('--pit');
 const topoPath = opt('--topo');
 const password = opt('--password');
 const encPath = opt('--enc');
-const seamPaths = args;
+const cacheDir = opt('--cache'); // per-seam results keyed by name + file size + cell, so adding seams is incremental
+const seamPaths = args.filter((p) => p !== pitPath && p !== topoPath);
 
 const read = (p: string): DxfFile => parseDxf(readFileSync(p, 'latin1'));
 const seamName = (p: string) => p.split('/').pop()!.replace(/\.dxf$/i, '').replace(/^[0-9a-f]{8}-/, '');
@@ -51,9 +52,19 @@ for (const p of seamPaths) {
   if (seen.has(n)) continue;
   seen.add(n);
   const t = Date.now();
+  const key = cacheDir ? `${cacheDir}/v2-${n}-${statSync(p).size}-${cell}-${grid.x0}-${grid.y0}-${grid.nx}x${grid.ny}.json` : '';
+  if (key && existsSync(key)) {
+    model.seams.push(JSON.parse(readFileSync(key, 'utf8')));
+    continue;
+  }
   const iv = intervalsFromSolid(grid, read(p));
   const cols = iv.filter((l) => l.length).length;
-  model.seams.push(packSeam(n, iv));
+  const packed = packSeam(n, iv);
+  model.seams.push(packed);
+  if (key) {
+    mkdirSync(cacheDir!, { recursive: true });
+    writeFileSync(key, JSON.stringify(packed));
+  }
   console.log(`seam ${n}: ${cols} columns (${Date.now() - t} ms)`);
 }
 model.seams.sort((a, b) => Number(a.name) - Number(b.name) || a.name.localeCompare(b.name));

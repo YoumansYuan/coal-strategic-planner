@@ -7,6 +7,7 @@ import type { Settings } from './types';
 export const DEFAULT_SETTINGS: Settings = {
   cellSize: 25,
   benchHeight: 15,
+  benchRefElevation: 1500,
   overallSlope: 40,
   fwRule: true,
   fwCap: 35,
@@ -23,6 +24,8 @@ export const DEFAULT_SETTINGS: Settings = {
   targetBasis: 'clean',
   coalTarget: 1.0,
   plantCapacity: 2.0,
+  bcmLimitsEnabled: true,
+  limitBasis: 'total',
   bcmMin: 8,
   bcmMax: 20,
   horizonYears: 40,
@@ -51,6 +54,11 @@ export const DEFAULT_SETTINGS: Settings = {
   maxPhases: 7,
   minPhaseMbcm: 8,
 
+  seamPropsEnabled: false,
+  coalDensity: 1.3,
+  coalYield: 0.7,
+
+  blendEnabled: false,
   blend: [{ group: 'HCC', quality: 'Ash %', target: 9.2, tolerance: 0.5 }],
 
   nReal: 20,
@@ -72,6 +80,9 @@ export const DEFAULT_SETTINGS: Settings = {
 export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
   cellSize: 'Plan size of a column (m). Smaller = more detail, slower.',
   benchHeight: 'Bench height (m). Blocks are column x bench slabs.',
+  benchRefElevation: 'A bench toe elevation (m). Every bench toe is this value plus or minus a multiple of the bench height.',
+  bcmLimitsEnabled: 'Apply a yearly minimum and maximum of material moved. Off: the coal target alone sets the mining rate.',
+  limitBasis: 'Whether the yearly min / max count total material or waste only.',
   overallSlope: 'Overall slope (deg) for HW and end walls, ramps included.',
   fwRule: 'Footwall wall follows bedding: FW angle = min(seam dip, FW cap).',
   fwCap: 'Maximum FW wall angle (deg) when the dip is steeper.',
@@ -92,6 +103,9 @@ export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
   advanceAzimuth: 'Direction mining advances across each bench (deg from north).',
   haulIncrement: 'Extra $/BCM for each bench below the reference elevation (haul proxy).',
   haulRefElevation: 'Pit exit / dump elevation for the haul cost proxy.',
+  seamPropsEnabled: 'On: each seam uses its own density, yield and quality from the seam table. Off: one density and yield for all seams.',
+  coalDensity: 'In-situ coal density for all seams (t/m3) when per-seam values are off.',
+  coalYield: 'Plant yield (clean t / ROM t) for all seams when per-seam values are off.',
   rfMin: 'Smallest revenue factor for nested shells.',
   rfMax: 'Largest revenue factor for nested shells.',
   minPhaseMbcm: 'Smallest allowed phase (pushback) size (Mbcm).',

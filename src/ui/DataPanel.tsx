@@ -77,7 +77,7 @@ export function DataPanel({
   const area = dep.grid.dx * dep.grid.dx;
   const tonnes = dep.seams.map((s) => {
     let t = 0;
-    s.intervals.forEach((l) => { for (let q = 0; q + 1 < l.length; q += 2) t += (l[q + 1] - l[q]) * area * s.density; });
+    s.intervals.forEach((l) => { for (let q = 0; q + 1 < l.length; q += 2) t += (l[q + 1] - l[q]) * area * (st.seamPropsEnabled ? s.density : st.coalDensity); });
     return t;
   });
 
@@ -127,6 +127,7 @@ export function DataPanel({
       </div>
       <div className="card" style={{ marginTop: 16 }}>
         <h2>Seam table</h2>
+        {!st.seamPropsEnabled && <p className="muted">Per-seam values are switched off: every seam uses {st.coalDensity} t/m³ and yield {st.coalYield} (Settings → Coal properties). The table is kept for when you switch them on.</p>}
         <div className="scroll">
           <table className="t">
             <thead>

@@ -9,6 +9,7 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
     fields: [
       { k: 'cellSize', label: 'Column size', unit: 'm', step: 5 },
       { k: 'benchHeight', label: 'Bench height', unit: 'm' },
+      { k: 'benchRefElevation', label: 'Bench reference elevation (toe)', unit: 'm' },
       { k: 'maxDepth', label: 'Max depth below topo', unit: 'm', step: 25 },
       { k: 'pitMode', label: 'Pit limit', options: ['optimise', 'design'] },
       { k: 'overallSlope', label: 'Overall slope (HW, end walls)', unit: '°' },
@@ -27,8 +28,10 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { k: 'targetBasis', label: 'Coal target basis', options: ['clean', 'rom'] },
       { k: 'coalTarget', label: 'Coal target', unit: 'Mt/yr', step: 0.1 },
       { k: 'plantCapacity', label: 'Plant capacity', unit: 'Mt ROM/yr', step: 0.1 },
-      { k: 'bcmMin', label: 'Total material min', unit: 'Mbcm/yr' },
-      { k: 'bcmMax', label: 'Total material max', unit: 'Mbcm/yr' },
+      { k: 'bcmLimitsEnabled', label: 'Apply yearly material limits', options: ['true', 'false'] },
+      { k: 'limitBasis', label: 'Limits apply to', options: ['total', 'waste'] },
+      { k: 'bcmMin', label: 'Material min', unit: 'Mbcm/yr' },
+      { k: 'bcmMax', label: 'Material max', unit: 'Mbcm/yr' },
       { k: 'horizonYears', label: 'Horizon', unit: 'years' },
       { k: 'phaseLag', label: 'Phase lag', unit: 'benches' },
       { k: 'advanceAzimuth', label: 'Bench advance direction', unit: '° from N' },
@@ -132,7 +135,22 @@ export function SettingsPanel({ st, setSt, groups, qualities }: { st: Settings; 
           </div>
         ))}
         <div className="card">
+          <h2>Coal properties</h2>
+          <label className="check" title={SETTINGS_HELP.seamPropsEnabled}>
+            <input type="checkbox" checked={st.seamPropsEnabled} onChange={(e) => setSt({ ...st, seamPropsEnabled: e.target.checked })} /> Use per-seam density, yield and quality (seam table)
+          </label>
+          <div className="form" style={{ opacity: st.seamPropsEnabled ? 0.4 : 1 }}>
+            <FieldRow fd={{ k: 'coalDensity', label: 'Coal density, all seams', unit: 't/m³', step: 0.01 }} value={st.coalDensity} onChange={(v) => set('coalDensity', v)} />
+            <FieldRow fd={{ k: 'coalYield', label: 'Plant yield, all seams', unit: 'clean/ROM', step: 0.01 }} value={st.coalYield} onChange={(v) => set('coalYield', v)} />
+          </div>
+          <p className="muted">{st.seamPropsEnabled ? 'Each seam uses the values in Data & seams → Seam table.' : 'All coal is treated the same. Switch on to use the seam table.'}</p>
+        </div>
+        <div className="card">
           <h2>Blend targets</h2>
+          <label className="check">
+            <input type="checkbox" checked={st.blendEnabled} onChange={(e) => setSt({ ...st, blendEnabled: e.target.checked })} /> Apply blend targets (needs seam quality)
+          </label>
+          <div style={{ opacity: st.blendEnabled ? 1 : 0.4, pointerEvents: st.blendEnabled ? undefined : 'none' }}>
           <table className="t">
             <thead>
               <tr><th>Group</th><th>Quality</th><th>Target</th><th>± Tol</th><th /></tr>
@@ -161,6 +179,7 @@ export function SettingsPanel({ st, setSt, groups, qualities }: { st: Settings; 
             Add blend target
           </button>
           <p className="muted">Quality is the clean-tonne weighted average of the seams in the group, per year of plant feed.</p>
+          </div>
         </div>
       </div>
     </div>

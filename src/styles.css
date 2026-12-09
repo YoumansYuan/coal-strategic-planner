@@ -90,3 +90,16 @@ table.t input, table.t select { width: 80px; font: inherit; padding: 2px 4px; bo
 .lock { display: flex; align-items: center; justify-content: center; height: 100vh; background: #23262b; }
 .lock form { background: #fff; padding: 28px 32px; border-radius: 12px; width: 340px; display: flex; flex-direction: column; gap: 12px; }
 .lock input { font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13.5px; margin-bottom: 10px; cursor: pointer; }
+.view3d.dark { background: #1d2126; color: #e8e6e1; }
+.view3d .vbar { position: absolute; left: 10px; right: 10px; display: flex; gap: 10px; align-items: center; font-size: 12.5px; pointer-events: none; }
+.view3d .vbar > * { pointer-events: auto; }
+.view3d .vbar.top { top: 10px; flex-wrap: wrap; }
+.view3d .vbar.bottom { bottom: 10px; background: rgba(20,22,26,.78); padding: 7px 10px; border-radius: 8px; right: auto; max-width: calc(100% - 20px); }
+.view3d.dark .seg { border-color: #444a52; }
+.view3d.dark .seg button { background: rgba(32,36,42,.9); color: #e8e6e1; }
+.view3d.dark .seg button.on { background: var(--accent); }
+.view3d .vchk, .view3d .vlab { background: rgba(32,36,42,.9); padding: 4px 8px; border-radius: 6px; display: inline-flex; gap: 5px; align-items: center; }
+.view3d .muted2 { color: #a9adb3; }
+.view3d .compass { position: absolute; right: 12px; top: 52px; background: none; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; color: #ddd; font-size: 11px; padding: 0; }
+.view3d .linkbtn { background: none; border: 0; color: var(--accent); cursor: pointer; text-decoration: underline; }

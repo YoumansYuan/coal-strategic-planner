@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
+import { MeshoptDecoder } from 'meshoptimizer';
 import type { Grid } from '../core/types';
+import type { SiteMeshes } from '../core/siteModel';
 
 export interface ViewSeam {
   name: string;
@@ -10,51 +12,127 @@ export interface ViewSeam {
 }
 
 interface Layer { on: boolean; opacity: number }
+type Tool = 'inspect' | 'measure';
+interface Pick { e: number; n: number; z: number; what: string }
+
+const unb64 = (s: string) => {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
+
+/** Elevation colour ramp (low blue -> green -> yellow -> red high), as in drone-survey viewers. */
+function ramp(t: number, c: THREE.Color) {
+  const stops = [[0.16, 0.33, 0.62], [0.2, 0.62, 0.55], [0.55, 0.75, 0.35], [0.95, 0.82, 0.3], [0.85, 0.42, 0.22], [0.7, 0.2, 0.2]];
+  const x = Math.max(0, Math.min(0.9999, t)) * (stops.length - 1);
+  const i = Math.floor(x);
+  const f = x - i;
+  c.setRGB(stops[i][0] + (stops[i + 1][0] - stops[i][0]) * f, stops[i][1] + (stops[i + 1][1] - stops[i][1]) * f, stops[i][2] + (stops[i + 1][2] - stops[i][2]) * f);
+}
 
 /**
- * 3D seam viewer: every seam as its HW and FW surfaces (one pair per repeated interval), each seam switchable and
- * with its own transparency, plus the pit shell and topography. Works without a schedule run.
+ * 3D site viewer with map-style navigation (left drag pan, right drag orbit, wheel zooms to the cursor, double-click
+ * sets the pivot), compass, view presets, elevation colours, click readout of easting / northing / elevation and a
+ * distance tool. Seams come from the simplified original triangle meshes when available, else from the column model.
  */
-export function SeamViewer({ grid: g, seams, pitShell, topo }: { grid: Grid; seams: ViewSeam[]; pitShell?: ArrayLike<number>; topo?: ArrayLike<number> }) {
+export function SeamViewer({ grid: g, seams, pitShell, topo, meshes }: {
+  grid: Grid; seams: ViewSeam[]; pitShell?: ArrayLike<number>; topo?: ArrayLike<number>; meshes?: SiteMeshes;
+}) {
   const host = useRef<HTMLDivElement>(null);
-  const objs = useRef<{ seams: THREE.Mesh[][]; pit?: THREE.Mesh; topo?: THREE.Mesh; render: () => void } | null>(null);
-  const [layers, setLayers] = useState<Layer[]>(() => seams.map(() => ({ on: true, opacity: 0.85 })));
-  const [pitL, setPitL] = useState<Layer>({ on: !!pitShell, opacity: 0.25 });
-  const [topoL, setTopoL] = useState<Layer>({ on: false, opacity: 0.3 });
+  const api = useRef<{
+    seams: THREE.Mesh[][]; pit?: THREE.Mesh; topo?: THREE.Mesh; root: THREE.Group; render: () => void;
+    view: (k: string) => void; setAuto: (on: boolean) => void; clearMeasure: () => void;
+  } | null>(null);
+  const [layers, setLayers] = useState<Layer[]>(() => seams.map(() => ({ on: true, opacity: 0.9 })));
+  const [pitL, setPitL] = useState<Layer>({ on: !!(pitShell || meshes), opacity: 0.35 });
+  const [topoL, setTopoL] = useState<Layer>({ on: !!(topo || meshes), opacity: 0.45 });
   const [filter, setFilter] = useState('');
   const [exag, setExag] = useState(1);
-  useEffect(() => setLayers(seams.map(() => ({ on: true, opacity: 0.85 }))), [seams]);
-
+  const [tool, setTool] = useState<Tool>('inspect');
+  const [auto, setAuto] = useState(false);
+  const [pick, setPick] = useState<Pick | null>(null);
+  const [measure, setMeasure] = useState<Pick[]>([]);
+  const [heading, setHeading] = useState(0);
+  const [ready, setReady] = useState(false);
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
+  const exagRef = useRef(exag);
+  exagRef.current = exag;
+  useEffect(() => setLayers(seams.map(() => ({ on: true, opacity: 0.9 }))), [seams]);
   const columns = useMemo(() => seams.map((s) => s.intervals.reduce((a, l) => a + (l.length ? 1 : 0), 0)), [seams]);
 
   useEffect(() => {
     const el = host.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setSize(el.clientWidth, el.clientHeight);
-    renderer.setClearColor(0xeceae4);
-    el.appendChild(renderer.domElement);
+    renderer.setClearColor(0x1d2126);
+    el.prepend(renderer.domElement);
     const scene = new THREE.Scene();
     const root = new THREE.Group();
     scene.add(root);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8070, 1.7));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
-    sun.position.set(-1, 1.4, 0.6);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x50483e, 1.5));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    sun.position.set(-0.6, 1, 0.5);
     scene.add(sun);
+    const camera = new THREE.PerspectiveCamera(45, el.clientWidth / el.clientHeight, 2, 200000);
+    const controls = new MapControls(camera, renderer.domElement);
+    controls.zoomToCursor = true;
+    controls.maxPolarAngle = Math.PI; // allow looking from below
+    controls.screenSpacePanning = false;
+    controls.autoRotateSpeed = 1.2;
 
-    // extent of the seams (fall back to the whole grid)
-    let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity, zmin = Infinity, zmax = -Infinity;
-    for (const s of seams)
-      s.intervals.forEach((l, c) => {
-        if (!l.length) return;
-        const i = c % g.nx, j = (c - i) / g.nx;
-        i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
-        zmin = Math.min(zmin, l[0]); zmax = Math.max(zmax, l[l.length - 1]);
-      });
-    if (!Number.isFinite(i0)) { i0 = 0; i1 = g.nx - 1; j0 = 0; j1 = g.ny - 1; zmin = 0; zmax = 1; }
+    // local frame: X = east - ex0, Y = elevation, Z = -(north - ny0)
+    const ex0 = meshes ? meshes.box.x0 : g.x0;
+    const ny0 = meshes ? meshes.box.y0 : g.y0;
+    const meshObjs: { seams: THREE.Mesh[][]; pit?: THREE.Mesh; topo?: THREE.Mesh } = { seams: seams.map(() => []) };
+    const material = (color: string | null, opacity: number) =>
+      new THREE.MeshLambertMaterial({ color: color ?? 0xffffff, vertexColors: color === null, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: opacity >= 0.99 });
 
-    /** Indexed mesh of a surface z(c), only over cells whose 4 corners have data; vertices are created only where used. */
-    const surface = (z: (c: number) => number, color: string, opacity: number) => {
+    if (meshes) {
+      const { box } = meshes;
+      for (const m of meshes.meshes) {
+        const raw = new Uint8Array(m.vcount * 8);
+        MeshoptDecoder.decodeVertexBuffer(raw, m.vcount, 8, unb64(m.v));
+        const idx = new Uint32Array(m.icount);
+        MeshoptDecoder.decodeIndexBuffer(new Uint8Array(idx.buffer), m.icount, 4, unb64(m.i));
+        const u = new Uint16Array(raw.buffer);
+        const pos = new Float32Array(m.vcount * 3);
+        for (let v = 0; v < m.vcount; v++) {
+          pos[v * 3] = box.x0 + (u[v * 4] / 65535) * box.sx - ex0;
+          pos[v * 3 + 1] = box.z0 + (u[v * 4 + 2] / 65535) * box.sz;
+          pos[v * 3 + 2] = -(box.y0 + (u[v * 4 + 1] / 65535) * box.sy - ny0);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setIndex(new THREE.BufferAttribute(idx, 1));
+        geo.computeVertexNormals();
+        let mesh: THREE.Mesh;
+        if (m.kind === 'topo') {
+          let lo = Infinity, hi = -Infinity;
+          for (let v = 0; v < m.vcount; v++) { lo = Math.min(lo, pos[v * 3 + 1]); hi = Math.max(hi, pos[v * 3 + 1]); }
+          const col = new Float32Array(m.vcount * 3);
+          const c = new THREE.Color();
+          for (let v = 0; v < m.vcount; v++) { ramp((pos[v * 3 + 1] - lo) / (hi - lo || 1), c); col.set([c.r, c.g, c.b], v * 3); }
+          geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+          mesh = new THREE.Mesh(geo, material(null, 0.45));
+          meshObjs.topo = mesh;
+        } else if (m.kind === 'pit') {
+          mesh = new THREE.Mesh(geo, material('#b9b3a8', 0.35));
+          meshObjs.pit = mesh;
+        } else {
+          const s = seams.findIndex((x) => x.name === m.name);
+          if (s < 0) continue;
+          mesh = new THREE.Mesh(geo, material(seams[s].color, 0.9));
+          meshObjs.seams[s].push(mesh);
+        }
+        mesh.userData.what = m.kind === 'seam' ? `Seam ${m.name}` : m.name;
+        root.add(mesh);
+      }
+    }
+    // column-model fallback for anything without a mesh
+    const surface = (z: (c: number) => number, mat: THREE.Material, what: string) => {
       const vid = new Int32Array(g.nx * g.ny).fill(-1);
       const pos: number[] = [];
       const idx: number[] = [];
@@ -62,7 +140,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo }: { grid: Grid; sea
         if (vid[c] < 0) {
           const i = c % g.nx, j = (c - i) / g.nx;
           vid[c] = pos.length / 3;
-          pos.push(i * g.dx, z(c), -j * g.dx);
+          pos.push(g.x0 + (i + 0.5) * g.dx - ex0, z(c), -(g.y0 + (j + 0.5) * g.dx - ny0));
         }
         return vid[c];
       };
@@ -76,39 +154,110 @@ export function SeamViewer({ grid: g, seams, pitShell, topo }: { grid: Grid; sea
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       geo.setIndex(idx);
       geo.computeVertexNormals();
-      const mat = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: opacity >= 0.99 });
       const m = new THREE.Mesh(geo, mat);
+      m.userData.what = what;
       root.add(m);
       return m;
     };
-
-    const seamMeshes = seams.map((s) => {
+    seams.forEach((s, k) => {
+      if (meshObjs.seams[k].length) return;
       let levels = 0;
       for (const l of s.intervals) levels = Math.max(levels, l.length / 2);
-      const out: THREE.Mesh[] = [];
-      for (let k = 0; k < Math.min(levels, 4); k++) {
-        out.push(surface((c) => s.intervals[c][2 * k + 1] ?? NaN, s.color, 0.85)); // HW
-        out.push(surface((c) => s.intervals[c][2 * k] ?? NaN, s.color, 0.85)); // FW
+      for (let q = 0; q < Math.min(levels, 4); q++) {
+        meshObjs.seams[k].push(surface((c) => s.intervals[c][2 * q + 1] ?? NaN, material(s.color, 0.9), `Seam ${s.name} HW`));
+        meshObjs.seams[k].push(surface((c) => s.intervals[c][2 * q] ?? NaN, material(s.color, 0.9), `Seam ${s.name} FW`));
       }
-      return out;
     });
-    const pit = pitShell ? surface((c) => pitShell[c], '#8f8a80', 0.25) : undefined;
-    const topoM = topo ? surface((c) => topo[c], '#8fae78', 0.3) : undefined;
+    if (!meshObjs.pit && pitShell) meshObjs.pit = surface((c) => pitShell[c], material('#b9b3a8', 0.35), 'Pit shell');
+    if (!meshObjs.topo && topo) meshObjs.topo = surface((c) => topo[c], material('#8fae78', 0.45), 'Topography');
 
-    const cx = ((i0 + i1) / 2) * g.dx, cz = -((j0 + j1) / 2) * g.dx;
-    const span = Math.max((i1 - i0) * g.dx, (j1 - j0) * g.dx, 500);
-    const camera = new THREE.PerspectiveCamera(40, el.clientWidth / el.clientHeight, 5, 100000);
-    camera.position.set(cx + span * 0.3, zmax + span * 0.8, cz + span * 1.1);
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(cx, (zmin + zmax) / 2, cz);
-    controls.update();
+    // frame the seams
+    const bb = new THREE.Box3();
+    meshObjs.seams.flat().forEach((m) => bb.expandByObject(m));
+    if (bb.isEmpty()) bb.setFromObject(root);
+    const centre = bb.getCenter(new THREE.Vector3());
+    const size = bb.getSize(new THREE.Vector3());
+    const span = Math.max(size.x, size.z, 500);
 
     let raf = 0;
     const render = () => {
       cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => renderer.render(scene, camera));
+      raf = requestAnimationFrame(() => {
+        if (controls.autoRotate) controls.update();
+        renderer.render(scene, camera);
+        setHeading((-controls.getAzimuthalAngle() * 180) / Math.PI);
+        if (controls.autoRotate) render();
+      });
     };
+    const view = (k: string) => {
+      const t = centre.clone();
+      t.y *= exagRef.current;
+      const r = span * 1.15;
+      const rad = (deg: number) => (deg * Math.PI) / 180;
+      // [direction the camera looks FROM, degrees from north clockwise; elevation angle]
+      const dirs: Record<string, [number, number]> = { plan: [180, 89.5], n: [0, 25], s: [180, 25], e: [90, 25], w: [270, 25], iso: [210, 35] };
+      const [az, alt] = dirs[k] ?? dirs.iso;
+      const h = r * Math.cos(rad(alt));
+      camera.position.set(t.x + h * Math.sin(rad(az)), t.y + r * Math.sin(rad(alt)), t.z - h * Math.cos(rad(az)));
+      controls.target.copy(t);
+      controls.update();
+      render();
+    };
+    view('iso');
     controls.addEventListener('change', render);
+
+    // picking: click = readout or measure point, double-click = new pivot
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const hit = (ev: MouseEvent) => {
+      const r = renderer.domElement.getBoundingClientRect();
+      ndc.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const vis: THREE.Object3D[] = [];
+      root.traverse((o) => { if (o instanceof THREE.Mesh && o.visible) vis.push(o); });
+      return ray.intersectObjects(vis, false)[0];
+    };
+    const lineMat = new THREE.LineBasicMaterial({ color: 0xffd23f, depthTest: false });
+    const line = new THREE.Line(new THREE.BufferGeometry(), lineMat);
+    line.renderOrder = 10;
+    scene.add(line);
+    const dots = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xffd23f, size: 9, sizeAttenuation: false, depthTest: false }));
+    dots.renderOrder = 11;
+    scene.add(dots);
+    const drawMeasure = (pts: Pick[]) => {
+      const arr = pts.flatMap((p) => [p.e - ex0, p.z * exagRef.current, -(p.n - ny0)]);
+      line.geometry.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      dots.geometry.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      render();
+    };
+    let down: { x: number; y: number } | null = null;
+    const onDown = (ev: PointerEvent) => { down = { x: ev.clientX, y: ev.clientY }; };
+    const onUp = (ev: PointerEvent) => {
+      if (!down || ev.button !== 0 || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 4) return;
+      const h = hit(ev);
+      if (!h) return;
+      const p: Pick = { e: h.point.x + ex0, n: -h.point.z + ny0, z: h.point.y / exagRef.current, what: String(h.object.userData.what ?? '') };
+      if (toolRef.current === 'measure') {
+        setMeasure((m) => {
+          const next = m.length >= 2 ? [p] : [...m, p];
+          drawMeasure(next);
+          return next;
+        });
+      } else setPick(p);
+    };
+    const onDbl = (ev: MouseEvent) => {
+      const h = hit(ev);
+      if (!h) return;
+      controls.target.copy(h.point);
+      controls.update();
+      render();
+    };
+    const noMenu = (e: Event) => e.preventDefault();
+    renderer.domElement.addEventListener('pointerdown', onDown);
+    renderer.domElement.addEventListener('pointerup', onUp);
+    renderer.domElement.addEventListener('dblclick', onDbl);
+    renderer.domElement.addEventListener('contextmenu', noMenu);
+
     const ro = new ResizeObserver(() => {
       renderer.setSize(el.clientWidth, el.clientHeight);
       camera.aspect = el.clientWidth / el.clientHeight;
@@ -116,25 +265,28 @@ export function SeamViewer({ grid: g, seams, pitShell, topo }: { grid: Grid; sea
       render();
     });
     ro.observe(el);
-    objs.current = { seams: seamMeshes, pit, topo: topoM, render };
-    (root as THREE.Group).userData.exag = 1;
-    objs.current.render();
-    (objs.current as unknown as { root: THREE.Group }).root = root;
+    api.current = {
+      ...meshObjs, root, render, view,
+      setAuto: (on) => { controls.autoRotate = on; render(); },
+      clearMeasure: () => drawMeasure([]),
+    };
+    setReady(true);
+    render();
     return () => {
+      cancelAnimationFrame(raf);
       ro.disconnect();
       controls.dispose();
-      root.traverse((o) => {
-        if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
-      });
+      root.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
       renderer.dispose();
-      el.removeChild(renderer.domElement);
-      objs.current = null;
+      renderer.domElement.remove();
+      api.current = null;
+      setReady(false);
     };
-  }, [g, seams, pitShell, topo]);
+  }, [g, seams, pitShell, topo, meshes]);
 
-  // apply visibility, opacity and vertical exaggeration
+  // visibility, opacity, vertical exaggeration
   useEffect(() => {
-    const o = objs.current;
+    const o = api.current;
     if (!o) return;
     const set = (m: THREE.Mesh | undefined, l: Layer) => {
       if (!m) return;
@@ -142,29 +294,64 @@ export function SeamViewer({ grid: g, seams, pitShell, topo }: { grid: Grid; sea
       const mat = m.material as THREE.MeshLambertMaterial;
       mat.opacity = l.opacity;
       mat.depthWrite = l.opacity >= 0.99;
-      mat.needsUpdate = true;
     };
-    o.seams.forEach((ms, s) => ms.forEach((m) => set(m, layers[s] ?? { on: true, opacity: 0.85 })));
+    o.seams.forEach((ms, s) => ms.forEach((m) => set(m, layers[s] ?? { on: true, opacity: 0.9 })));
     set(o.pit, pitL);
     set(o.topo, topoL);
-    const root = (o as unknown as { root: THREE.Group }).root;
-    root.scale.set(1, exag, 1);
+    o.root.scale.set(1, exag, 1);
     o.render();
-  }, [layers, pitL, topoL, exag]);
+  }, [layers, pitL, topoL, exag, ready]);
+  useEffect(() => api.current?.setAuto(auto), [auto, ready]);
+  useEffect(() => { if (tool === 'inspect') { setMeasure([]); api.current?.clearMeasure(); } }, [tool]);
 
   const upd = (i: number, p: Partial<Layer>) => setLayers((ls) => ls.map((l, k) => (k === i ? { ...l, ...p } : l)));
   const shown = seams.map((_, i) => i).filter((i) => !filter || seams[i].name.toLowerCase().includes(filter.toLowerCase()));
   const solo = (i: number) => setLayers((ls) => ls.map((l, k) => ({ ...l, on: k === i })));
   const allOn = (on: boolean) => setLayers((ls) => ls.map((l, k) => (shown.includes(k) ? { ...l, on } : l)));
   const allOpacity = (opacity: number) => setLayers((ls) => ls.map((l, k) => (shown.includes(k) ? { ...l, opacity } : l)));
+  const m = measure.length === 2 ? (() => {
+    const [a, b] = measure;
+    const h = Math.hypot(b.e - a.e, b.n - a.n);
+    const dz = b.z - a.z;
+    return { h, s: Math.hypot(h, dz), dz, grade: h > 0 ? (100 * dz) / h : 0, az: ((Math.atan2(b.e - a.e, b.n - a.n) * 180) / Math.PI + 360) % 360 };
+  })() : null;
+  const hasTopo = !!topo || !!meshes?.meshes.some((x) => x.kind === 'topo');
+  const hasPit = !!pitShell || !!meshes?.meshes.some((x) => x.kind === 'pit');
 
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 330px', gap: 12 }}>
-      <div className="view3d" ref={host} style={{ height: 640 }}>
-        <div className="overlay" style={{ right: 'auto' }}>
-          <span>Vertical exaggeration</span>
-          <input type="range" min={1} max={3} step={0.25} value={exag} onChange={(e) => setExag(Number(e.target.value))} style={{ width: 120, flex: 'none' }} />
-          <b>{exag.toFixed(2)}×</b>
+      <div className="view3d dark" ref={host} style={{ height: 680 }}>
+        <div className="vbar top">
+          <div className="seg">
+            <button className={tool === 'inspect' ? 'on' : ''} onClick={() => setTool('inspect')} title="Click a surface to read E / N / elevation">Inspect</button>
+            <button className={tool === 'measure' ? 'on' : ''} onClick={() => setTool('measure')} title="Click two points">Measure</button>
+          </div>
+          <div className="seg">
+            {[['plan', 'Plan'], ['n', 'N'], ['e', 'E'], ['s', 'S'], ['w', 'W'], ['iso', '3D']].map(([k, l]) => (
+              <button key={k} onClick={() => api.current?.view(k)} title={k === 'plan' ? 'Top view, north up' : k === 'iso' ? 'Oblique view' : `Look from the ${l}`}>{l}</button>
+            ))}
+          </div>
+          <label className="vchk"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Orbit</label>
+          <span className="vlab">Vert. ×
+            <input type="range" min={1} max={3} step={0.25} value={exag} onChange={(e) => setExag(Number(e.target.value))} style={{ width: 80 }} />
+            <b>{exag.toFixed(2)}</b>
+          </span>
+        </div>
+        <button className="compass" title="North up, plan view" onClick={() => api.current?.view('plan')}>
+          <svg viewBox="-20 -20 40 40" width="46" height="46" style={{ transform: `rotate(${heading}deg)` }}>
+            <circle r="18" fill="rgba(20,22,26,.8)" stroke="#888" />
+            <path d="M0 -14 L5 0 L0 -3 L-5 0 Z" fill="#e5483b" />
+            <path d="M0 14 L5 0 L0 3 L-5 0 Z" fill="#ddd" />
+          </svg>
+          <span>N</span>
+        </button>
+        <div className="vbar bottom">
+          {tool === 'inspect' && (pick
+            ? <span><b>{pick.what}</b> · E {pick.e.toFixed(1)} · N {pick.n.toFixed(1)} · Elev {pick.z.toFixed(1)} m</span>
+            : <span className="muted2">Left drag pan · right drag rotate · wheel zooms to the cursor · double-click sets the pivot · click a surface for coordinates</span>)}
+          {tool === 'measure' && (m
+            ? <span>Horizontal <b>{m.h.toFixed(1)} m</b> · slope {m.s.toFixed(1)} m · Δz {m.dz.toFixed(1)} m · grade {m.grade.toFixed(1)}% · bearing {m.az.toFixed(0)}° <button className="linkbtn" onClick={() => { setMeasure([]); api.current?.clearMeasure(); }}>clear</button></span>
+            : <span className="muted2">{measure.length === 1 ? 'Click the second point' : 'Click the first point'}</span>)}
         </div>
       </div>
       <div className="seamlist">
@@ -175,13 +362,13 @@ export function SeamViewer({ grid: g, seams, pitShell, topo }: { grid: Grid; sea
         </div>
         <div className="row head">
           <span className="muted" style={{ flex: 1 }}>Opacity of listed seams</span>
-          <input type="range" min={0} max={1} step={0.05} defaultValue={0.85} onChange={(e) => allOpacity(Number(e.target.value))} />
+          <input type="range" min={0} max={1} step={0.05} defaultValue={0.9} onChange={(e) => allOpacity(Number(e.target.value))} />
         </div>
-        {pitShell && <LayerRow name="Pit shell" color="#8f8a80" l={pitL} set={(p) => setPitL({ ...pitL, ...p })} />}
-        {topo && <LayerRow name="Topography" color="#8fae78" l={topoL} set={(p) => setTopoL({ ...topoL, ...p })} />}
+        {hasTopo && <LayerRow name="Topo" color="#5fa86a" l={topoL} set={(p) => setTopoL({ ...topoL, ...p })} />}
+        {hasPit && <LayerRow name="Pit shell" color="#b9b3a8" l={pitL} set={(p) => setPitL({ ...pitL, ...p })} />}
         <div className="scrolly">
           {shown.map((i) => (
-            <LayerRow key={seams[i].name} name={seams[i].name} color={seams[i].color} sub={`${columns[i].toLocaleString()} cols`} l={layers[i] ?? { on: true, opacity: 0.85 }}
+            <LayerRow key={seams[i].name} name={seams[i].name} color={seams[i].color} sub={`${columns[i].toLocaleString()} columns`} l={layers[i] ?? { on: true, opacity: 0.9 }}
               set={(p) => upd(i, p)} onSolo={() => solo(i)} />
           ))}
         </div>

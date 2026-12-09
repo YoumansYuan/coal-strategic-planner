@@ -65,6 +65,7 @@ export interface Settings {
   // --- block model / geometry ---
   cellSize: number; // m, plan resolution used when rasterising DXFs
   benchHeight: number; // m
+  benchRefElevation: number; // m, one bench toe sits here; all bench toes are this +/- k x benchHeight
   overallSlope: number; // deg, default inter-ramp / overall angle (HW and end walls)
   fwRule: boolean; // FW wall = min(seam dip, fwCap)
   fwCap: number; // deg, cap on FW wall angle
@@ -81,8 +82,10 @@ export interface Settings {
   targetBasis: 'clean' | 'rom';
   coalTarget: number; // Mt per year (clean or ROM per basis)
   plantCapacity: number; // Mt ROM per year
-  bcmMin: number; // Mbcm per year total material
-  bcmMax: number; // Mbcm per year total material
+  bcmLimitsEnabled: boolean; // off = no yearly material min / max (coal target drives the rate)
+  limitBasis: 'total' | 'waste'; // what bcmMin / bcmMax measure
+  bcmMin: number; // Mbcm per year (total material or waste, per limitBasis)
+  bcmMax: number; // Mbcm per year (total material or waste, per limitBasis)
   horizonYears: number;
   phaseLag: number; // benches the inner phase must lead the outer phase
   advanceAzimuth: number; // deg, direction mining advances across a bench
@@ -108,7 +111,12 @@ export interface Settings {
   minPhases: number;
   maxPhases: number;
   minPhaseMbcm: number; // minimum phase size, Mbcm
+  // --- coal properties (one value for all seams unless per-seam values are switched on) ---
+  seamPropsEnabled: boolean; // use the density / yield / quality of each seam from the seam table
+  coalDensity: number; // t/m3, all seams when seamPropsEnabled is off
+  coalYield: number; // clean t / ROM t, all seams when seamPropsEnabled is off
   // --- blending ---
+  blendEnabled: boolean; // off = blend targets ignored (all coal treated as one product)
   blend: BlendSpec[];
   // --- uncertainty ---
   nReal: number;

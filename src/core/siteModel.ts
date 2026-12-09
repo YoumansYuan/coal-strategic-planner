@@ -152,3 +152,18 @@ export async function decryptBytes(blob: string, password: string): Promise<Uint
     throw new Error('Wrong password.');
   }
 }
+
+/** High-detail display meshes (simplified original DXF triangles), quantised to 16 bits over `box`, meshopt-encoded. */
+export interface SiteMesh {
+  name: string;
+  kind: 'seam' | 'topo' | 'pit';
+  vcount: number;
+  icount: number;
+  v: string; // base64 meshopt vertex buffer, stride 8 (uint16 x, y, z, pad)
+  i: string; // base64 meshopt index buffer (uint32)
+}
+export interface SiteMeshes {
+  v: 1;
+  box: { x0: number; y0: number; z0: number; sx: number; sy: number; sz: number };
+  meshes: SiteMesh[];
+}
