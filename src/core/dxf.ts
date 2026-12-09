@@ -73,6 +73,7 @@ export function parseDxf(text: string): DxfFile {
         const p = { x: v[11][0], y: v[21][0], z: v[31]?.[0] ?? 0 };
         touch(p.x, p.y, p.z);
         L.points.push(p);
+        if (line.length) L.lines.push([line[0], p]);
       }
     }
     type = '';

@@ -121,7 +121,7 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, l
           </div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr 380px', gap: 12 }}>
-          <PlanMap res={res} axis={axis} index={index} onPick={(i, j) => setIndex(axis === 'ew' ? j : i)} />
+          <PlanMap res={res} limit={limit} axis={axis} index={index} onPick={(i, j) => setIndex(axis === 'ew' ? j : i)} />
           {sec ? <SectionCanvas sec={sec} colour={colour} picked={info?.b ?? -1} onPick={(b) => ask({ type: 'block', b })} /> : <div className="muted">Loading section…</div>}
           <BlockPanel info={info} inp={inp} />
         </div>
@@ -146,7 +146,7 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, l
 }
 
 /** Plan of the model: which columns each pit takes. Click to move the section. North is up. */
-function PlanMap({ res, axis, index, onPick }: { res: LgSummary; axis: 'ew' | 'ns'; index: number; onPick: (i: number, j: number) => void }) {
+function PlanMap({ res, limit, axis, index, onPick }: { res: LgSummary; limit: PitLimit | null; axis: 'ew' | 'ns'; index: number; onPick: (i: number, j: number) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const g = res.grid;
   const W = 260;
@@ -175,13 +175,29 @@ function PlanMap({ res, axis, index, onPick }: { res: LgSummary; axis: 'ew' | 'n
     if (axis === 'ew') { const y = (g.ny - 1 - index + 0.5) * s; ctx.moveTo(0, y); ctx.lineTo(W, y); }
     else { const x = (index + 0.5) * s; ctx.moveTo(x, 0); ctx.lineTo(x, H); }
     ctx.stroke();
+    // pit limit boundary outline
+    if (limit) {
+      ctx.strokeStyle = '#2a2a2a';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      for (const p of limit.polys) {
+        ctx.beginPath();
+        p.x.forEach((x, q) => {
+          const px = ((x - g.x0) / g.dx) * s, py = H - ((p.y[q] - g.y0) / g.dx) * s;
+          if (q) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        });
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    }
     // section end labels on the plan
     ctx.font = 'bold 12px system-ui';
     ctx.fillStyle = '#b5561f';
     if (axis === 'ew') { const y = (g.ny - 1 - index + 0.5) * s; ctx.textAlign = 'left'; ctx.fillText('W', 3, y - 4); ctx.textAlign = 'right'; ctx.fillText('E', W - 3, y - 4); }
     else { const x = (index + 0.5) * s; ctx.textAlign = 'left'; ctx.fillText('N', x + 4, 13); ctx.fillText('S', x + 4, H - 4); }
     ctx.textAlign = 'left';
-  }, [res, axis, index, g, s, H]);
+  }, [res, axis, index, g, s, H, limit]);
   return (
     <div>
       <canvas ref={ref} width={W} height={H} style={{ width: W, height: H, cursor: 'crosshair', border: '1px solid var(--line)' }}
@@ -190,7 +206,7 @@ function PlanMap({ res, axis, index, onPick }: { res: LgSummary; axis: 'ew' | 'n
           onPick(Math.floor((e.clientX - r.left) / s), g.ny - 1 - Math.floor((e.clientY - r.top) / s));
         }} />
       <div className="legend" style={{ fontSize: 11 }}>
-        <span><i style={{ background: 'rgb(224,130,80)' }} />both</span><span><i style={{ background: 'rgb(200,60,40)' }} />LG only</span><span><i style={{ background: 'rgb(90,130,200)' }} />design only</span>{res.allowed && <span><i style={{ background: 'rgb(190,186,178)' }} />outside pit limit</span>}
+        <span><i style={{ background: 'rgb(224,130,80)' }} />both</span><span><i style={{ background: 'rgb(200,60,40)' }} />LG only</span><span><i style={{ background: 'rgb(90,130,200)' }} />design only</span>{res.allowed && <span><i style={{ background: 'rgb(190,186,178)' }} />outside pit limit (dashed line)</span>}
       </div>
       <p className="muted" style={{ fontSize: 11 }}>North up. The section's left end is S (or W), right end is N (or E). Click to move the section. Coordinates are hidden in this build.</p>
     </div>

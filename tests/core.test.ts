@@ -215,3 +215,14 @@ describe('DXF', () => {
     expect(iv[5]).toEqual([10, 20]);
   });
 });
+
+describe('boundary outline joining', () => {
+  it('joins pieces into one closed outline', async () => {
+    const { chainOutlines } = await import('../src/core/limit');
+    const a = [{ x: 0, y: 0 }, { x: 10, y: 0 }], b = [{ x: 10, y: 10 }, { x: 10, y: 0 }], c = [{ x: 10, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }];
+    const r = chainOutlines([a, b, c]);
+    expect(r.length).toBe(1);
+    expect(r[0].closed).toBe(true);
+    expect(r[0].pts.length).toBe(4);
+  });
+});

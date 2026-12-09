@@ -4,6 +4,10 @@ import type { Grid } from './types';
 export interface PitLimit {
   name: string;
   polys: { x: number[]; y: number[] }[];
+  /** outlines that did not close on themselves */
+  open?: number;
+  /** DXF polylines / lines the outlines were joined from */
+  pieces?: number;
 }
 
 /** Ray-casting point-in-polygon test (polygon treated as closed). */
@@ -36,4 +40,42 @@ export function polyArea(x: ArrayLike<number>, y: ArrayLike<number>): number {
   let a = 0;
   for (let i = 0, j = x.length - 1; i < x.length; j = i++) a += (x[j] + x[i]) * (y[j] - y[i]);
   return Math.abs(a / 2);
+}
+
+type P = { x: number; y: number };
+
+/**
+ * Join polyline pieces that share end points (within tol metres) into outlines. A boundary drawn as several
+ * polylines or LINEs is one outline; closing each piece on its own would cut chords across the pit.
+ * Returns the joined outlines and whether each one closes on itself.
+ */
+export function chainOutlines(pieces: P[][], tol = 0.5): { pts: P[]; closed: boolean }[] {
+  const near = (a: P, b: P) => Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol;
+  const left = pieces.filter((p) => p.length >= 2).map((p) => p.slice());
+  const out: { pts: P[]; closed: boolean }[] = [];
+  while (left.length) {
+    let chain = left.pop()!;
+    let parts = 1;
+    for (let grew = true; grew && !near(chain[0], chain[chain.length - 1]); ) {
+      grew = false;
+      for (let q = 0; q < left.length; q++) {
+        const p = left[q];
+        const a = chain[0], z = chain[chain.length - 1];
+        if (near(z, p[0])) chain = chain.concat(p.slice(1));
+        else if (near(z, p[p.length - 1])) chain = chain.concat(p.slice(0, -1).reverse());
+        else if (near(a, p[p.length - 1])) chain = p.slice(0, -1).concat(chain);
+        else if (near(a, p[0])) chain = p.slice(1).reverse().concat(chain);
+        else continue;
+        left.splice(q, 1);
+        parts++;
+        grew = true;
+        break;
+      }
+    }
+    const closed = chain.length >= 3 && near(chain[0], chain[chain.length - 1]);
+    if (closed) chain = chain.slice(0, -1);
+    // a single polyline that was not joined to anything is taken as closed (LWPOLYLINE closed flag, no repeated start)
+    out.push({ pts: chain, closed: closed || (chain.length >= 3 && parts === 1) });
+  }
+  return out;
 }

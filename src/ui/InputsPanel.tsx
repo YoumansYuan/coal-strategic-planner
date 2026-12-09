@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { Grid, Inputs } from '../core/types';
 import { parseDxf } from '../core/dxf';
-import { dumpsFromDxf } from '../core/siteModel';
-import { limitMask, polyArea, type PitLimit } from '../core/limit';
+import { chainOutlines, limitMask, polyArea, type PitLimit } from '../core/limit';
 import { INPUT_GROUPS } from '../core/inputs';
 import { hwAngle } from '../core/slopes';
 import { estimateSeconds } from '../core/lg';
@@ -77,9 +76,12 @@ function LimitCard({ limit, setLimit, grid }: { limit: PitLimit | null; setLimit
   const load = async (f: File) => {
     setErr(null);
     try {
-      const outlines = dumpsFromDxf(parseDxf(await f.text()), f.name).filter((d) => d.x.length >= 3);
-      if (!outlines.length) throw new Error('No closed polyline (POLYLINE / LWPOLYLINE with 3+ vertices) found in this DXF.');
-      const lim: PitLimit = { name: f.name.replace(/\.dxf$/i, ''), polys: outlines.map((d) => ({ x: d.x, y: d.y })) };
+      const f0 = parseDxf(await f.text());
+      const pieces = [...f0.layers.values()].flatMap((l) => l.lines);
+      const chains = chainOutlines(pieces).filter((c) => c.pts.length >= 3);
+      if (!chains.length) throw new Error('No outline (POLYLINE / LWPOLYLINE / LINEs with 3+ vertices) found in this DXF.');
+      const open = chains.filter((c) => !c.closed).length;
+      const lim: PitLimit = { name: f.name.replace(/\.dxf$/i, ''), polys: chains.map((c) => ({ x: c.pts.map((p) => p.x), y: c.pts.map((p) => p.y) })), open, pieces: pieces.length };
       if (grid) {
         let n = 0;
         for (const v of limitMask(grid, lim)) n += v;
@@ -95,7 +97,8 @@ function LimitCard({ limit, setLimit, grid }: { limit: PitLimit | null; setLimit
         <h2 style={{ margin: 0 }}>Pit limit boundary</h2>
         <span className="muted">
           {limit
-            ? <>Using <b>{limit.name}</b>: {limit.polys.length} outline{limit.polys.length > 1 ? 's' : ''}, {(area / 1e6).toFixed(2)} km². Every block of the LG pit, including its slope, stays inside. Kept in this browser only.</>
+            ? <>Using <b>{limit.name}</b>: {limit.polys.length} outline{limit.polys.length > 1 ? 's' : ''}{limit.pieces ? ` (joined from ${limit.pieces} DXF pieces)` : ''}, {(area / 1e6).toFixed(2)} km². Every block of the LG pit, including its slope, stays inside. Kept in this browser only. Check its shape on the plan map of the Pit limit tab.
+              {!!limit.open && <span style={{ color: 'var(--bad)' }}> {limit.open} outline{limit.open > 1 ? 's do' : ' does'} not close; closed with a straight line from end to start.</span>}</>
             : 'None: the model edge is the only limit. Upload a DXF with a closed polyline (permit, lease, infrastructure offset); the LG pit will stay inside it.'}
         </span>
         {err && <div style={{ color: 'var(--bad)', fontSize: 13 }}>{err}</div>}
