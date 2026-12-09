@@ -422,7 +422,15 @@ $$V_y = \sum_{c\ \text{mined out by}\ y} \max\big(0,\ z_{fill}(c) - z_{floor}(c)
 
 $$\text{In-pit}_y = \min\!\Big(W_y,\ V_{y-1} - \sum_{\tau<y}\text{In-pit}_\tau\Big),\qquad \text{Ex-pit}_y = \min\big(W_y - \text{In-pit}_y,\ \text{Room left}\big)$$
 
-and the rest is reported as waste with no room. For the 3D view the in-pit waste fills columns in the order they were mined out.
+and the rest is reported as waste with no room. In-pit waste goes to the open void nearest to the year's mining first.
+
+**Waste haul.** Each year, from the centroid $(x_s, y_s, z_s)$ of the waste mined that year to the centroid of where it is placed (in-pit fill that year, or the ex-pit dump volume at its current fill height):
+
+$$EFH = f_{road}\sqrt{\Delta x^2 + \Delta y^2} + \frac{\max(0, \Delta z)}{h} E_{up} + \frac{\max(0, -\Delta z)}{h} E_{down}$$
+
+$$\text{Haul cost}_y = \frac{c_{truck}}{1000}\left(\frac{\text{In-pit}_y}{s}\,EFH_{in} + \frac{\text{Ex-pit}_y + \text{No room}_y}{s}\,EFH_{ex}\right)$$
+
+with road factor $f_{road}$, EFH per bench climbed / descended $E_{up}, E_{down}$, truck cost $c_{truck}$ in dollars per BCM per EFH km and swell $s$. The haul cost is added to the year's mining cost; waste blocks then pay only the base mining cost (the per-bench haul increment stays on coal). For the 3D view the in-pit waste fills columns in the order they were mined out.
 
 ---
 

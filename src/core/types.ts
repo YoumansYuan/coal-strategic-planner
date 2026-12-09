@@ -156,6 +156,11 @@ export interface Settings {
   inpitStandoff: number; // m, horizontal gap from the backfill toe to the active pit
   inpitBelowTopo: number; // m, backfill top stays this far below the pre-mining topo
   inpitMaxElevation: number; // m, cap on backfill top; 0 = none
+  wasteHaulEnabled: boolean; // cost waste haul by distance (EFH) from the mining area to the dump / backfill each year
+  truckCost: number; // $ per BCM per EFH km
+  haulRoadFactor: number; // road length / straight-line distance
+  efhUpPerBench: number; // EFH m added per bench height climbed (loaded)
+  efhDownPerBench: number; // EFH m added per bench height descended (loaded)
 }
 
 /** Block = one column x one bench slab. */

@@ -26,6 +26,9 @@ export interface WasteYear {
   inpitFree: number; // void left after this year
   expitFree: number; // ex-pit capacity left after this year
   expitUsed: number; // cumulative LCM in ex-pit dumps at the end of the year
+  efhExpit: number; // m, equivalent flat haul from the year's waste centroid to the ex-pit dump (NaN = none)
+  efhInpit: number; // m, to the in-pit backfill placed this year (NaN = none)
+  haulCost: number; // $, waste haulage this year
 }
 
 export interface WastePlan {
@@ -159,6 +162,33 @@ export function wastePlan(dep: Deposit, bm: BlockModel, periodOf: Int32Array, ph
     floor[c] = Math.min(floor[c], bm.zBase + bm.k[b] * bm.bh);
   }
   const ex = st.dumpEnabled ? exPitDumps(dep, st, inPit) : { dumps: [], surface: new Float32Array(N).fill(NaN) };
+  const cx = (c: number) => g.x0 + ((c % g.nx) + 0.5) * g.dx;
+  const cy = (c: number) => g.y0 + (Math.floor(c / g.nx) + 0.5) * g.dx;
+  // centroid of the waste mined each year (bank volume weighted)
+  const src = Array.from({ length: years.length }, () => ({ w: 0, x: 0, y: 0, z: 0 }));
+  for (let b = 0; b < bm.n; b++) {
+    const p = periodOf[b];
+    if (p < 0 || phaseOf[b] < 0) continue;
+    const y = Math.floor(p / 12);
+    if (y >= src.length) continue;
+    const w = bm.bcm[b] - bm.coalBcm[b];
+    if (w <= 0) continue;
+    const c = bm.col[b], r = src[y];
+    r.w += w; r.x += w * cx(c); r.y += w * cy(c); r.z += w * (bm.zBase + (bm.k[b] + 0.5) * bm.bh);
+  }
+  // ex-pit dump volume moments: centroid at fill fraction f has z = (St + f St2) / S0
+  let S0 = 0, Sx = 0, Sy = 0, St = 0, St2 = 0;
+  for (let c = 0; c < N; c++) {
+    const d = ex.surface[c];
+    if (Number.isNaN(d)) continue;
+    const th = d - dep.topo[c];
+    S0 += th; Sx += th * cx(c); Sy += th * cy(c); St += th * dep.topo[c]; St2 += th * th;
+  }
+  const efh = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+    const dz = bz - az;
+    const benches = Math.abs(dz) / bm.bh;
+    return st.haulRoadFactor * Math.hypot(bx - ax, by - ay) + benches * (dz > 0 ? st.efhUpPerBench : st.efhDownPerBench);
+  };
   const expitCapacity = ex.dumps.reduce((s, d) => s + d.capacity, 0);
   const Y = years.length;
   const backfill = new Float32Array(N).fill(NaN);
@@ -205,21 +235,48 @@ export function wastePlan(dep: Deposit, bm: BlockModel, periodOf: Int32Array, ph
     used += inpit;
     // place this year's in-pit waste column by column, for the 3D view
     let left = inpit;
-    for (let q = 0; q < order.length && left > 0; q++) {
-      const c = order[q];
-      if (doneYear[c] > y - 1) break;
-      if (!(top[c] > level[c] + 0.01)) continue;
-      const room = (top[c] - level[c]) * A;
-      const put = Math.min(room, left);
-      level[c] += put / A;
-      left -= put;
-      fillYear[c] = y;
+    const dst = { w: 0, x: 0, y: 0, z: 0 };
+    if (left > 0) {
+      // nearest open void first (shortest haul from this year's waste centroid)
+      const s0 = src[y - 1];
+      const sx = s0.w > 0 ? s0.x / s0.w : 0, sy = s0.w > 0 ? s0.y / s0.w : 0;
+      const cand: number[] = [];
+      for (const c of order) {
+        if (doneYear[c] > y - 1) break;
+        if (top[c] > level[c] + 0.01) cand.push(c);
+      }
+      const d2 = (c: number) => (cx(c) - sx) ** 2 + (cy(c) - sy) ** 2;
+      cand.sort((a, b) => d2(a) - d2(b));
+      for (let q = 0; q < cand.length && left > 0; q++) {
+        const c = cand[q];
+        const room = (top[c] - level[c]) * A;
+        const put = Math.min(room, left);
+        dst.w += put; dst.x += put * cx(c); dst.y += put * cy(c); dst.z += put * (level[c] + put / A / 2);
+        level[c] += put / A;
+        left -= put;
+        fillYear[c] = y;
+      }
     }
     const exp = Math.min(w - inpit, Math.max(0, expitCapacity - exUsed));
     exUsed += exp;
     const over = w - inpit - exp;
     if (over > 1 && expitFullYear === null) expitFullYear = y;
-    out.push({ year: y, wasteLcm: w, inpit, expit: exp, overflow: over, inpitVoid: open, inpitFree: open - used, expitFree: expitCapacity - exUsed, expitUsed: exUsed });
+    // haul: from the year's waste centroid to the in-pit fill and to the ex-pit dump (waste with no room is costed as ex-pit)
+    const s0 = src[y - 1];
+    let efhIn = NaN, efhEx = NaN, haul = 0;
+    if (s0.w > 0) {
+      const sx = s0.x / s0.w, sy = s0.y / s0.w, sz = s0.z / s0.w;
+      if (dst.w > 0) efhIn = efh(sx, sy, sz, dst.x / dst.w, dst.y / dst.w, dst.z / dst.w);
+      if (S0 > 0) {
+        const f = expitCapacity > 0 ? Math.min(1, (exUsed - exp / 2) / expitCapacity) : 0;
+        efhEx = efh(sx, sy, sz, Sx / S0, Sy / S0, (St + f * St2) / S0);
+      }
+      if (st.wasteHaulEnabled) {
+        const bcmIn = inpit / st.swellFactor, bcmEx = (exp + over) / st.swellFactor;
+        haul = st.truckCost * ((Number.isFinite(efhIn) ? bcmIn * efhIn : 0) + (Number.isFinite(efhEx) ? bcmEx * efhEx : 0)) / 1000;
+      }
+    }
+    out.push({ year: y, wasteLcm: w, inpit, expit: exp, overflow: over, inpitVoid: open, inpitFree: open - used, expitFree: expitCapacity - exUsed, expitUsed: exUsed, efhExpit: efhEx, efhInpit: efhIn, haulCost: haul });
   }
   if (st.inpitEnabled) voidEnd[Y] = openAt(Y);
   for (let c = 0; c < N; c++) if (fillYear[c] > 0) backfill[c] = level[c];

@@ -2,8 +2,8 @@
 import { runPipeline } from './core/pipeline';
 import { riskAnalysis } from './core/stochastic';
 import { runStochastic } from './core/stochasticOpt';
-import { cashFlow, toYears, yearFlags } from './core/economics';
-import { wastePlan } from './core/dump';
+import { yearFlags } from './core/economics';
+import { withWaste } from './core/pipeline';
 import type { Deposit, Settings } from './core/types';
 import type { RunResult } from './core/pipeline';
 
@@ -26,8 +26,7 @@ self.onmessage = (e: MessageEvent) => {
       const st = { ...last.st, ...pickRisk(msg.st), ...pickSa(msg.st) };
       const run = runStochastic(last.dep, st, last.res, progress);
       // the stochastic plan as a full result, so the Plan tab can show it with the same charts and tables
-      const { years, summary } = cashFlow(toYears(run.plan.periods), last.st);
-      const waste = wastePlan(last.dep, last.res.bm, run.plan.periodOf, last.res.phases.phaseOf, years, last.st);
+      const { years, summary, waste } = withWaste(last.dep, last.res.bm, run.plan, last.res.phases.phaseOf, last.st);
       const flags = [...run.plan.flags, ...yearFlags(years, last.st, Math.ceil(run.plan.minedPeriods / 12)), ...waste.flags];
       const view: RunResult = { ...last.res, plan: run.plan, periods: run.plan.periods, years, summary, waste, flags, timings: { ...last.res.timings, ...run.timings } };
       self.postMessage({ type: 'stochastic', stoch: { ...run, view } });

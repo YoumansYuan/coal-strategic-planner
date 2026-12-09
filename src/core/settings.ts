@@ -88,6 +88,11 @@ export const DEFAULT_SETTINGS: Settings = {
   inpitStandoff: 100,
   inpitBelowTopo: 0,
   inpitMaxElevation: 0,
+  wasteHaulEnabled: true,
+  truckCost: 0.4,
+  haulRoadFactor: 1.3,
+  efhUpPerBench: 400,
+  efhDownPerBench: 60,
 };
 
 export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
@@ -106,6 +111,11 @@ export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
   inpitStandoff: 'Horizontal gap (m) kept between the backfill toe and the active pit.',
   inpitBelowTopo: 'Backfill top stays this many metres below the pre-mining topo (0 = up to the original surface).',
   inpitMaxElevation: 'Maximum backfill elevation (m). 0 = no cap.',
+  wasteHaulEnabled: 'Cost waste haulage each year from where the waste is mined to where it is placed (EFH x truck cost). Waste then pays only the base mining cost, not the per-bench haul increment.',
+  truckCost: 'Truck haulage cost, $ per BCM per equivalent flat haul (EFH) km.',
+  haulRoadFactor: 'Road length divided by straight-line distance (switchbacks, ramps).',
+  efhUpPerBench: 'Equivalent flat metres added per bench height of loaded climb.',
+  efhDownPerBench: 'Equivalent flat metres added per bench height of loaded descent.',
   limitBasis: 'Whether the yearly min / max count total material or waste only.',
   overallSlope: 'Overall slope (deg) for HW and end walls, ramps included.',
   fwRule: 'Footwall wall follows bedding: FW angle = min(seam dip, FW cap).',

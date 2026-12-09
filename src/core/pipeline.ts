@@ -25,6 +25,15 @@ export interface RunResult {
   timings: Record<string, number>;
 }
 
+/** Cash flow with the waste dumping plan; waste haulage by distance is added to each year's mining cost. */
+export function withWaste(dep: Deposit, bm: BlockModel, plan: MinePlan, phaseOf: Int16Array, st: Settings) {
+  const yrs = toYears(plan.periods);
+  const waste = wastePlan(dep, bm, plan.periodOf, phaseOf, yrs as YearRecord[], st);
+  yrs.forEach((y, i) => { y.miningCost += waste.years[i]?.haulCost ?? 0; });
+  const { years, summary } = cashFlow(yrs, st);
+  return { years, summary, waste };
+}
+
 export function runPipeline(dep: Deposit, st: Settings, progress?: (msg: string) => void): RunResult {
   const timings: Record<string, number> = {};
   let t = performance.now();
@@ -45,8 +54,7 @@ export function runPipeline(dep: Deposit, st: Settings, progress?: (msg: string)
   const content = computeContent(dep, bm, st);
   const evaluate = (phases: PhaseDesign, s: Settings) => {
     const plan = sequenceMine(bm, content, phases.phaseOf, phases.cuts.length, s);
-    const { years, summary } = cashFlow(toYears(plan.periods), s);
-    const waste = wastePlan(dep, bm, plan.periodOf, phases.phaseOf, years, s);
+    const { years, summary, waste } = withWaste(dep, bm, plan, phases.phaseOf, s);
     return { phases, plan, years, summary, waste, st: s };
   };
   let best: ReturnType<typeof evaluate>;

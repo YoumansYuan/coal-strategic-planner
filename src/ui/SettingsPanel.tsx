@@ -62,6 +62,11 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { k: 'inpitStandoff', label: 'Standoff from active pit', unit: 'm', step: 25 },
       { k: 'inpitBelowTopo', label: 'Backfill top below original topo', unit: 'm' },
       { k: 'inpitMaxElevation', label: 'Backfill max elevation', unit: 'm, 0 = none' },
+      { k: 'wasteHaulEnabled', label: 'Cost waste haul by distance', options: ['true', 'false'] },
+      { k: 'truckCost', label: 'Truck cost', unit: '$/BCM/EFH km', step: 0.01 },
+      { k: 'haulRoadFactor', label: 'Road / straight-line distance', step: 0.05 },
+      { k: 'efhUpPerBench', label: 'EFH per bench climbed', unit: 'm' },
+      { k: 'efhDownPerBench', label: 'EFH per bench descended', unit: 'm' },
     ],
   },
   {

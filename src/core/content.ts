@@ -1,6 +1,13 @@
 import type { BlockModel, Deposit, Settings } from './types';
 import { miningCostPerBcm, overlap } from './blockModel';
 
+/** Mining cost of a block: base cost on all BCM; the per-bench haul increment on all BCM, or on coal only when waste haul is costed by distance. */
+function blockMineCost(bm: BlockModel, b: number, st: Settings, coalBcm: number): number {
+  const full = miningCostPerBcm(bm, b, st);
+  if (!st.wasteHaulEnabled) return bm.bcm[b] * full;
+  return bm.bcm[b] * st.miningCost + Math.min(coalBcm, bm.bcm[b]) * (full - st.miningCost);
+}
+
 /** What one block delivers, split by blend group (all arrays indexed by block id). */
 export interface BlockContent {
   groups: string[];
@@ -63,7 +70,7 @@ export function computeContent(
     }
     rom[b] = inSitu * romFactor;
     wasteBcm[b] = Math.max(0, bm.bcm[b] - coalBcm[b]);
-    mineCost[b] = bm.bcm[b] * miningCostPerBcm(bm, b, st);
+    mineCost[b] = blockMineCost(bm, b, st, coalBcm[b]);
   }
   return { groups, qualities, bcm: bm.bcm, wasteBcm, rom, clean, cleanG, qualG, mineCost };
 }
@@ -167,7 +174,7 @@ export function contentFromIntervals(dep: Deposit, bm: BlockModel, st: Settings,
     }
     rom[b] = inSitu * romFactor;
     wasteBcm[b] = Math.max(0, bm.bcm[b] - Math.min(v, bm.bcm[b]));
-    mineCost[b] = bm.bcm[b] * miningCostPerBcm(bm, b, st);
+    mineCost[b] = blockMineCost(bm, b, st, v);
   }
   return { groups, qualities, bcm: bm.bcm, wasteBcm, rom, clean, cleanG, qualG, mineCost };
 }
