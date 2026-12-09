@@ -1,6 +1,7 @@
 /**
  * Build a compact site model from Hexagon DXFs (run locally; the output holds site data and must NOT be committed).
- *   npx tsx scripts/siteModel.ts --name "Site" --cell 25 --out model.json.gz --pit pit.dxf [--topo topo.dxf] seam1.dxf seam2.dxf ...
+ *   npx tsx scripts/siteModel.ts --name "Site" --cell 25 --out model.json.gz --pit pit.dxf [--topo topo.dxf] [--dump dump.dxf ...] seam1.dxf seam2.dxf ...
+ * --dump (repeatable): ex-pit dump toe outlines, closed POLYLINE / LWPOLYLINE, one dump per outline.
  * Optional: --password PW --enc out.enc.txt writes an AES-GCM encrypted copy for embedding in a private build.
  * Seam names come from the file name (anything before the first '-' is a prefix and dropped, e.g. "ab12cd34-20210.dxf" -> "20210").
  */
@@ -8,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs
 import { gzipSync } from 'zlib';
 import { parseDxf, type DxfFile } from '../src/core/dxf';
 import { gridFor, intervalsFromSolid, surfaceFrom } from '../src/core/importer';
-import { encryptBytes, packSeam, packSurface, type SiteModel } from '../src/core/siteModel';
+import { dumpsFromDxf, encryptBytes, packSeam, packSurface, type SiteModel } from '../src/core/siteModel';
 
 const args = process.argv.slice(2);
 const opt = (k: string) => {
@@ -25,8 +26,10 @@ const pitPath = opt('--pit');
 const topoPath = opt('--topo');
 const password = opt('--password');
 const encPath = opt('--enc');
+const dumpPaths: string[] = [];
+for (let d = opt('--dump'); d; d = opt('--dump')) dumpPaths.push(d);
 const cacheDir = opt('--cache'); // per-seam results keyed by name + file size + cell, so adding seams is incremental
-const seamPaths = args.filter((p) => p !== pitPath && p !== topoPath);
+const seamPaths = args.filter((p) => p !== pitPath && p !== topoPath && !dumpPaths.includes(p));
 
 const read = (p: string): DxfFile => parseDxf(readFileSync(p, 'latin1'));
 const seamName = (p: string) => p.split('/').pop()!.replace(/\.dxf$/i, '').replace(/^[0-9a-f]{8}-/, '');
@@ -45,7 +48,9 @@ const model: SiteModel = {
   topo: topo ? packSurface(surfaceFrom(grid, topo)) : null,
   pitShell: pit ? packSurface(surfaceFrom(grid, pit, false)) : null,
   seams: [],
+  dumps: dumpPaths.flatMap((p) => dumpsFromDxf(read(p), p.split('/').pop()!.replace(/\.dxf$/i, '').replace(/^[0-9a-f]{8}-/, ''))),
 };
+for (const d of model.dumps!) console.log(`dump ${d.name}: ${d.x.length} vertices`);
 const seen = new Set<string>();
 for (const p of seamPaths) {
   const n = seamName(p);

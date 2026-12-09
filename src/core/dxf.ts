@@ -4,7 +4,7 @@
  * Read as triangles plus loose points, grouped by layer.
  */
 export interface Tri { ax: number; ay: number; az: number; bx: number; by: number; bz: number; cx: number; cy: number; cz: number }
-export interface DxfLayer { name: string; tris: Tri[]; points: { x: number; y: number; z: number }[] }
+export interface DxfLayer { name: string; tris: Tri[]; points: { x: number; y: number; z: number }[]; /** ordered vertices of each POLYLINE / LWPOLYLINE (outlines such as a dump toe line) */ lines: { x: number; y: number; z: number }[][] }
 export interface DxfFile {
   layers: Map<string, DxfLayer>;
   entityCounts: Record<string, number>;
@@ -25,7 +25,7 @@ export function parseDxf(text: string): DxfFile {
   const bbox = { xmin: Infinity, xmax: -Infinity, ymin: Infinity, ymax: -Infinity, zmin: Infinity, zmax: -Infinity };
   const getLayer = (name: string) => {
     let l = layers.get(name);
-    if (!l) layers.set(name, (l = { name, tris: [], points: [] }));
+    if (!l) layers.set(name, (l = { name, tris: [], points: [], lines: [] }));
     return l;
   };
   const touch = (x: number, y: number, z: number) => {
@@ -60,12 +60,15 @@ export function parseDxf(text: string): DxfFile {
     } else if (type === 'POINT' || type === 'LINE' || type === 'LWPOLYLINE') {
       const xs = v[10] ?? [], ys = v[20] ?? [], zs = v[30] ?? [];
       const flat = v[38]?.[0] ?? 0;
+      const line: { x: number; y: number; z: number }[] = [];
       for (let q = 0; q < xs.length; q++) {
         const z = zs[q] ?? flat;
         if (!Number.isFinite(ys[q])) continue;
         touch(xs[q], ys[q], z);
         L.points.push({ x: xs[q], y: ys[q], z });
+        line.push({ x: xs[q], y: ys[q], z });
       }
+      if (type === 'LWPOLYLINE' && line.length > 1) L.lines.push(line);
       if (type === 'LINE' && Number.isFinite(v[11]?.[0])) {
         const p = { x: v[11][0], y: v[21][0], z: v[31]?.[0] ?? 0 };
         touch(p.x, p.y, p.z);
@@ -87,11 +90,15 @@ export function parseDxf(text: string): DxfFile {
       const vs = f.faces.map((q) => verts[Math.abs(q) - 1]).filter(Boolean);
       for (let q = 2; q < vs.length; q++) tri(L, vs[0], vs[q - 1], vs[q]);
     }
-    if (poly.every((p) => p.faces.length === 0))
+    if (poly.every((p) => p.faces.length === 0)) {
       for (const p of verts) {
         touch(p.x, p.y, p.z);
         L.points.push({ x: p.x, y: p.y, z: p.z });
       }
+      // a vertex at exactly (0, 0) is an export artefact, not part of the outline
+      const line = verts.filter((p) => p.x !== 0 || p.y !== 0).map((p) => ({ x: p.x, y: p.y, z: p.z }));
+      if (line.length > 1) L.lines.push(line);
+    }
     entityCounts.POLYLINE = (entityCounts.POLYLINE ?? 0) + 1;
     poly = [];
   };

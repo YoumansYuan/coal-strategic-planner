@@ -20,6 +20,19 @@ function surfaceAt(dep: Deposit, res: RunResult, period: number): Float64Array {
     const zz = Math.max(z, floor);
     if (zz < s[c]) s[c] = zz;
   }
+  // waste: in-pit backfill placed by then, ex-pit dumps raised in proportion to the room used
+  const w = res.waste;
+  if (w) {
+    const y = Math.floor(period / 12);
+    const used = y > 0 ? w.years[Math.min(y, w.years.length) - 1]?.expitUsed ?? 0 : 0;
+    const frac = w.expitCapacity > 0 ? used / w.expitCapacity : 0;
+    for (let c = 0; c < s.length; c++) {
+      const by = w.backfillYear[c];
+      if (by > 0 && by <= y && w.backfillSurface[c] > s[c]) s[c] = w.backfillSurface[c];
+      const d = w.dumpSurface[c];
+      if (frac > 0 && !Number.isNaN(d)) s[c] = Math.max(s[c], dep.topo[c] + frac * (d - dep.topo[c]));
+    }
+  }
   return s;
 }
 
@@ -165,12 +178,17 @@ export function View3D({ dep, res }: { dep: Deposit; res: RunResult | null }) {
       const z = Number.isNaN(surf[c]) ? zmin : surf[c];
       pos.setY(c, z);
       const mined = z < dep.topo[c] - 0.5;
-      const lowered = prev[c] - z > 0.5;
+      const w = res?.waste;
+      const filled = !!w && w.backfillYear[c] > 0 && w.backfillYear[c] <= year && Math.abs(z - w.backfillSurface[c]) < 0.5;
+      const dumped = !!w && !Number.isNaN(w.dumpSurface[c]) && z > dep.topo[c] + 0.5;
+      const lowered = prev[c] - z > 0.5 && z < dep.topo[c] - 0.5;
       if (mode === 'phase' && colInfo && colInfo.phase[c] >= 0) c3.set(PHASE_COLORS[colInfo.phase[c] % PHASE_COLORS.length]);
       else if (mode === 'year' && colInfo && mined) {
         const p = Math.min(colInfo.lastPeriod[c], year * 12 - 1);
         c3.setHSL(0.7 * (1 - p / Math.max(1, lastYear * 12)), 0.65, 0.5);
       } else if (mode === 'activity' && lowered) c3.set('#ff8c1a');
+      else if (filled) c3.set('#c9b48a');
+      else if (dumped) c3.set('#9c7a54');
       else if (mined) {
         c3.set('#a39d93');
         for (let s = 0; s < dep.seams.length; s++) {
@@ -211,6 +229,8 @@ export function View3D({ dep, res }: { dep: Deposit; res: RunResult | null }) {
       </div>
       <div className="legend">
         {mode === 'activity' && <span><i style={{ background: '#ff8c1a' }} />Mined this year</span>}
+        {res?.waste && <span><i style={{ background: '#c9b48a' }} />In-pit backfill</span>}
+        {res?.waste && <span><i style={{ background: '#9c7a54' }} />Ex-pit dump</span>}
         {mode === 'phase' && res && res.phases.cuts.map((_, p) => <span key={p}><i style={{ background: PHASE_COLORS[p % PHASE_COLORS.length] }} />Phase {p + 1}</span>)}
         {mode === 'year' && <span>Colour = month the column reached its current floor (blue early → red late)</span>}
         {dep.seams.map((s) => <span key={s.name}><i style={{ background: s.color }} />Seam {s.name} ({s.group})</span>)}

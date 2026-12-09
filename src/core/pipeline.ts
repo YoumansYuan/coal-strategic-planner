@@ -1,10 +1,11 @@
 import type { BlockModel, Deposit, EconomicSummary, Settings, YearRecord, PeriodRecord } from './types';
 import { blockEconomics, buildBlockModel } from './blockModel';
 import { nestedShells, type ShellSet } from './pitShells';
-import { designPhases, type PhaseDesign } from './phases';
+import { designPhases, stripPhases, type PhaseDesign } from './phases';
 import { computeContent, type BlockContent } from './content';
 import { sequenceMine, type MinePlan } from './schedule';
 import { cashFlow, toYears, yearFlags } from './economics';
+import { wastePlan, type WastePlan } from './dump';
 
 export interface RunResult {
   bm: BlockModel;
@@ -15,6 +16,11 @@ export interface RunResult {
   periods: PeriodRecord[];
   years: YearRecord[];
   summary: EconomicSummary;
+  waste: WastePlan;
+  /** strips mode: every advance direction tried */
+  stripTrials: { azimuth: number; npv: number; overflow: number; inpitPct: number }[];
+  /** settings the plan was made with (strips mode sets the advance azimuth) */
+  runSt: Settings;
   flags: string[];
   timings: Record<string, number>;
 }
@@ -34,15 +40,39 @@ export function runPipeline(dep: Deposit, st: Settings, progress?: (msg: string)
   const shells = nestedShells(bm, ec, st, progress);
   lap('shells');
   progress?.('Designing phases');
-  const phases = designPhases(bm, ec, shells, st);
+  const shellPhases = designPhases(bm, ec, shells, st);
   lap('phases');
-  progress?.('Scheduling');
   const content = computeContent(dep, bm, st);
-  const plan = sequenceMine(bm, content, phases.phaseOf, phases.cuts.length, st);
+  const evaluate = (phases: PhaseDesign, s: Settings) => {
+    const plan = sequenceMine(bm, content, phases.phaseOf, phases.cuts.length, s);
+    const { years, summary } = cashFlow(toYears(plan.periods), s);
+    const waste = wastePlan(dep, bm, plan.periodOf, phases.phaseOf, years, s);
+    return { phases, plan, years, summary, waste, st: s };
+  };
+  let best: ReturnType<typeof evaluate>;
+  const tried: { azimuth: number; npv: number; overflow: number; inpitPct: number }[] = [];
+  if (st.phaseMode === 'strips') {
+    const azs = st.stripAzimuth >= 0 ? [st.stripAzimuth] : [0, 45, 90, 135, 180, 225, 270, 315];
+    let bestScore = -Infinity;
+    best = null as unknown as ReturnType<typeof evaluate>;
+    for (const az of azs) {
+      progress?.(`Scheduling strips advancing to ${az}°`);
+      const ph = { ...stripPhases(bm, ec, shellPhases.phaseOf, st, az, st.stripCount), pitByPit: shellPhases.pitByPit };
+      const r = evaluate(ph, { ...st, advanceAzimuth: az });
+      const overflow = r.waste.years.reduce((a, y) => a + y.overflow, 0);
+      tried.push({ azimuth: az, npv: r.summary.npv, overflow, inpitPct: r.waste.inpitPct });
+      // least waste with no room first (1 Mm3 steps), then NPV
+      const score = -Math.round(overflow / 1e6) * 1e12 + r.summary.npv;
+      if (score > bestScore) { bestScore = score; best = r; }
+    }
+  } else {
+    progress?.('Scheduling');
+    best = evaluate(shellPhases, st);
+  }
   lap('schedule');
-  const { years, summary } = cashFlow(toYears(plan.periods), st);
+  const { phases, plan, years, summary, waste } = best;
   const lastMiningYear = Math.ceil(plan.minedPeriods / 12);
-  const flags = [...plan.flags, ...yearFlags(years, st, lastMiningYear)];
+  const flags = [...plan.flags, ...yearFlags(years, st, lastMiningYear), ...waste.flags];
   lap('economics');
-  return { bm, shells, phases, content, plan, periods: plan.periods, years, summary, flags, timings };
+  return { bm, shells, phases, content, plan, periods: plan.periods, years, summary, waste, flags, timings, stripTrials: tried, runSt: best.st };
 }

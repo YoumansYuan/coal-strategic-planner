@@ -40,12 +40,28 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
   {
     title: 'Phases (pushbacks)',
     fields: [
+      { k: 'phaseMode', label: 'Phase design', options: ['shells', 'strips'] },
+      { k: 'stripCount', label: 'Strips (strips mode)' },
+      { k: 'stripAzimuth', label: 'Strip advance direction', unit: '° from N, -1 auto', step: 45 },
       { k: 'rfMin', label: 'Revenue factor min', step: 0.05 },
       { k: 'rfMax', label: 'Revenue factor max', step: 0.05 },
       { k: 'rfStep', label: 'Revenue factor step', step: 0.01 },
       { k: 'minPhases', label: 'Min phases' },
       { k: 'maxPhases', label: 'Max phases' },
       { k: 'minPhaseMbcm', label: 'Min phase size', unit: 'Mbcm' },
+    ],
+  },
+  {
+    title: 'Waste dumping',
+    fields: [
+      { k: 'dumpEnabled', label: 'Use ex-pit dump outlines', options: ['true', 'false'] },
+      { k: 'dumpCrestElevation', label: 'Ex-pit dump crest', unit: 'm, 0 = auto' },
+      { k: 'dumpFaceAngle', label: 'Spoil face angle', unit: '°', step: 0.5 },
+      { k: 'swellFactor', label: 'Swell factor', unit: 'LCM/BCM', step: 0.01 },
+      { k: 'inpitEnabled', label: 'In-pit backfill', options: ['true', 'false'] },
+      { k: 'inpitStandoff', label: 'Standoff from active pit', unit: 'm', step: 25 },
+      { k: 'inpitBelowTopo', label: 'Backfill top below original topo', unit: 'm' },
+      { k: 'inpitMaxElevation', label: 'Backfill max elevation', unit: 'm, 0 = none' },
     ],
   },
   {
@@ -87,7 +103,7 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
   },
 ];
 
-export function SettingsPanel({ st, setSt, groups, qualities }: { st: Settings; setSt: (s: Settings) => void; groups: string[]; qualities: string[] }) {
+export function SettingsPanel({ st, setSt, groups, qualities, defaults = DEFAULT_SETTINGS, preset = false }: { st: Settings; setSt: (s: Settings) => void; groups: string[]; qualities: string[]; defaults?: Settings; preset?: boolean }) {
   const set = (k: keyof Settings, raw: string) => {
     const def = DEFAULT_SETTINGS[k];
     let v: unknown = raw;
@@ -105,7 +121,7 @@ export function SettingsPanel({ st, setSt, groups, qualities }: { st: Settings; 
   const importJson = async (file: File) => {
     try {
       const obj = JSON.parse(await file.text());
-      setSt({ ...DEFAULT_SETTINGS, ...obj });
+      setSt({ ...defaults, ...obj });
     } catch {
       alert('Not a valid settings file.');
     }
@@ -114,14 +130,16 @@ export function SettingsPanel({ st, setSt, groups, qualities }: { st: Settings; 
     <div>
       <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 10, alignItems: 'center' }}>
         <span className="muted" style={{ flex: 1 }}>
-          Defaults are generic placeholders, not site values. Settings are saved in this browser only. Export them to a file to keep site parameters on your own computer.
+          {preset
+            ? 'Started from the site preset that came with this private build (assumed values marked in the help). Every value can be changed; edits are saved in this browser only.'
+            : 'Defaults are generic placeholders, not site values. Settings are saved in this browser only. Export them to a file to keep site parameters on your own computer.'}
         </span>
         <button className="btn ghost" onClick={exportJson}>Export settings</button>
         <label className="btn ghost">
           Import settings
           <input type="file" accept=".json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
         </label>
-        <button className="btn ghost" onClick={() => setSt({ ...DEFAULT_SETTINGS })}>Reset</button>
+        <button className="btn ghost" onClick={() => setSt({ ...defaults })}>{preset ? 'Reset to site preset' : 'Reset'}</button>
       </div>
       <div className="grid3">
         {SECTIONS.map((s) => (

@@ -3,6 +3,7 @@ import { runPipeline } from './core/pipeline';
 import { riskAnalysis } from './core/stochastic';
 import { runStochastic } from './core/stochasticOpt';
 import { cashFlow, toYears, yearFlags } from './core/economics';
+import { wastePlan } from './core/dump';
 import type { Deposit, Settings } from './core/types';
 import type { RunResult } from './core/pipeline';
 
@@ -14,7 +15,7 @@ self.onmessage = (e: MessageEvent) => {
   try {
     if (msg.type === 'run') {
       const res = runPipeline(msg.dep, msg.st, progress);
-      last = { dep: msg.dep, st: msg.st, res };
+      last = { dep: msg.dep, st: res.runSt, res };
       self.postMessage({ type: 'result', res });
     } else if (msg.type === 'risk') {
       if (!last) throw new Error('Run the base case first.');
@@ -26,8 +27,9 @@ self.onmessage = (e: MessageEvent) => {
       const run = runStochastic(last.dep, st, last.res, progress);
       // the stochastic plan as a full result, so the Plan tab can show it with the same charts and tables
       const { years, summary } = cashFlow(toYears(run.plan.periods), last.st);
-      const flags = [...run.plan.flags, ...yearFlags(years, last.st, Math.ceil(run.plan.minedPeriods / 12))];
-      const view: RunResult = { ...last.res, plan: run.plan, periods: run.plan.periods, years, summary, flags, timings: { ...last.res.timings, ...run.timings } };
+      const waste = wastePlan(last.dep, last.res.bm, run.plan.periodOf, last.res.phases.phaseOf, years, last.st);
+      const flags = [...run.plan.flags, ...yearFlags(years, last.st, Math.ceil(run.plan.minedPeriods / 12)), ...waste.flags];
+      const view: RunResult = { ...last.res, plan: run.plan, periods: run.plan.periods, years, summary, waste, flags, timings: { ...last.res.timings, ...run.timings } };
       self.postMessage({ type: 'stochastic', stoch: { ...run, view } });
     }
   } catch (err) {

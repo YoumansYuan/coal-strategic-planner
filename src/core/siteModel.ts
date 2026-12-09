@@ -1,4 +1,6 @@
-import type { Deposit, Grid, Seam } from './types';
+import type { Settings } from './types';
+import type { Deposit, DumpArea, Grid, Seam } from './types';
+import type { DxfFile } from './dxf';
 import { fitDip } from './grid';
 
 /**
@@ -13,6 +15,21 @@ export interface SiteModel {
   topo: string | null; // base64 Float32, NaN = no data
   pitShell: string | null;
   seams: { name: string; cols: string; n: string; z: string }[]; // base64 Int32 column ids, Uint8 interval count, Float32 [fw, hw]...
+  /** Optional site settings preset, added only to the private encrypted build (never committed). */
+  settings?: Partial<Settings>;
+  /** ex-pit dump toe outlines */
+  dumps?: DumpArea[];
+}
+
+/** Dump toe outlines from a DXF: every polyline with 3+ vertices, treated as closed. */
+export function dumpsFromDxf(f: DxfFile, name: string): DumpArea[] {
+  const lines = [...f.layers.values()].flatMap((l) => l.lines).filter((l) => l.length >= 3);
+  return lines.map((l, i) => ({
+    name: lines.length > 1 ? `${name} ${i + 1}` : name,
+    x: l.map((p) => Math.round(p.x * 100) / 100),
+    y: l.map((p) => Math.round(p.y * 100) / 100),
+    z: l.map((p) => Math.round(p.z * 100) / 100),
+  }));
 }
 
 export interface SeamProps {
@@ -114,7 +131,7 @@ export function depositFromSite(m: SiteModel, props: SeamProps[], qualityNames: 
     zs.push(l[l.length - 1]);
   });
   const { dip, azimuth } = fitDip(xs, ys, zs);
-  return { deposit: { name: m.name, grid: g, topo, pitShell, seams, qualityNames }, dip, dipAzimuth: azimuth };
+  return { deposit: { name: m.name, grid: g, topo, pitShell, seams, qualityNames, dumps: m.dumps }, dip, dipAzimuth: azimuth };
 }
 
 function count(s: Seam) {

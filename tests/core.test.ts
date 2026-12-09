@@ -127,3 +127,28 @@ describe('stochastic SA schedule', () => {
     expect(r.objective).toBeGreaterThanOrEqual(r.trace[0].objective - 1);
   });
 });
+
+import { coneEnvelope, polygonMask, exPitDumps } from '../src/core/dump';
+
+describe('waste dumping', () => {
+  const g = { x0: 0, y0: 0, dx: 10, nx: 41, ny: 41 };
+  it('cone envelope rises at the face angle from a seed', () => {
+    const seed = new Float64Array(g.nx * g.ny).fill(Infinity);
+    seed[20 * g.nx + 20] = 100;
+    const e = coneEnvelope(g, seed, 0.5);
+    expect(e[20 * g.nx + 30]).toBeCloseTo(150, 6); // 100 m east, slope 0.5
+    expect(Math.abs(e[30 * g.nx + 30] - (100 + Math.hypot(100, 100) * 0.5))).toBeLessThan(1); // diagonal exact
+  });
+  it('polygon mask covers the outline area', () => {
+    const m = polygonMask(g, { name: 'sq', x: [100, 300, 300, 100], y: [100, 100, 300, 300], z: [0, 0, 0, 0] });
+    expect(m.reduce((a, v) => a + v, 0)).toBe(20 * 20);
+  });
+  it('ex-pit dump on flat ground is a frustum limited by the crest', () => {
+    const topo = new Float64Array(g.nx * g.ny).fill(0);
+    const dep = { name: 't', grid: g, topo, seams: [], qualityNames: [], dumps: [{ name: 'd', x: [50, 350, 350, 50], y: [50, 50, 350, 350], z: [0, 0, 0, 0] }] };
+    const r = exPitDumps(dep as never, { ...DEFAULT_SETTINGS, dumpFaceAngle: 45, dumpCrestElevation: 50 });
+    // 30 x 30 cells, edge ring at 0, height = min(50, distance to edge)
+    expect(r.dumps[0].capacity).toBeGreaterThan(0.6 * 300 * 300 * 50);
+    expect(r.dumps[0].capacity).toBeLessThan(300 * 300 * 50);
+  });
+});

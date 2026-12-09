@@ -1,5 +1,6 @@
 import type { BlockEconomics, BlockModel, Settings } from './types';
 import type { ShellSet } from './pitShells';
+import { slopePattern } from './precedence';
 
 export interface PhaseDesign {
   /** last shell index (inclusive) of each phase; phase p = shells (cuts[p-1], cuts[p]] */
@@ -165,4 +166,71 @@ export function designPhases(bm: BlockModel, ec: BlockEconomics, sh: ShellSet, s
     ps.value += ec.revenue[b] - ec.cost[b];
   }
   return { cuts: bestCuts, finalShell: F, phaseOf, phaseStats, specifiedNpv: bestNpv, evaluated, pitByPit };
+}
+
+/**
+ * Strip phases (backfill-friendly): the final pit is cut into N strips across the advance direction, with equal BCM.
+ * Phase k = slope closure of strips 1..k minus phase k-1, so every cumulative phase is a valid pit (slopes held)
+ * and each phase is mined to the final floor before the advance moves on. Mined-out strips open in-pit void behind
+ * the advance (strip / terrace mining). Columns are ordered by t = x sin(az) + y cos(az), az = advance azimuth.
+ */
+export function stripPhases(bm: BlockModel, ec: BlockEconomics, inPit: Int16Array, st: Settings, azimuth: number, nStrips: number): PhaseDesign {
+  const g = bm.grid;
+  const { nx, ny } = g;
+  const nz = bm.nz;
+  const N = Math.max(1, Math.round(nStrips));
+  const az = (azimuth * Math.PI) / 180;
+  const sx = Math.sin(az), sy = Math.cos(az);
+  // column BCM inside the pit, then equal-BCM strips by projected position
+  const colBcm = new Float64Array(nx * ny);
+  let total = 0;
+  for (let b = 0; b < bm.n; b++) if (inPit[b] >= 0) { colBcm[bm.col[b]] += bm.bcm[b]; total += bm.bcm[b]; }
+  const cols: number[] = [];
+  for (let c = 0; c < nx * ny; c++) if (colBcm[c] > 0) cols.push(c);
+  const t = (c: number) => { const i = c % nx; return i * sx + ((c - i) / nx) * sy; };
+  cols.sort((a, b) => t(a) - t(b));
+  const stripOf = new Int16Array(nx * ny).fill(-1);
+  let acc = 0;
+  for (const c of cols) {
+    stripOf[c] = Math.min(N - 1, Math.floor((acc / total) * N));
+    acc += colBcm[c];
+  }
+  const pattern = slopePattern(st, g.dx);
+  const phaseOf = new Int16Array(bm.n).fill(-1);
+  const byStrip: number[][] = Array.from({ length: N }, () => []);
+  for (let b = 0; b < bm.n; b++) if (inPit[b] >= 0) byStrip[stripOf[bm.col[b]]].push(b);
+  const stack: number[] = [];
+  for (let k = 0; k < N; k++) {
+    for (const b of byStrip[k]) if (phaseOf[b] < 0) { phaseOf[b] = k; stack.push(b); }
+    // upward slope closure inside the pit
+    while (stack.length) {
+      const b = stack.pop()!;
+      const c = bm.col[b];
+      const i = c % nx, j = (c - i) / nx, kb = bm.k[b];
+      for (const o of pattern) {
+        const kk = kb + o.dk, ii = i + o.di, jj = j + o.dj;
+        if (kk >= nz || ii < 0 || jj < 0 || ii >= nx || jj >= ny) continue;
+        const u = bm.id[(jj * nx + ii) * nz + kk];
+        if (u >= 0 && inPit[u] >= 0 && phaseOf[u] < 0) { phaseOf[u] = k; stack.push(u); }
+      }
+    }
+  }
+  // drop empty phases (renumber)
+  const used = new Int16Array(N).fill(-1);
+  let P = 0;
+  for (let b = 0; b < bm.n; b++) if (phaseOf[b] >= 0 && used[phaseOf[b]] < 0) used[phaseOf[b]] = 1;
+  const map = new Int16Array(N).fill(-1);
+  for (let k = 0; k < N; k++) if (used[k] > 0) map[k] = P++;
+  const phaseStats = Array.from({ length: P }, () => ({ bcm: 0, wasteBcm: 0, rom: 0, clean: 0, value: 0 }));
+  for (let b = 0; b < bm.n; b++) {
+    if (phaseOf[b] < 0) continue;
+    const p = (phaseOf[b] = map[phaseOf[b]]);
+    const ps = phaseStats[p];
+    ps.bcm += bm.bcm[b];
+    ps.wasteBcm += bm.bcm[b] - bm.coalBcm[b];
+    ps.rom += ec.rom[b];
+    ps.clean += ec.clean[b];
+    ps.value += ec.revenue[b] - ec.cost[b];
+  }
+  return { cuts: phaseStats.map((_, p) => p), finalShell: -1, phaseOf, phaseStats, specifiedNpv: NaN, evaluated: 0, pitByPit: [] };
 }

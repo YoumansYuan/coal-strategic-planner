@@ -75,6 +75,19 @@ export const DEFAULT_SETTINGS: Settings = {
   targetPriority: 1,
   geoDiscount: 0.1,
   saIterations: 150,
+
+  phaseMode: 'shells',
+  stripCount: 10,
+  stripAzimuth: -1,
+
+  dumpEnabled: true,
+  swellFactor: 1.3,
+  dumpFaceAngle: 26,
+  dumpCrestElevation: 0,
+  inpitEnabled: true,
+  inpitStandoff: 100,
+  inpitBelowTopo: 0,
+  inpitMaxElevation: 0,
 };
 
 export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
@@ -82,6 +95,17 @@ export const SETTINGS_HELP: Partial<Record<keyof Settings, string>> = {
   benchHeight: 'Bench height (m). Blocks are column x bench slabs.',
   benchRefElevation: 'A bench toe elevation (m). Every bench toe is this value plus or minus a multiple of the bench height.',
   bcmLimitsEnabled: 'Apply a yearly minimum and maximum of material moved. Off: the coal target alone sets the mining rate.',
+  phaseMode: 'shells: nested-shell pushbacks chosen for NPV. strips: the pit is cut into strips across the advance direction and each strip is mined to the floor before moving on, which opens room for in-pit backfill early.',
+  stripCount: 'Number of strip phases (strips mode).',
+  stripAzimuth: 'Direction the strips advance (deg from north). -1 = try 8 directions and keep the best (least waste with no room, then highest NPV).',
+  dumpEnabled: 'Place waste in the ex-pit dump outlines loaded with the site (toe lines).',
+  swellFactor: 'Loose (LCM) / bank (BCM) volume of placed waste.',
+  dumpFaceAngle: 'Overall spoil face angle (deg), for ex-pit dumps and the in-pit backfill face.',
+  dumpCrestElevation: 'Top elevation (m) of the ex-pit dumps. 0 = the highest point of the toe outline.',
+  inpitEnabled: 'Backfill the pit where it is mined out to the final pit floor.',
+  inpitStandoff: 'Horizontal gap (m) kept between the backfill toe and the active pit.',
+  inpitBelowTopo: 'Backfill top stays this many metres below the pre-mining topo (0 = up to the original surface).',
+  inpitMaxElevation: 'Maximum backfill elevation (m). 0 = no cap.',
   limitBasis: 'Whether the yearly min / max count total material or waste only.',
   overallSlope: 'Overall slope (deg) for HW and end walls, ramps included.',
   fwRule: 'Footwall wall follows bedding: FW angle = min(seam dip, FW cap).',

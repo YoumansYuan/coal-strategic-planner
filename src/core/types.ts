@@ -45,6 +45,16 @@ export interface Deposit {
   permit?: Uint8Array;
   seams: Seam[];
   qualityNames: string[];
+  /** ex-pit dump toe outlines (closed polylines) */
+  dumps?: DumpArea[];
+}
+
+/** A dump toe outline: closed polyline, vertices in order. */
+export interface DumpArea {
+  name: string;
+  x: number[];
+  y: number[];
+  z: number[];
 }
 
 export interface SlopeSector {
@@ -133,6 +143,19 @@ export interface Settings {
   targetPriority: number; // multiplies all default penalty costs (0.5 relaxed, 1 normal, 3 strict)
   geoDiscount: number; // geological risk discount rate applied to penalties, fraction per year
   saIterations: number; // thousands of SA moves
+  // --- phase design ---
+  phaseMode: 'shells' | 'strips'; // nested-shell pushbacks (NPV) or strips along the advance (backfill)
+  stripCount: number; // number of strip phases
+  stripAzimuth: number; // deg from north, direction the strips advance; -1 = try 8 directions and keep the best
+  // --- waste dumping ---
+  dumpEnabled: boolean; // use ex-pit dump outlines
+  swellFactor: number; // LCM / BCM of placed waste
+  dumpFaceAngle: number; // deg, overall spoil face angle (ex-pit and in-pit)
+  dumpCrestElevation: number; // m, ex-pit dump top; 0 = highest point of the toe outline
+  inpitEnabled: boolean; // backfill mined-out pit
+  inpitStandoff: number; // m, horizontal gap from the backfill toe to the active pit
+  inpitBelowTopo: number; // m, backfill top stays this far below the pre-mining topo
+  inpitMaxElevation: number; // m, cap on backfill top; 0 = none
 }
 
 /** Block = one column x one bench slab. */

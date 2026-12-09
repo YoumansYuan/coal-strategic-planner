@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { MeshoptDecoder } from 'meshoptimizer';
-import type { Grid } from '../core/types';
+import type { DumpArea, Grid } from '../core/types';
 import type { SiteMeshes } from '../core/siteModel';
 
 export interface ViewSeam {
@@ -36,8 +36,8 @@ function ramp(t: number, c: THREE.Color) {
  * sets the pivot), compass, view presets, elevation colours, click readout of easting / northing / elevation and a
  * distance tool. Seams come from the simplified original triangle meshes when available, else from the column model.
  */
-export function SeamViewer({ grid: g, seams, pitShell, topo, meshes }: {
-  grid: Grid; seams: ViewSeam[]; pitShell?: ArrayLike<number>; topo?: ArrayLike<number>; meshes?: SiteMeshes;
+export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps }: {
+  grid: Grid; seams: ViewSeam[]; pitShell?: ArrayLike<number>; topo?: ArrayLike<number>; meshes?: SiteMeshes; dumps?: DumpArea[];
 }) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<{
@@ -171,6 +171,14 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes }: {
     if (!meshObjs.pit && pitShell) meshObjs.pit = surface((c) => pitShell[c], material('#b9b3a8', 0.35), 'Pit shell');
     if (!meshObjs.topo && topo) meshObjs.topo = surface((c) => topo[c], material('#8fae78', 0.45), 'Topography');
 
+    // ex-pit dump toe outlines
+    for (const d of dumps ?? []) {
+      const pts = d.x.map((x, q) => new THREE.Vector3(x - ex0, d.z[q] + 3, -(d.y[q] - ny0)));
+      const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffa040 }));
+      line.name = `Dump ${d.name}`;
+      root.add(line);
+    }
+
     // frame the seams
     const bb = new THREE.Box3();
     meshObjs.seams.flat().forEach((m) => bb.expandByObject(m));
@@ -282,7 +290,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes }: {
       api.current = null;
       setReady(false);
     };
-  }, [g, seams, pitShell, topo, meshes]);
+  }, [g, seams, pitShell, topo, meshes, dumps]);
 
   // visibility, opacity, vertical exaggeration
   useEffect(() => {

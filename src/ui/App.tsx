@@ -3,6 +3,7 @@ import type { Deposit, Settings } from '../core/types';
 import type { RunResult } from '../core/pipeline';
 import type { RiskResult } from '../core/stochastic';
 import { DEFAULT_SETTINGS } from '../core/settings';
+import { WastePanel } from './WastePanel';
 import { makeDemoDeposit } from '../core/demo';
 import { groupsOf } from '../core/content';
 import { View3D } from './View3D';
@@ -21,12 +22,20 @@ import { M, money, pct, f, PHASE_COLORS } from './format';
 type Tab = 'plan' | 'risk' | 'data' | 'settings' | 'method';
 const KEY = 'csp.settings.v1';
 
-function loadSettings(): Settings {
+/** Settings key: one per real site, so a site's preset and edits never mix with the demo. */
+const settingsKey = (site?: LoadedSite | null) => (site ? `${KEY}.site.${site.model.name}` : KEY);
+/** Starting values: generic defaults, then the site's private preset (embedded, encrypted) if any. */
+function baseSettings(site?: LoadedSite | null): Settings {
+  const s: Settings = { ...DEFAULT_SETTINGS, ...(site?.model.settings ?? {}) };
+  if (site) { s.cellSize = site.model.grid.dx; if (site.pitShell && !site.model.settings?.pitMode) s.pitMode = 'design'; }
+  return s;
+}
+function loadSettings(site?: LoadedSite | null): Settings {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const raw = localStorage.getItem(settingsKey(site));
+    if (raw) return { ...baseSettings(site), ...JSON.parse(raw) };
   } catch { /* ignore */ }
-  return { ...DEFAULT_SETTINGS };
+  return baseSettings(site);
 }
 
 const propsKey = (name: string) => `csp.seams.${name}`;
@@ -43,7 +52,7 @@ function siteDeposit(site: LoadedSite): Deposit | null {
 export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [site, setSite] = useState<LoadedSite | null>(initialSite ?? null);
   const [tab, setTab] = useState<Tab>(initialSite ? 'data' : 'plan');
-  const [st, setSt] = useState<Settings>(() => (initialSite ? { ...loadSettings(), cellSize: initialSite.model.grid.dx, ...(initialSite.pitShell ? { pitMode: 'design' as const } : {}) } : loadSettings()));
+  const [st, setSt] = useState<Settings>(() => loadSettings(initialSite));
   const [dep, setDep] = useState<Deposit>(() => (initialSite && siteDeposit(initialSite)) || makeDemoDeposit(loadSettings().cellSize));
   const [res, setRes] = useState<RunResult | null>(null);
   const [risk, setRisk] = useState<RiskResult | null>(null);
@@ -56,7 +65,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const runSt = useRef<Settings>(st);
 
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* ignore */ }
+    try { localStorage.setItem(settingsKey(site), JSON.stringify(st)); } catch { /* ignore */ }
     setStale(true);
   }, [st]);
   useEffect(() => { setStale(true); setRisk(null); setStoch(null); setPlanSrc('conv'); }, [dep]);
@@ -78,7 +87,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
       }
       const s = unpackSite(x);
       setSite(s);
-      setSt((x) => ({ ...x, cellSize: s.model.grid.dx }));
+      setSt(loadSettings(s));
       const d = siteDeposit(s);
       if (d) setDep(d);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -193,13 +202,13 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
                 </label>
               </div>
               {site
-                ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} />
+                ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} dumps={site.model.dumps} />
                 : <p className="muted" style={{ margin: 0 }}>A site model is the compact form of the Hexagon DXFs (made once with scripts/siteModel.ts). It loads in seconds and shows every seam in 3D.</p>}
             </div>
             <DataPanel dep={dep} setDep={setDep} st={st} setSt={setSt} />
           </>
         )}
-        {tab === 'settings' && <SettingsPanel st={st} setSt={setSt} groups={groups} qualities={dep.qualityNames} />}
+        {tab === 'settings' && <SettingsPanel st={st} setSt={setSt} defaults={baseSettings(site)} preset={!!site?.model.settings} groups={groups} qualities={dep.qualityNames} />}
         {tab === 'method' && <Methodology />}
       </main>
     </>
@@ -216,7 +225,7 @@ function PlanTab({ dep, res, st }: { dep: Deposit; res: RunResult | null; st: Se
     ['Mine life', `${s.lifeYears} yr`, `${Math.ceil(res.plan.minedPeriods / 12)} yr mining`],
     ['Clean coal', `${M(s.totalClean)} Mt`, `ROM ${M(s.totalRom)} Mt`],
     ['Total material', `${M(s.totalBcm, 0)} Mbcm`, `SR ${f(pit ? pit.sr : NaN, 1)} BCM/ROM t`],
-    ['Phases', String(res.phases.cuts.length), `${res.shells.rfs.length} nested shells`],
+    ['Phases', String(res.phases.cuts.length), res.runSt?.phaseMode === 'strips' ? `strips advancing to ${res.runSt.advanceAzimuth}°` : `${res.shells.rfs.length} nested shells`],
     ['Run time', `${((Object.values(res.timings).reduce((a, b) => a + b, 0)) / 1000).toFixed(1)} s`, `${res.bm.n.toLocaleString()} blocks`],
   ];
   return (
@@ -247,11 +256,12 @@ function PlanTab({ dep, res, st }: { dep: Deposit; res: RunResult | null; st: Se
                 ))}
               </tbody>
             </table>
-            <p className="muted">Best of {res.phases.evaluated.toLocaleString()} shell groupings by specified-case NPV.</p>
+            <p className="muted">{res.runSt?.phaseMode === 'strips' ? 'Strips across the advance, each closed for slopes and mined to the floor before the next.' : `Best of ${res.phases.evaluated.toLocaleString()} shell groupings by specified-case NPV.`}</p>
           </div>
         </div>
       </div>
       <ResultCharts res={res} st={st} />
+      {res.waste && <WastePanel res={res} st={st} />}
       <div className="card" style={{ marginTop: 16 }}>
         <h2>Yearly schedule</h2>
         <div className="scroll">
