@@ -21,8 +21,10 @@ const shellPart = (i: Inputs) => lgPart(i) + JSON.stringify(SHELL_KEYS.map((k) =
 const KEY = 'csp.inputs.v2';
 const SCALE_KEY = 'csp.timeScale';
 const limitKey = (site?: LoadedSite | null) => `csp.limit.${site ? site.model.name : 'none'}`;
+/** The browser's own boundary if set ("null" = removed on purpose), else the site's default boundary. */
 function loadLimit(site?: LoadedSite | null): PitLimit | null {
-  try { const raw = localStorage.getItem(limitKey(site)); return raw ? JSON.parse(raw) : null; } catch { return null; }
+  try { const raw = localStorage.getItem(limitKey(site)); if (raw !== null) return JSON.parse(raw); } catch { /* ignore */ }
+  return site?.model.limit ?? null;
 }
 
 const inputsKey = (site?: LoadedSite | null) => (site ? `${KEY}.site.${site.model.name}` : KEY);
@@ -67,7 +69,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     try { localStorage.setItem(inputsKey(site), JSON.stringify(inp)); } catch { /* ignore */ }
   }, [inp, site]);
   useEffect(() => {
-    try { if (limit) localStorage.setItem(limitKey(site), JSON.stringify(limit)); else localStorage.removeItem(limitKey(site)); } catch { /* ignore */ }
+    try { localStorage.setItem(limitKey(site), JSON.stringify(limit)); } catch { /* ignore */ }
   }, [limit, site]);
 
   const dep = useMemo(() => (site?.topo ? depositFromSite(site.model) : null), [site]);
@@ -184,7 +186,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
               : <p className="muted" style={{ margin: 0 }}>A site model is the compact form of the Hexagon DXFs (seam solids, topo, design pit shell), made once with scripts/siteModel.ts. It loads in seconds and shows every seam in 3D.</p>}
           </div>
         )}
-        {tab === 'inputs' && <InputsPanel inp={inp} setInp={setInp} base={baseInputs(site)} preset={!!site?.model.settings} count={count} est={est} modelCell={site?.model.grid.dx} limit={limit} setLimit={setLimit} grid={site?.model.grid} />}
+        {tab === 'inputs' && <InputsPanel inp={inp} setInp={setInp} base={baseInputs(site)} preset={!!site?.model.settings} count={count} est={est} modelCell={site?.model.grid.dx} limit={limit} setLimit={setLimit} grid={site?.model.grid} siteLimit={site?.model.limit ?? null} />}
         {tab === 'pit' && (
           res && site
             ? <PitPanel res={res} inp={runInp ?? inp} limit={runLimit} wasteDensity={inp.wasteDensity} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />

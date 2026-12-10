@@ -8,9 +8,9 @@ import { estimateSeconds } from '../core/lg';
 import { fmtTime } from './format';
 
 /** Every number the LG run uses, grouped, with the block count and estimated run time. */
-export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, limit, setLimit, grid }: {
+export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, limit, setLimit, grid, siteLimit }: {
   inp: Inputs; setInp: (i: Inputs) => void; base: Inputs; preset: boolean;
-  limit: PitLimit | null; setLimit: (l: PitLimit | null) => void; grid?: Grid;
+  limit: PitLimit | null; setLimit: (l: PitLimit | null) => void; grid?: Grid; siteLimit?: PitLimit | null;
   count: { blocks: number; columns: number; benches: number; bottom: number } | null; est: number; modelCell?: number;
 }) {
   const set = (k: keyof Inputs, v: number) => setInp({ ...inp, [k]: v });
@@ -42,7 +42,7 @@ export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, 
         )}
         <button className="btn ghost" onClick={() => setInp(base)}>{preset ? 'Reset to site preset' : 'Reset to defaults'}</button>
       </div>
-      <LimitCard limit={limit} setLimit={setLimit} grid={grid} />
+      <LimitCard limit={limit} setLimit={setLimit} grid={grid} siteLimit={siteLimit} />
       {INPUT_GROUPS.map((g) => (
         <div className="card" key={g.title}>
           <h2>{g.title}</h2>
@@ -71,7 +71,8 @@ function Row({ label, unit, help, changed, children }: { label: string; unit?: s
 }
 
 /** Upload a closed polyline DXF: the whole pit (every block and its slope) must stay inside it. */
-function LimitCard({ limit, setLimit, grid }: { limit: PitLimit | null; setLimit: (l: PitLimit | null) => void; grid?: Grid }) {
+function LimitCard({ limit, setLimit, grid, siteLimit }: { limit: PitLimit | null; setLimit: (l: PitLimit | null) => void; grid?: Grid; siteLimit?: PitLimit | null }) {
+  const isDefault = !!limit && !!siteLimit && JSON.stringify(limit) === JSON.stringify(siteLimit);
   const [err, setErr] = useState<string | null>(null);
   const load = async (f: File) => {
     setErr(null);
@@ -97,7 +98,7 @@ function LimitCard({ limit, setLimit, grid }: { limit: PitLimit | null; setLimit
         <h2 style={{ margin: 0 }}>Pit limit boundary</h2>
         <span className="muted">
           {limit
-            ? <>Using <b>{limit.name}</b>: {limit.polys.length} outline{limit.polys.length > 1 ? 's' : ''}{limit.pieces ? ` (joined from ${limit.pieces} DXF pieces)` : ''}, {(area / 1e6).toFixed(2)} km². Every block of the LG pit, including its slope, stays inside. Kept in this browser only. Check its shape on the plan map of the Pit limit tab.
+            ? <>Using <b>{limit.name}</b>: {limit.polys.length} outline{limit.polys.length > 1 ? 's' : ''}{limit.pieces ? ` (joined from ${limit.pieces} DXF pieces)` : ''}, {(area / 1e6).toFixed(2)} km². Every block of the LG pit, including its slope, stays inside. {isDefault ? 'This is the site default boundary (inside the encrypted build).' : 'Kept in this browser only.'} Check its shape on the plan map of the Pit limit tab.
               {!!limit.open && <span style={{ color: 'var(--bad)' }}> {limit.open} outline{limit.open > 1 ? 's do' : ' does'} not close; closed with a straight line from end to start.</span>}</>
             : 'None: the model edge is the only limit. Upload a DXF with a closed polyline (permit, lease, infrastructure offset); the LG pit will stay inside it.'}
         </span>
@@ -108,6 +109,7 @@ function LimitCard({ limit, setLimit, grid }: { limit: PitLimit | null; setLimit
         <input type="file" accept=".dxf" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) load(f); e.target.value = ''; }} />
       </label>
       {limit && <button className="btn ghost" onClick={() => setLimit(null)}>Remove</button>}
+      {siteLimit && !isDefault && <button className="btn ghost" onClick={() => setLimit(siteLimit)}>Use site default</button>}
     </div>
   );
 }

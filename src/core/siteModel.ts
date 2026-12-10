@@ -1,3 +1,4 @@
+import type { PitLimit } from './limit';
 import type { Deposit, DumpArea, Grid, Inputs, Seam } from './types';
 import type { DxfFile } from './dxf';
 
@@ -17,6 +18,8 @@ export interface SiteModel {
   settings?: Partial<Inputs>;
   /** ex-pit dump toe outlines */
   dumps?: DumpArea[];
+  /** Optional default pit limit boundary, added only to the private encrypted build (never committed). */
+  limit?: PitLimit;
 }
 
 /** Dump toe outlines from a DXF: every polyline with 3+ vertices, treated as closed. */
