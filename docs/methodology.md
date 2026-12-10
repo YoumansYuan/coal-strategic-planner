@@ -562,15 +562,15 @@ Years of mining for pit $s$: $L_s$ = clean coal of the pit / $K$.
 
 **Fixed cost.** Overheads paid every year the pit is mined, whatever is moved, are taken off at each year end over the life (the last, part year pays its share):
 
-$$PV_{fixed}(s) = \sum_{y=1}^{\lfloor L_s \rfloor} \frac{F}{(1 + i)^{y}} + \frac{(L_s - \lfloor L_s \rfloor)\,F}{(1 + i)^{\lfloor L_s \rfloor + 1}}$$
+$$PV_{fixed}(s) = \sum_{y=1}^{\lfloor L_s \rfloor} \frac{F_{fix}}{(1 + i)^{y}} + \frac{(L_s - \lfloor L_s \rfloor)\,F_{fix}}{(1 + i)^{\lfloor L_s \rfloor + 1}}$$
 
 | Symbol | Meaning | Unit | From |
 |---|---|---|---|
 | $L_s$ | life of pit $s$ | yr | |
-| $F$ | fixed cost per year (not already in the unit costs of section 3) | CAD/yr | Inputs: Fixed cost (CAD M × $10^6$) |
+| $F_{fix}$ | fixed cost per year (not already in the unit costs of section 3) | CAD/yr | Inputs: Fixed cost (CAD M × $10^6$) |
 | $PV_{fixed}(s)$ | discounted fixed cost of pit $s$ | CAD | |
 
-The table also shows the undiscounted value minus $F\,L_s$. The fixed cost does not change the shells themselves (section 7.3); it only changes how each candidate final pit is valued.
+The table also shows the undiscounted value minus $F_{fix}\,L_s$. The fixed cost does not change the shells themselves (section 7.3); it only changes how each candidate final pit is valued.
 
 ### 7.6 Best and worst case
 
@@ -578,6 +578,27 @@ The table also shows the undiscounted value minus $F\,L_s$. The fixed cost does 
 * **Worst case** for final pit $s$: the whole pit bench by bench, top bench first, ignoring the shells.
 
 Both use the clock of 7.5, sorted by bench from the top (then by column), and both take off $PV_{fixed}(s)$ (the life is the same in both cases). A real schedule sits between the two: phases (step 3) are the way to get close to the best case while keeping enough working room. The ★ in the table marks the shell with the highest best-case value. Mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
+
+### 7.7 Break-even prices
+
+All in USD per clean t. Revenue is linear in the price, $\text{Revenue}_b = C_b\,P\,F$ (exchange rate $F$, as in 3.2), so each break-even is a cost divided by the clean coal it pays for:
+
+| Column | Formula | Meaning |
+|---|---|---|
+| Shell price | $RF_s\,P$ | the price at which pit $s$ is the LG pit: its last increment just pays (marginal break-even) |
+| B/E pit | $\dfrac{\sum_{b \in \text{Pit}_s} k_b + F_{fix}\,L_s}{F \sum_{b \in \text{Pit}_s} C_b}$ | the price at which the whole pit's undiscounted value is zero (average break-even) |
+| B/E increment | $\dfrac{\sum_{b \in \text{inc}_s} k_b}{F \sum_{b \in \text{inc}_s} C_b}$ | the same for the increment of shell $s$ alone |
+| B/E best / worst NPV | $\dfrac{\sum_q k_{b_q} / (1+i)^{y_q} + PV_{fixed}(s)}{F \sum_q C_{b_q} / (1+i)^{y_q}}$ | the price at which that case's NPV is zero, with the order and years of 7.5 / 7.6 |
+
+| Symbol | Meaning | Unit | From |
+|---|---|---|---|
+| $k_b$ | all costs of block $b$: $\text{Revenue}_b - v_b$ = selling + processing + mining + haul | CAD | 3.2–3.4 |
+| $C_b$ | clean coal of block $b$ | t | 3.1 |
+| $F$ | exchange rate | CAD per USD | Inputs: Exchange rate |
+| $F_{fix}, L_s, PV_{fixed}(s)$ | fixed cost per year, pit life, discounted fixed cost | | 7.5 |
+| $P$ | clean coal price | USD/t | Inputs: Clean coal price |
+
+The years $y_q$ are kept fixed when the price changes (the clock is clean coal, not money), which is why the NPV break-even is a single division. The pit itself is also kept: these are the break-evens of **this** pit, not of the pit that the break-even price would give.
 
 ---
 
@@ -632,4 +653,4 @@ The seam, topo and design shell surfaces in the 3D view are separate display mes
 | 4.3 FW rule | 330 slope stability (planar sliding) |
 | 4.4 Arc chaining | 413 Appendix C (Whittle) |
 | 5 Max closure / LG, 2D DP | 413 L3 + Appendix C (Lerchs-Grossmann 1965), 419 (maximum flow), Picard 1976 |
-| 7 Nested shells, pit-by-pit, best / worst case | 413 L3 |
+| 7 Nested shells, pit-by-pit, best / worst case, break-even prices | 413 L3 |

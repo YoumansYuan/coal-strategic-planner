@@ -23,6 +23,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
   const bestIdx = useMemo(() => (sh ? sh.best.reduce((bi, v, i, a) => (v > a[bi] ? i : bi), 0) : -1), [sh]);
   const [hover, setHover] = useState<number | null>(null);
   const k = shInp ?? inp;
+  const hasFixed = !!sh && sh.fixed.some((x) => x > 0);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -48,10 +49,10 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
               <PitChart sh={sh} hover={hover} setHover={setHover} bestIdx={bestIdx} kind="npv" />
               <PitChart sh={sh} hover={hover} setHover={setHover} bestIdx={bestIdx} kind="coal" />
             </div>
-            <table className="t" style={{ marginTop: 12 }}>
+            <div style={{ overflowX: 'auto', marginTop: 12 }}><table className="t" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Shell</th><th>RF</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th>
                 <th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((m) => <option key={m.k} value={m.k}>{m.label}</option>)}</select></th>
-                <th>Value $M (undiscounted)</th><th>− Fixed $M</th><th>Best case $M</th><th>Worst case $M</th><th>Years</th><th>Increment: clean Mt</th><th>Increment SR</th></tr></thead>
+                <th>Value $M (undiscounted)</th>{hasFixed && <th>− Fixed $M</th>}<th>Best case $M</th><th>Worst case $M</th><th>Years</th><th>Increment: clean Mt</th><th>Increment SR</th><th title="Price at which this shell is the LG pit: RF × price">Shell price</th><th title="Price at which the whole pit's undiscounted value (after fixed cost) is zero">B/E pit</th><th title="Price at which this increment alone pays for itself (undiscounted)">B/E increment</th><th title="Price at which the best case NPV is zero">B/E best NPV</th><th title="Price at which the worst case NPV is zero">B/E worst NPV</th></tr></thead>
               <tbody>
                 {sh.pits.map((p, s) => {
                   const inc = sh.incs[s];
@@ -62,15 +63,17 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
                       <td><i style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: shellColor(s, S), marginRight: 6 }} />{s + 1}</td>
                       <td>{sh.rfs[s].toFixed(2)}{Math.abs(sh.rfs[s] - 1) < 1e-9 ? ' (LG)' : ''}</td>
                       <td>{n0(p.blocks)}</td><td>{Mx(p.bcm)}</td><td>{Mx(p.wasteBcm)}</td><td>{Mx(p.romT)}</td><td>{Mx(p.cleanT)}</td><td>{sr(p)}</td>
-                      <td>{n0(p.value / 1e6)}</td><td>{n0((p.value - sh.fixed[s]) / 1e6)}</td><td>{n0(sh.best[s] / 1e6)}{s === bestIdx ? ' ★' : ''}</td><td>{n0(sh.worst[s] / 1e6)}</td><td>{n1(sh.life[s], 1)}</td>
+                      <td>{n0(p.value / 1e6)}</td>{hasFixed && <td>{n0((p.value - sh.fixed[s]) / 1e6)}</td>}<td>{n0(sh.best[s] / 1e6)}{s === bestIdx ? ' ★' : ''}</td><td>{n0(sh.worst[s] / 1e6)}</td><td>{n1(sh.life[s], 1)}</td>
                       <td>{Mx(inc.cleanT)}</td><td>{sr(inc)}</td>
+                      {(['shell', 'pit', 'inc', 'best', 'worst'] as const).map((key) => <td key={key}>{Number.isFinite(sh.be[key][s]) ? n0(sh.be[key][s]) : '–'}</td>)}
                     </tr>
                   );
                 })}
               </tbody>
-            </table>
+            </table></div>
             <p className="muted" style={{ marginBottom: 0 }}>
-              Every pit is valued at the base price (RF 1.0). "− Fixed" = undiscounted value minus fixed cost × years; best / worst case already take off the discounted fixed cost. ★ = highest best-case value. "Increment" = the blocks this shell adds to the one before.
+              Every pit is valued at the base price (RF 1.0). "− Fixed" = undiscounted value minus fixed cost × years; best / worst case already take off the discounted fixed cost. ★ = highest best-case value.
+              Break-even prices (B/E) are in USD per clean t at the exchange rate on the Inputs tab (price now {k.priceUsd}): shell price = RF × price (the last increment of that shell just pays); B/E pit = all costs of the pit (and fixed cost × years) / clean t; B/E increment = the same for the increment alone; B/E best / worst NPV = the price at which that case's NPV is zero. "Increment" = the blocks this shell adds to the one before.
               Solve {fmtTime(sh.times.solve / 1000)}, pit-by-pit {fmtTime(sh.times.npv / 1000)}.
             </p>
           </div>

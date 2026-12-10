@@ -220,6 +220,17 @@ describe('nested shells', () => {
     expect(nv).toBeCloseTo(fv, 2);
     // every shell pit respects the slopes
     for (let b = 0; b < r.bm.n; b++) if (sh.shellOf[b] !== 255) forEachNeed(r.bm, r.slopes, b, (u) => expect(sh.shellOf[u]).toBeLessThanOrEqual(sh.shellOf[b]));
+    // pit break-even: the price at which the pit's undiscounted value is zero
+    for (let s = 0; s < sh.rfs.length; s++)
+      if (sh.pits[s].cleanT > 0) expect(sh.be.pit[s]).toBeCloseTo(inp.priceUsd - sh.pits[s].value / (sh.pits[s].cleanT * inp.fx), 6);
+    // best / worst break-even: at that price the same pit's NPV is zero (RF = old price / new price keeps the pit)
+    const one = runShells(r, { ...inp, rfMin: 1, rfMax: 1, fixedCost: 10 });
+    for (const key of ['best', 'worst'] as const) {
+      const P = one.be[key][0];
+      const again = runShells(r, { ...inp, priceUsd: P, rfMin: inp.priceUsd / P, rfMax: inp.priceUsd / P, fixedCost: 10 });
+      expect(again.pits[0].blocks).toBe(one.pits[0].blocks);
+      expect(Math.abs(again[key][0])).toBeLessThan(1e-6 * Math.abs(one[key][0]) + 1);
+    }
     // best case is never below worst case
     for (let s = 0; s < sh.rfs.length; s++) expect(sh.best[s]).toBeGreaterThanOrEqual(sh.worst[s] - 1e-6);
   });

@@ -25,6 +25,8 @@ export interface ShellResult {
   /** per shell s: fixed costs over the life, undiscounted and discounted (CAD; already taken off best / worst) */
   fixed: number[];
   fixedPv: number[];
+  /** break-even clean coal prices, USD/t (see methodology 7.7) */
+  be: { shell: number[]; pit: number[]; inc: number[]; best: number[]; worst: number[] };
   /** per column: smallest shell that mines any block, 255 = none */
   planShell: Uint8Array;
   times: { solve: number; npv: number };
@@ -140,18 +142,27 @@ export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => 
   const byShell = byBench.slice().sort((a, b) => shellOf[a] - shellOf[b]); // stable: keeps top-down within a shell
   const capT = Math.max(1e-9, inp.plantCapacity * 1e6);
   const best = new Array(S).fill(0);
+  // revenue per USD of price (clean t x FX) and cost per block, for the break-even prices
+  const unitRev = Float64Array.from(clean, (c) => c * inp.fx);
   // best case for pit s = the order by shell, stopped after shell s: a prefix of byShell
-  orderNpv(byShell, base, clean, capT, inp.discountRate, (q, npv) => {
+  const atShellEnd = (into: number[]) => (q: number, npv: number) => {
     const s = shellOf[byShell[q]];
     const next = q + 1 < byShell.length ? shellOf[byShell[q + 1]] : 255;
-    if (next !== s) for (let t = s; t < (next === 255 ? S : next); t++) best[t] = npv;
-  });
+    if (next !== s) for (let t = s; t < (next === 255 ? S : next); t++) into[t] = npv;
+  };
+  orderNpv(byShell, base, clean, capT, inp.discountRate, atShellEnd(best));
+  const bestRevPv = new Array(S).fill(0), bestCostPv = new Array(S).fill(0);
+  orderNpv(byShell, unitRev, clean, capT, inp.discountRate, atShellEnd(bestRevPv));
+  orderNpv(byShell, cost, clean, capT, inp.discountRate, atShellEnd(bestCostPv));
+  const worstRevPv = new Array(S).fill(0), worstCostPv = new Array(S).fill(0);
   const worst = new Array(S).fill(0);
   const life = new Array(S).fill(0);
   for (let s = 0; s < S; s++) {
     const order = byBench.filter((b) => shellOf[b] <= s);
     const w = orderNpv(order, base, clean, capT, inp.discountRate);
     worst[s] = w.npv;
+    worstRevPv[s] = orderNpv(order, unitRev, clean, capT, inp.discountRate).npv;
+    worstCostPv[s] = orderNpv(order, cost, clean, capT, inp.discountRate).npv;
     life[s] = w.cleanT / capT;
   }
   const F = inp.fixedCost * 1e6;
@@ -161,11 +172,23 @@ export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => 
     best[s] -= fixedPv[s];
     worst[s] -= fixedPv[s];
   }
+  // break-even prices (USD / clean t): cost / (clean t x FX), undiscounted or discounted on the same clock
+  const div = (a: number, b: number) => (b > 0 ? a / b : NaN);
+  const incCost = new Array(S).fill(0);
+  for (const b of all) incCost[shellOf[b]] += cost[b];
+  let cumCost = 0;
+  const be = {
+    shell: rfs.map((rf) => rf * inp.priceUsd),
+    pit: incCost.map((c, s) => { cumCost += c; return div(cumCost + fixed[s], pits[s].cleanT * inp.fx); }),
+    inc: incCost.map((c, s) => div(c, incs[s].cleanT * inp.fx)),
+    best: rfs.map((_, s) => div(bestCostPv[s] + fixedPv[s], bestRevPv[s])),
+    worst: rfs.map((_, s) => div(worstCostPv[s] + fixedPv[s], worstRevPv[s])),
+  };
   const g = dep.grid;
   const planShell = new Uint8Array(g.nx * g.ny).fill(255);
   for (const b of all) {
     const c = bm.col[b];
     if (shellOf[b] < planShell[c]) planShell[c] = shellOf[b];
   }
-  return { rfs, shellOf, pits, incs, best, worst, life, fixed, fixedPv, planShell, solved, times: { solve: t1 - t0, npv: performance.now() - t1 } };
+  return { rfs, shellOf, pits, incs, best, worst, life, fixed, fixedPv, be, planShell, solved, times: { solve: t1 - t0, npv: performance.now() - t1 } };
 }
