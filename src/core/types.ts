@@ -77,6 +77,12 @@ export interface Inputs {
   plantDistSouth: number; // km, from the south end
   wasteDumpElevation: number; // m, elevation where waste is dumped
   wasteSurfaceKm: number; // km, flat haul from the pit to the dump
+  // --- nested pit shells (step 2) ---
+  rfMin: number; // smallest revenue factor
+  rfMax: number; // largest revenue factor
+  rfStep: number; // revenue factor step
+  discountRate: number; // per year, fraction
+  plantCapacity: number; // Mt clean coal per year (sets the time in best / worst case)
 }
 
 /** Block = one column x one bench slab, clipped by topography. */

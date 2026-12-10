@@ -213,7 +213,14 @@ function PlanMap({ res, limit, axis, index, onPick }: { res: LgSummary; limit: P
   );
 }
 
-function SectionCanvas({ sec, colour, picked, onPick }: { sec: SectionData; colour: 'value' | 'coal'; picked: number; onPick: (b: number) => void }) {
+/** Shell colour: one blue ramp, shell 0 (mined first) darkest. */
+export function shellColor(s: number, S: number): string {
+  const a = [14, 61, 126], z = [157, 200, 247];
+  const t = S > 1 ? s / (S - 1) : 0;
+  return `rgb(${a.map((v, i) => Math.round(v + t * (z[i] - v))).join(',')})`;
+}
+
+export function SectionCanvas({ sec, colour, picked, onPick, shells }: { sec: SectionData; colour: 'value' | 'coal' | 'shell'; picked: number; onPick: (b: number) => void; shells?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const W = 900, H = 460, PAD = 40;
   // extent: columns with blocks in either pit (or coal), plus a margin
@@ -251,12 +258,13 @@ function SectionCanvas({ sec, colour, picked, onPick }: { sec: SectionData; colo
       const f = sec.flags[q];
       const top = Math.min(zb + sec.bh, sec.topo[p]);
       let col: string;
-      if (colour === 'coal') col = sec.coalFrac[q] > 0 ? `rgb(${Math.round(201 - 170 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(180 - 150 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(138 - 110 * Math.min(1, sec.coalFrac[q] * 2))})` : '#c9b48a';
+      if (colour === 'shell') col = sec.shell && sec.shell[q] !== 255 ? shellColor(sec.shell[q], shells ?? 1) : sec.coalFrac[q] > 0 ? '#555' : '#d9d2c3';
+      else if (colour === 'coal') col = sec.coalFrac[q] > 0 ? `rgb(${Math.round(201 - 170 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(180 - 150 * Math.min(1, sec.coalFrac[q] * 2))},${Math.round(138 - 110 * Math.min(1, sec.coalFrac[q] * 2))})` : '#c9b48a';
       else {
         const t = Math.min(1, Math.sqrt(Math.abs(sec.value[q]) / view.vmax));
         col = sec.value[q] >= 0 ? `rgb(${Math.round(200 - 154 * t)},${Math.round(225 - 86 * t)},${Math.round(200 - 113 * t)})` : `rgb(${Math.round(240 - 48 * t)},${Math.round(215 - 135 * t)},${Math.round(205 - 128 * t)})`;
       }
-      ctx.globalAlpha = f & 1 ? 1 : 0.35;
+      ctx.globalAlpha = colour === 'shell' ? (sec.shell && sec.shell[q] !== 255 ? 1 : 0.5) : f & 1 ? 1 : 0.35;
       ctx.fillStyle = col;
       ctx.fillRect(X(p), Z(top), Math.max(1, bw - (bw > 4 ? 0.5 : 0)), Math.max(1, (top - zb) * view.sz - (bw > 4 ? 0.5 : 0)));
       if (f & 4) {
@@ -299,7 +307,7 @@ function SectionCanvas({ sec, colour, picked, onPick }: { sec: SectionData; colo
       ctx.setLineDash([]);
     };
     line((p) => sec.topo[p], '#4caf50', 2);
-    line((p) => (Number.isNaN(sec.design[p]) || sec.design[p] >= sec.topo[p] - 0.5 ? NaN : sec.design[p]), '#3a7bd5', 2, [6, 4]);
+    line((p) => (Number.isNaN(sec.design[p]) || sec.design[p] >= sec.topo[p] - 0.5 ? NaN : sec.design[p]), colour === 'shell' ? '#222' : '#3a7bd5', 2, [6, 4]);
     line((p) => (Number.isNaN(sec.lgFloor[p]) ? sec.topo[p] : sec.lgFloor[p]), '#e0663a', 2.5, [], true);
     // axes
     ctx.fillStyle = '#555';

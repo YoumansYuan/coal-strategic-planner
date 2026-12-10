@@ -4,7 +4,7 @@ Browser-based strategic (long-range) planning for open-pit coal in steeply dippi
 
 The app is being rebuilt **one checked step at a time** (the earlier all-in-one version is kept on the `archive/v1-full` branch).
 
-**Step 1 (now): ultimate pit limit.** From seam solid DXFs (one per seam), a topography DXF and the design pit shell, it:
+**Step 1: ultimate pit limit.** From seam solid DXFs (one per seam), a topography DXF and the design pit shell, it:
 
 1. builds a column model that keeps every seam's hanging wall (HW) and footwall (FW), including repeated seams;
 2. cuts it into blocks (settable plan size x bench height) and values every block (revenue, selling, processing, mining, EFH haul);
@@ -12,6 +12,8 @@ The app is being rebuilt **one checked step at a time** (the earlier all-in-one 
 4. finds the pit limit by maximum closure (min cut; same pit as Lerchs-Grossmann);
 5. compares it with the design pit shell (BCM, coal, ROM, clean, strip ratio, value), in a cross-section where any block can be clicked to see its calculation, and in 3D;
 6. checks the solver on a small 2D section against the Lerchs-Grossmann dynamic programme (Check example tab).
+
+**Step 2 (now): nested pit shells.** One LG pit per revenue factor (price x RF, same costs), solved nested; pit-by-pit table and charts with the best case (shell by shell) and worst case (bench by bench) discounted value on a plant-capacity clock; shells in plan and section.
 
 Everything runs in the browser. Every formula and its course source are in [docs/methodology.md](docs/methodology.md) (also the Methodology tab in the app).
 

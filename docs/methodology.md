@@ -2,7 +2,7 @@
 
 This page lists **every formula the app uses today**, in the order the calculation runs, and says what every symbol in it means and where its number comes from. Nothing that is not built yet is described here.
 
-The app is being rebuilt one step at a time. **Step 1 = the ultimate pit limit (LG) only.** Nested shells, phases, the schedule and uncertainty will be added to this page when they are built.
+The app is being rebuilt one step at a time. **Step 1 = the ultimate pit limit (LG), sections 1–6. Step 2 = nested pit shells by revenue factor with the pit-by-pit values, section 7.** Phases, the schedule and uncertainty will be added to this page when they are built.
 
 How to read it:
 
@@ -504,9 +504,74 @@ $$V_{tot} = \sum V,\quad V_{waste,tot} = \sum V_{waste},\quad V_{mined,tot} = \s
 
 ---
 
-## 7. Run time and display
+## 7. Nested pit shells (step 2)
 
-### 7.1 Run-time estimate (Inputs tab)
+**Code:** `src/core/shells.ts` (`revenueFactors`, `runShells`, `orderNpv`), `src/core/lg.ts` (`solvePit`) · **413** L3 (nested pits, pit-by-pit, best / worst case)
+
+### 7.1 Revenue factors
+
+$$RF_s = RF_{min} + s\,\Delta_{RF},\qquad s = 0, 1, \dots, S-1,\qquad S = \Big\lfloor \frac{RF_{max} - RF_{min}}{\Delta_{RF}} \Big\rfloor + 1$$
+
+| Symbol | Meaning | Unit | From |
+|---|---|---|---|
+| $RF_{min}, RF_{max}$ | smallest and largest revenue factor | × price | Inputs: Revenue factor, smallest / largest |
+| $\Delta_{RF}$ | step between shells | × price | Inputs: Revenue factor step |
+| $s$ | shell number (0 = smallest; the app shows $s + 1$) | – | |
+| $S$ | number of shells (at most 60) | – | |
+
+### 7.2 Block value at a revenue factor
+
+$$v_b(RF) = RF \cdot \text{Revenue}_b - \big(\text{Selling}_b + \text{Processing}_b + \text{Mining}_b + \text{Haul}_b\big)$$
+
+Only the price is scaled; every cost stays as in section 3. $v_b(1) = v_b$, so the shell at $RF = 1$ is the LG pit of section 5.
+
+### 7.3 One pit per factor, nested
+
+The pit at $RF_s$ is the maximum closure (section 5) of the values $v_b(RF_s)$, with the same slopes and forbidden blocks. A higher price never makes a pit smaller, so the pits are **nested**:
+
+$$\text{Pit}(RF_0) \subseteq \text{Pit}(RF_1) \subseteq \dots \subseteq \text{Pit}(RF_{S-1})$$
+
+That makes the solve faster without changing the answer. When the pits at $RF_{lo}$ and $RF_{hi}$ are known, a factor between them only needs the blocks in $\text{Pit}(RF_{hi})$ and not in $\text{Pit}(RF_{lo})$: the smaller pit is mined anyway (its blocks and the arcs to them are left out), and the larger pit bounds the answer. The app solves $RF_{max}$, then $RF_{min}$ inside it, then always the middle factor between two solved ones (divide and conquer).
+
+The **shell** of a block is the smallest pit that mines it:
+
+$$\text{shell}(b) = \min\{\,s : b \in \text{Pit}(RF_s)\,\}$$
+
+and the **increment** of shell $s$ is the blocks with $\text{shell}(b) = s$.
+
+### 7.4 Pit-by-pit totals
+
+For every $s$, the totals of section 6.2 are summed over $\text{Pit}(RF_s)$ (the pit if this shell were the final pit) and over the increment of shell $s$. All values use the **base price** ($v_b$, $RF = 1$): a shell is a candidate final pit, valued at the real price.
+
+### 7.5 Time on the clean coal clock
+
+Blocks are mined in a given order $b_1, b_2, \dots$. The plant capacity sets the clock; waste is mined together with the coal it uncovers (no BCM limit yet):
+
+$$t_q = \frac{\sum_{p < q} C_{b_p} + \frac12 C_{b_q}}{K},\qquad y_q = \lfloor t_q \rfloor + 1,\qquad \text{NPV} = \sum_q \frac{v_{b_q}}{(1 + i)^{y_q}}$$
+
+| Symbol | Meaning | Unit | From |
+|---|---|---|---|
+| $C_b$ | clean coal of block $b$ | t | 3.1 |
+| $K$ | plant capacity | t clean / yr | Inputs: Plant capacity (Mt × $10^6$) |
+| $t_q$ | time when block $b_q$ is mined (at the middle of its clean coal) | yr | |
+| $y_q$ | year of block $b_q$; its value is discounted at the end of that year | – | |
+| $i$ | discount rate | per yr | Inputs: Discount rate |
+| $v_b$ | block value at the base price | CAD | 3.4 |
+
+Years of mining for pit $s$ = clean coal of the pit / $K$.
+
+### 7.6 Best and worst case
+
+* **Best case** for final pit $s$: increment 1 first, then increment 2, … up to increment $s$; inside each increment, top bench first. This is the most value the nested shells can give, because higher-value rock comes first (each increment is still mined whole before the next).
+* **Worst case** for final pit $s$: the whole pit bench by bench, top bench first, ignoring the shells.
+
+Both use the clock of 7.5, sorted by bench from the top (then by column). A real schedule sits between the two: phases (step 3) are the way to get close to the best case while keeping enough working room. The ★ in the table marks the shell with the highest best-case value. Fixed costs, mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
+
+---
+
+## 8. Run time and display
+
+### 8.1 Run-time estimate (Inputs tab)
 
 **Code:** `src/core/blocks.ts` (`countBlocks`), `src/core/lg.ts` (`estimateSeconds`), `src/ui/App.tsx`
 
@@ -524,7 +589,7 @@ $$k \leftarrow \operatorname{clamp}_{[0.3,\ 5]}\Big(k\,\frac{t_{run}}{t_{est}}\B
 | $k$ | speed factor of this computer, saved in the browser (starts at 1.3) | – |
 | $t_{run}$ | measured time of the last run | s |
 
-### 7.2 LG pit surface (plan map, 3D, section)
+### 8.2 LG pit surface (plan map, 3D, section)
 
 $$z_{floor}(c) = \min_{b \in \text{LG pit, column } c} z_b(b)$$
 
@@ -534,9 +599,10 @@ The seam, topo and design shell surfaces in the 3D view are separate display mes
 
 ---
 
-## 8. Limits of step 1
+## 9. Limits
 
-* One price and one set of costs: no revenue factors, nested shells, phases or schedule yet.
+* No phases or schedule yet; the best / worst case (7.6) only bracket the value of each shell.
+* The clock is the plant capacity only; there is no BCM (fleet) limit and no fixed cost per year.
 * Haul is a lift by benches to the plant or dump elevation plus a flat leg; real ramps, pit exits and dump lifts are not designed.
 * Blocks are whole benches; the design shell is compared at block mid-height.
 * The FW rule threshold (Inputs: FW rule from dip) needs the geotech's confirmation.
@@ -544,7 +610,7 @@ The seam, topo and design shell surfaces in the 3D view are separate display mes
 
 ---
 
-## 9. Course source index
+## 10. Course source index
 
 | Step | Source |
 |---|---|
@@ -554,3 +620,4 @@ The seam, topo and design shell surfaces in the 3D view are separate display mes
 | 4.3 FW rule | 330 slope stability (planar sliding) |
 | 4.4 Arc chaining | 413 Appendix C (Whittle) |
 | 5 Max closure / LG, 2D DP | 413 L3 + Appendix C (Lerchs-Grossmann 1965), 419 (maximum flow), Picard 1976 |
+| 7 Nested shells, pit-by-pit, best / worst case | 413 L3 |

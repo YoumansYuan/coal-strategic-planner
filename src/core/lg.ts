@@ -37,9 +37,9 @@ export interface LgResult {
   times: { blocks: number; slopes: number; arcs: number; solve: number; total: number };
 }
 
-const emptyStats = (): PitStats => ({ blocks: 0, bcm: 0, wasteBcm: 0, minedCoalBcm: 0, coalT: 0, romT: 0, cleanT: 0, sr: 0, value: 0 });
+export const emptyStats = (): PitStats => ({ blocks: 0, bcm: 0, wasteBcm: 0, minedCoalBcm: 0, coalT: 0, romT: 0, cleanT: 0, sr: 0, value: 0 });
 
-function add(s: PitStats, v: BlockValue) {
+export function add(s: PitStats, v: BlockValue) {
   s.blocks++;
   s.bcm += v.bcm;
   s.wasteBcm += v.wasteBcm;
@@ -63,7 +63,7 @@ export function stripRatio(s: PitStats, mode: SrMode, wasteDensity: number): num
   if (mode === 't') return s.romT > 0 ? (s.wasteBcm * wasteDensity) / s.romT : NaN;
   return s.romT > 0 ? s.wasteBcm / s.romT : NaN;
 }
-const finish = (s: PitStats) => ((s.sr = s.romT > 0 ? s.wasteBcm / s.romT : 0), s);
+export const finish = (s: PitStats) => ((s.sr = s.romT > 0 ? s.wasteBcm / s.romT : 0), s);
 
 /**
  * Ultimate pit limit by max closure (same pit as Lerchs-Grossmann).
@@ -88,40 +88,11 @@ export function runLg(dep0: Deposit, inp: Inputs, progress?: (msg: string) => vo
   progress?.('Precedence (slope) rules');
   const allowed = limit && limit.polys.length ? limitMask(dep.grid, limit) : undefined;
   const forbidden = forbiddenBlocks(bm, slopes, allowed);
-  // upward cones of the positive blocks: local numbers 0..N-1 in the order found
-  const local = new Int32Array(bm.n).fill(-1);
-  const nodes: number[] = [];
-  let positive = 0;
-  for (let b = 0; b < bm.n; b++)
-    if (value[b] > 0 && !forbidden[b]) {
-      positive++;
-      local[b] = nodes.length;
-      nodes.push(b);
-    }
-  for (let q = 0; q < nodes.length; q++)
-    forEachNeed(bm, slopes, nodes[q], (u) => {
-      if (u >= 0 && local[u] < 0) {
-        local[u] = nodes.length;
-        nodes.push(u);
-      }
-    });
-  const N = nodes.length;
-  const start = new Int32Array(N + 1);
-  for (let q = 0; q < N; q++) {
-    let d = 0;
-    forEachNeed(bm, slopes, nodes[q], (u) => u >= 0 && d++);
-    start[q + 1] = start[q] + d;
-  }
-  const adj = new Int32Array(start[N]);
-  for (let q = 0, w = 0; q < N; q++) forEachNeed(bm, slopes, nodes[q], (u) => u >= 0 && (adj[w++] = local[u]));
-  const weight = Float64Array.from(nodes, (b) => value[b]);
   const t3 = performance.now();
-  progress?.(`Solving max closure (${N.toLocaleString()} blocks, ${adj.length.toLocaleString()} arcs)`);
-  const inLg = new Uint8Array(bm.n);
-  if (N) {
-    const side = maxClosureCsr(N, weight, start, adj);
-    for (let q = 0; q < N; q++) if (side[q]) inLg[nodes[q]] = 1;
-  }
+  progress?.('Solving max closure');
+  const sol = solvePit(bm, slopes, value, forbidden);
+  const inLg = sol.inPit;
+  const { N, arcs, positive } = sol;
   const t4 = performance.now();
 
   // design shell: block mined if its centre is at or above the shell surface
@@ -167,9 +138,52 @@ export function runLg(dep0: Deposit, inp: Inputs, progress?: (msg: string) => vo
     both: finish(both),
     lgOnly: finish(lgOnly),
     designOnly: finish(designOnly),
-    counts: { blocks: bm.n, solved: N, arcs: adj.length, forbidden: nf, positive },
+    counts: { blocks: bm.n, solved: N, arcs, forbidden: nf, positive },
     times: { blocks: t1 - t0, slopes: t2 - t1, arcs: t3 - t2, solve: t4 - t3, total: t5 - t0 },
   };
+}
+
+/**
+ * Max closure of the block values `value`, by min cut. Only the upward slope cones of the positive, not forbidden
+ * blocks go into the solve (no other block can improve the pit). `within` (optional) limits the solve to a set of
+ * blocks that is itself a closure (e.g. a larger pit) and `fixed` (optional) is a closure that is mined anyway (e.g. a
+ * smaller pit): its blocks are left out and arcs to them are already met. With nested pits the answer is the same.
+ * The returned pit includes `fixed`.
+ */
+export function solvePit(bm: BlockModel, slopes: SlopeModel, value: Float64Array, forbidden: Uint8Array, within?: Uint8Array, fixed?: Uint8Array): { inPit: Uint8Array; N: number; arcs: number; positive: number } {
+  const local = new Int32Array(bm.n).fill(-1);
+  const nodes: number[] = [];
+  let positive = 0;
+  for (let b = 0; b < bm.n; b++)
+    if (value[b] > 0 && !forbidden[b] && (!within || within[b]) && !(fixed && fixed[b])) {
+      positive++;
+      local[b] = nodes.length;
+      nodes.push(b);
+    }
+  for (let q = 0; q < nodes.length; q++)
+    forEachNeed(bm, slopes, nodes[q], (u) => {
+      if (u >= 0 && local[u] < 0 && !(fixed && fixed[u])) {
+        local[u] = nodes.length;
+        nodes.push(u);
+      }
+    });
+  const N = nodes.length;
+  const live = (u: number) => u >= 0 && !(fixed && fixed[u]);
+  const start = new Int32Array(N + 1);
+  for (let q = 0; q < N; q++) {
+    let d = 0;
+    forEachNeed(bm, slopes, nodes[q], (u) => live(u) && d++);
+    start[q + 1] = start[q] + d;
+  }
+  const adj = new Int32Array(start[N]);
+  for (let q = 0, w = 0; q < N; q++) forEachNeed(bm, slopes, nodes[q], (u) => live(u) && (adj[w++] = local[u]));
+  const weight = Float64Array.from(nodes, (b) => value[b]);
+  const inPit = fixed ? Uint8Array.from(fixed) : new Uint8Array(bm.n);
+  if (N) {
+    const side = maxClosureCsr(N, weight, start, adj);
+    for (let q = 0; q < N; q++) if (side[q]) inPit[nodes[q]] = 1;
+  }
+  return { inPit, N, arcs: adj.length, positive };
 }
 
 /**
@@ -219,10 +233,12 @@ export interface SectionData {
   flags: Uint8Array;
   /** fraction of the block that is coal */
   coalFrac: Float32Array;
+  /** nested shell of each block (255 = none), when shells have been run */
+  shell?: Uint8Array;
 }
 
 /** Blocks on one E-W row (index = row, west to east) or N-S column (index = column, south to north). */
-export function section(r: LgResult, axis: 'ew' | 'ns', index: number): SectionData {
+export function section(r: LgResult, axis: 'ew' | 'ns', index: number, shellOf?: Uint8Array): SectionData {
   const g = r.dep.grid;
   const bm = r.bm;
   const n = axis === 'ew' ? g.nx : g.ny;
@@ -248,5 +264,6 @@ export function section(r: LgResult, axis: 'ew' | 'ns', index: number): SectionD
   return {
     axis, index, n, dx: g.dx, zBase: bm.zBase, bh: bm.bh, topo, design, lgFloor: floor,
     pos: Int32Array.from(pos), k: Int32Array.from(kk), b: Int32Array.from(ids), value: Float64Array.from(val), flags: Uint8Array.from(fl), coalFrac: Float32Array.from(cf),
+    shell: shellOf ? Uint8Array.from(ids, (b) => shellOf[b]) : undefined,
   };
 }

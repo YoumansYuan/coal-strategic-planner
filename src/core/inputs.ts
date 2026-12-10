@@ -38,7 +38,17 @@ export const DEFAULT_INPUTS: Inputs = {
   plantDistSouth: 5,
   wasteDumpElevation: 0,
   wasteSurfaceKm: 2,
+
+  rfMin: 0.3,
+  rfMax: 1.2,
+  rfStep: 0.05,
+  discountRate: 0.08,
+  plantCapacity: 5,
 };
+
+/** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'wasteDensity'];
+export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity'];
 
 export interface Field {
   k: keyof Inputs;
@@ -102,6 +112,16 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
       { k: 'plantDistSouth', label: 'Plant distance, south end', unit: 'km', step: 0.5, help: 'Flat haul to the plant from the south end of the coal.' },
       { k: 'wasteDumpElevation', label: 'Waste dump elevation', unit: 'm', step: 15, help: 'Waste is hauled from the block up or down to this elevation (by benches).' },
       { k: 'wasteSurfaceKm', label: 'Waste flat haul', unit: 'km', step: 0.5, help: 'Flat distance from the pit to the dump, added to the lift.' },
+    ],
+  },
+  {
+    title: 'Nested pit shells (step 2)',
+    fields: [
+      { k: 'rfMin', label: 'Revenue factor, smallest', unit: '× price', step: 0.05, help: 'Smallest shell: the price is multiplied by this factor (costs stay the same).' },
+      { k: 'rfMax', label: 'Revenue factor, largest', unit: '× price', step: 0.05, help: 'Largest shell. 1.0 is the LG pit at the price above.' },
+      { k: 'rfStep', label: 'Revenue factor step', unit: '× price', step: 0.05, min: 0.01, help: 'One shell per step from the smallest to the largest factor.' },
+      { k: 'discountRate', label: 'Discount rate', unit: 'per year', step: 0.01, help: 'For the best / worst case discounted value of each shell (0.08 = 8%).' },
+      { k: 'plantCapacity', label: 'Plant capacity', unit: 'Mt clean / yr', step: 0.5, help: 'Clean coal per year. Sets how many years each shell takes in the best / worst case. No limit on waste BCM yet.' },
     ],
   },
 ];

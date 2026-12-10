@@ -27,5 +27,7 @@ Step 1 (done 2026-12-09) = LG pit limit only, with optional pit limit boundary D
 - `src/worker.ts` runs LG and keeps the result to answer section / block queries. `src/ui/`: App, InputsPanel, PitPanel (KPI table, plan map, section canvas, block breakdown, 3D), ExamplePanel, SeamViewer, Methodology.
 - Real model at 25 m blocks (2.26M): about 60-90 s; 20 m (3.5M) ~3-4 min; 12.5 m (9M) too big for a browser (Node only). Time grows with blocks^1.8.
 
+Step 2 (2026-12-09) = nested pit shells by revenue factor (`src/core/shells.ts`, tab "Pit shells (RF)"): RF min/max/step, discount rate, plant capacity (Mt clean/yr) inputs; divide-and-conquer nested solve (`solvePit` with `within` / `fixed`); best / worst case NPV on the clean coal clock. Node: `scripts/lg.ts ... --shells [--limit=pit-limit.dxf]`. Private boundary copy: /mnt/project-files/coal-model/pit-limit.dxf.
+
 ## Next steps (to agree with the user one at a time)
-Nested shells by revenue factor, then phases, then the yearly schedule; uncertainty last. Open input questions: plant yield (asked the plant), geotech check of the "FW rule from dip" threshold, real pit exits / waste dump elevations.
+Phases (pushbacks from the shells, min mining width), then the yearly schedule; uncertainty last. Open input questions: plant yield (asked the plant), geotech check of the "FW rule from dip" threshold, real pit exits / waste dump elevations.

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Inputs } from '../core/types';
-import { DEFAULT_INPUTS } from '../core/inputs';
+import { DEFAULT_INPUTS, NOT_LG_KEYS, SHELL_KEYS } from '../core/inputs';
 import { countBlocks } from '../core/blocks';
 import { estimateSeconds } from '../core/lg';
 import { depositFromSite } from '../core/siteModel';
@@ -9,12 +9,15 @@ import { SeamViewer } from './SeamViewer';
 import { InputsPanel } from './InputsPanel';
 import { PitPanel, type LgSummary } from './PitPanel';
 import { ExamplePanel } from './ExamplePanel';
+import { ShellsPanel, type ShellSummary } from './ShellsPanel';
 import { isMeshes, readGz, unpackSite, type LoadedSite } from './site';
 import { fmtTime } from './format';
 import type { PitLimit } from '../core/limit';
 import PlannerWorker from '../worker.ts?worker&inline';
 
-type Tab = 'data' | 'inputs' | 'pit' | 'example' | 'method';
+type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'example' | 'method';
+const lgPart = (i: Inputs) => JSON.stringify(Object.fromEntries(Object.entries(i).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))));
+const shellPart = (i: Inputs) => lgPart(i) + JSON.stringify(SHELL_KEYS.map((k) => i[k]));
 const KEY = 'csp.inputs.v2';
 const SCALE_KEY = 'csp.timeScale';
 const limitKey = (site?: LoadedSite | null) => `csp.limit.${site ? site.model.name : 'none'}`;
@@ -50,6 +53,9 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [res, setRes] = useState<LgSummary | null>(null);
   const [runInp, setRunInp] = useState<Inputs | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [shRes, setShRes] = useState<ShellSummary | null>(null);
+  const [shInp, setShInp] = useState<Inputs | null>(null);
+  const [shLimit, setShLimit] = useState<PitLimit | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scale, setScale] = useState(() => Number(localStorage.getItem(SCALE_KEY)) || 1.3);
   const worker = useRef<Worker | null>(null);
@@ -81,6 +87,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
       setInp(loadInputs(s));
       setLimit(loadLimit(s));
       setRes(null);
+      setShRes(null);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
 
@@ -99,6 +106,9 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
             setScale(s);
             try { localStorage.setItem(SCALE_KEY, String(s)); } catch { /* ignore */ }
           }
+        } else if (m.type === 'shells') {
+          setShRes(m.res);
+          setBusy(null);
         } else if (m.type === 'error') { setError(m.text); setBusy(null); }
         listeners.current.forEach((fn) => fn(m));
       };
@@ -112,10 +122,25 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     setBusy('Starting');
     setRunInp(inp);
     setRunLimit(limit);
+    setShRes(null);
     started.current = performance.now();
     estRef.current = est;
     getWorker().postMessage({ type: 'run', model: site.model, inp, limit });
     setTab('pit');
+  };
+  const runShells = () => {
+    if (!site) return;
+    setError(null);
+    setBusy('Starting');
+    if (!res || !runInp || lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit)) {
+      setRunInp(inp);
+      setRunLimit(limit);
+      started.current = performance.now();
+      estRef.current = est;
+    }
+    setShInp(inp);
+    setShLimit(limit);
+    getWorker().postMessage({ type: 'shells', model: site.model, inp, limit });
   };
   const ask = (msg: object) => getWorker().postMessage(msg);
   const subscribe = (fn: (m: { type: string; [k: string]: unknown }) => void) => {
@@ -123,9 +148,10 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     return () => { listeners.current.delete(fn); };
   };
   const lgSurf = useMemo(() => (res ? { grid: res.grid, z: res.surface } : undefined), [res]);
-  const stale = !!res && !!runInp && (JSON.stringify({ ...runInp, wasteDensity: 0 }) !== JSON.stringify({ ...inp, wasteDensity: 0 }) || JSON.stringify(runLimit) !== JSON.stringify(limit));
+  const stale = !!res && !!runInp && (lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit));
+  const shStale = !!shRes && !!shInp && (shellPart(shInp) !== shellPart(inp) || JSON.stringify(shLimit) !== JSON.stringify(limit));
 
-  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['example', 'Check example'], ['method', 'Methodology']];
+  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['example', 'Check example'], ['method', 'Methodology']];
   return (
     <>
       <header className="top">
@@ -164,6 +190,9 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
             ? <PitPanel res={res} inp={runInp ?? inp} limit={runLimit} wasteDensity={inp.wasteDensity} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />
             : <div className="card">{busy ? `Running: ${busy}` : site ? <>Check the <b>Inputs</b> tab, then press <b>Run LG pit limit</b> (about {fmtTime(est)}).</> : 'Load a site model on the Data tab first.'}</div>
         )}
+        {tab === 'shells' && (site
+          ? <ShellsPanel sh={shStale && busy ? null : shRes} lg={res} inp={inp} shInp={shInp} stale={shStale} limit={shLimit ?? limit} wasteDensity={inp.wasteDensity} run={runShells} busy={busy} ask={ask} subscribe={subscribe} />
+          : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'example' && <ExamplePanel />}
         {tab === 'method' && <Methodology />}
       </main>

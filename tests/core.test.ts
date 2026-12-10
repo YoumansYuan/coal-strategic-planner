@@ -4,7 +4,8 @@ import { parseDxf } from '../src/core/dxf';
 import { intervalsFromSolid, surfaceFrom } from '../src/core/importer';
 import { blockValue, buildBlocks, climbEfh, overlap, plantDistance, regrid, toeBelow } from '../src/core/blocks';
 import { buildSlopes, forEachNeed, hwAngle, slopePattern, wallAngle } from '../src/core/slopes';
-import { runLg } from '../src/core/lg';
+import { runLg, solvePit } from '../src/core/lg';
+import { orderNpv, revenueFactors, runShells } from '../src/core/shells';
 import { insidePoly, limitMask } from '../src/core/limit';
 import { solveExample } from '../src/core/example';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
@@ -180,6 +181,43 @@ describe('LG pit on a synthetic deposit', () => {
         });
       }
     expect(r.lg.value).toBeCloseTo(sum, 2);
+  });
+});
+
+describe('nested shells', () => {
+  it('revenue factors hit 1.0 exactly', () => {
+    const r = revenueFactors(0.3, 1.2, 0.05);
+    expect(r.length).toBe(19);
+    expect(r).toContain(1);
+    expect(r[18]).toBe(1.2);
+  });
+  it('discounting on the clean coal clock', () => {
+    // 3 blocks of 1 Mt clean, capacity 1 Mt/yr: mined in years 1, 2, 3
+    const v = Float64Array.from([100, 100, 100]), c = Float64Array.from([1e6, 1e6, 1e6]);
+    const r = orderNpv([0, 1, 2], v, c, 1e6, 0.1);
+    expect(r.npv).toBeCloseTo(100 / 1.1 + 100 / 1.21 + 100 / 1.331, 9);
+  });
+  it('shells are nested, RF 1 gives the LG value, and restricting to the larger pit changes nothing', () => {
+    const dep = testDeposit();
+    const inp = { ...INP, rfMin: 0.5, rfMax: 1.5, rfStep: 0.25, plantCapacity: 0.05 };
+    const r = runLg(dep, inp);
+    const sh = runShells(r, inp);
+    expect(sh.rfs).toEqual([0.5, 0.75, 1, 1.25, 1.5]);
+    for (let s = 1; s < sh.rfs.length; s++) expect(sh.pits[s].blocks).toBeGreaterThanOrEqual(sh.pits[s - 1].blocks);
+    expect(sh.pits[2].value).toBeCloseTo(r.lg.value, 2);
+    // unrestricted solve at RF 0.75 has the same value as the nested one
+    const rev = new Float64Array(r.bm.n), cost = new Float64Array(r.bm.n);
+    const km = plantDistance(r.dep, inp);
+    for (let b = 0; b < r.bm.n; b++) { const v = blockValue(r.bm, b, r.dep, inp, km); rev[b] = v.revenue; cost[b] = v.revenue - v.value; }
+    const val = Float64Array.from(rev, (x, b) => 0.75 * x - cost[b]);
+    const free = solvePit(r.bm, r.slopes, val, r.forbidden);
+    let fv = 0, nv = 0;
+    for (let b = 0; b < r.bm.n; b++) { if (free.inPit[b]) fv += val[b]; if (sh.shellOf[b] <= 1) nv += val[b]; }
+    expect(nv).toBeCloseTo(fv, 2);
+    // every shell pit respects the slopes
+    for (let b = 0; b < r.bm.n; b++) if (sh.shellOf[b] !== 255) forEachNeed(r.bm, r.slopes, b, (u) => expect(sh.shellOf[u]).toBeLessThanOrEqual(sh.shellOf[b]));
+    // best case is never below worst case
+    for (let s = 0; s < sh.rfs.length; s++) expect(sh.best[s]).toBeGreaterThanOrEqual(sh.worst[s] - 1e-6);
   });
 });
 
