@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Grid, Inputs } from '../core/types';
 import { SR_MODES, stripRatio, type PitStats, type SectionData, type SrMode } from '../core/lg';
-import type { ShellResult } from '../core/shells';
+import type { ShellResult, YearRow } from '../core/shells';
 import type { PitLimit } from '../core/limit';
 import { SectionCanvas, shellColor, type LgSummary } from './PitPanel';
 import { fmtTime } from './format';
@@ -77,6 +77,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
               Solve {fmtTime(sh.times.solve / 1000)}, pit-by-pit {fmtTime(sh.times.npv / 1000)}.
             </p>
           </div>
+          <YearlyCard sh={sh} bestIdx={bestIdx} />
           {lg && <ShellSection lg={lg} sh={sh} limit={limit} ask={ask} subscribe={subscribe} busy={!!busy} />}
         </>
       )}
@@ -241,5 +242,116 @@ function ShellPlan({ grid: g, plan, S, limit, axis, index, onPick }: { grid: Gri
         onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onPick(Math.floor((e.clientX - r.left) / s), g.ny - 1 - Math.floor((e.clientY - r.top) / s)); }} />
       <p className="muted" style={{ fontSize: 11 }}>North up. Darker = smaller shell (higher value, mined first). Click to move the section.</p>
     </div>
+  );
+}
+
+/** Year by year for one final pit (best or worst case order): quantities, revenue, each cost and the cash flow. */
+function YearlyCard({ sh, bestIdx }: { sh: ShellSummary; bestIdx: number }) {
+  const S = sh.rfs.length;
+  const lgIdx = sh.rfs.findIndex((rf) => Math.abs(rf - 1) < 1e-9);
+  const [shell, setShell] = useState(Math.max(0, bestIdx));
+  const [mode, setMode] = useState<'best' | 'worst'>('best');
+  const [hover, setHover] = useState<number | null>(null);
+  const s = Math.min(shell, S - 1);
+  const rows = sh.yearly[mode][s];
+  const hasFixed = rows.some((r) => r.fixed > 0);
+  const tot = rows.reduce<YearRow>((t, r) => {
+    const o = { ...t };
+    for (const k of Object.keys(r) as (keyof YearRow)[]) if (k !== 'year') o[k] += r[k];
+    return o;
+  }, { year: 0, bcm: 0, wasteBcm: 0, romT: 0, cleanT: 0, revenue: 0, mining: 0, haul: 0, processing: 0, selling: 0, fixed: 0, cost: 0, cash: 0, dcf: 0 });
+  const M = (x: number) => n0(x / 1e6);
+  const sr = (r: YearRow) => { const c = r.bcm - r.wasteBcm; return c > 0 ? (r.wasteBcm / c).toFixed(2) : '–'; };
+  const line = (r: YearRow, label: string, key: string | number, bold = false) => (
+    <tr key={key} style={{ fontWeight: bold ? 650 : undefined, background: hover === r.year - 1 && !bold ? '#f3efe6' : undefined }}
+      onMouseEnter={() => !bold && setHover(r.year - 1)} onMouseLeave={() => setHover(null)}>
+      <td>{label}</td><td>{Mx(r.bcm)}</td><td>{Mx(r.wasteBcm)}</td><td>{Mx(r.romT, 2)}</td><td>{Mx(r.cleanT, 2)}</td><td>{sr(r)}</td>
+      <td>{M(r.revenue)}</td><td>{M(r.mining)}</td><td>{M(r.haul)}</td><td>{M(r.processing)}</td><td>{M(r.selling)}</td>{hasFixed && <td>{M(r.fixed)}</td>}
+      <td>{M(r.cost)}</td><td>{r.cleanT > 0 ? n0(r.cost / r.cleanT) : '–'}</td><td>{M(r.cash)}</td><td>{M(r.dcf)}</td>
+    </tr>
+  );
+  return (
+    <div className="card">
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 }}>
+        <h2 style={{ margin: 0 }}>Year by year</h2>
+        <label className="muted">Final pit&nbsp;
+          <select value={s} onChange={(e) => setShell(Number(e.target.value))} style={{ font: 'inherit' }}>
+            {sh.rfs.map((rf, i) => <option key={i} value={i}>Shell {i + 1} · RF {rf.toFixed(2)}{i === lgIdx ? ' (LG)' : ''}{i === bestIdx ? ' ★' : ''}</option>)}
+          </select>
+        </label>
+        <div className="seg">
+          <button className={mode === 'best' ? 'on' : ''} onClick={() => setMode('best')}>Best case (shell by shell)</button>
+          <button className={mode === 'worst' ? 'on' : ''} onClick={() => setMode('worst')}>Worst case (bench by bench)</button>
+        </div>
+      </div>
+      <YearChart rows={rows} hover={hover} setHover={setHover} />
+      <div style={{ overflowX: 'auto', marginTop: 8, maxHeight: 520 }}><table className="t" style={{ fontSize: 12.5 }}>
+        <thead><tr><th>Year</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR BCM/BCM</th>
+          <th>Revenue CAD M</th><th>Mining CAD M</th><th>Haul CAD M</th><th>Processing CAD M</th><th>Selling CAD M</th>{hasFixed && <th>Fixed CAD M</th>}
+          <th>Total cost CAD M</th><th>Cost CAD / clean t</th><th>Cash flow CAD M</th><th>Discounted CAD M</th></tr></thead>
+        <tbody>
+          {rows.map((r) => line(r, String(r.year), r.year))}
+          {line(tot, 'Total', 'tot', true)}
+        </tbody>
+      </table></div>
+      <p className="muted" style={{ marginBottom: 0 }}>
+        Same clock as the best / worst case: a block is in the year its clean coal comes out at the plant capacity; waste goes with the coal it uncovers (no BCM limit yet), so the waste per year follows the order, not a fleet.
+        Cash flow = revenue − total cost; discounted = cash flow / (1 + i)^year, and the discounted total equals the {mode} case value of this pit in the table above. All money CAD (price in USD × exchange rate).
+      </p>
+    </div>
+  );
+}
+
+/** Revenue and total cost per year (CAD M, one axis), grouped bars. */
+function YearChart({ rows, hover, setHover }: { rows: YearRow[]; hover: number | null; setHover: (y: number | null) => void }) {
+  const W = 1100, H = 240, L = 60, R = 12, T = 30, B = 34;
+  const N = Math.max(1, rows.length);
+  const series = [{ name: 'Revenue', color: '#257de0', v: rows.map((r) => r.revenue / 1e6) }, { name: 'Total cost', color: '#f47230', v: rows.map((r) => r.cost / 1e6) }];
+  let hi = Math.max(1, ...series.flatMap((x) => x.v));
+  const raw = hi / 5, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((m) => m >= raw)!;
+  hi = Math.ceil(hi / step) * step;
+  const cw = (W - L - R) / N;
+  const X = (y: number) => L + y * cw;
+  const Y = (v: number) => T + ((hi - v) * (H - T - B)) / hi;
+  const bw = Math.max(1.5, Math.min(18, cw * 0.36));
+  const ticks: number[] = [];
+  for (let v = 0; v <= hi + 1e-9; v += step) ticks.push(v);
+  const bar = (x: number, v: number, c: string, k: string) => {
+    const h = Y(0) - Y(v), rr = Math.min(3, h, bw / 2);
+    return <path key={k} d={`M${x},${Y(0)} V${Y(v) + rr} q0,-${rr} ${rr},-${rr} H${x + bw - rr} q${rr},0 ${rr},${rr} V${Y(0)} Z`} fill={c} />;
+  };
+  const every = Math.ceil(N / 30);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', font: '11px system-ui' }} onMouseLeave={() => setHover(null)}>
+      <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>Revenue and total cost per year (CAD M)</text>
+      {series.map((s, i) => (
+        <g key={s.name} transform={`translate(${W - R - 190 + i * 90}, 6)`}><rect width={10} height={10} rx={2} fill={s.color} /><text x={15} y={9} fill="#444">{s.name}</text></g>
+      ))}
+      {ticks.map((v) => (
+        <g key={v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke={v === 0 ? '#999' : '#e6e2da'} /><text x={L - 6} y={Y(v) + 4} textAnchor="end" fill="#666">{n0(v)}</text></g>
+      ))}
+      {hover !== null && hover < N && <rect x={X(hover)} y={T} width={cw} height={H - T - B} fill="#000" opacity={0.05} />}
+      {rows.map((r, y) => (
+        <g key={y}>
+          {bar(X(y) + cw / 2 - bw - 1, series[0].v[y], series[0].color, 'a')}
+          {bar(X(y) + cw / 2 + 1, series[1].v[y], series[1].color, 'b')}
+          {(y % every === 0) && <text x={X(y) + cw / 2} y={H - B + 14} textAnchor="middle" fill="#666">{r.year}</text>}
+          <rect x={X(y)} y={T} width={cw} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(y)} />
+        </g>
+      ))}
+      <text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" fill="#666">Year</text>
+      {hover !== null && rows[hover] && (() => {
+        const r = rows[hover];
+        const lines = [`Year ${r.year}`, `Revenue ${n0(r.revenue / 1e6)}`, `Total cost ${n0(r.cost / 1e6)}`, `Cash flow ${n0(r.cash / 1e6)}`, `${n1(r.bcm / 1e6, 1)} Mbcm · ${n1(r.cleanT / 1e6, 2)} Mt clean`];
+        const bx = Math.min(X(hover) + cw + 6, W - R - 190);
+        return (
+          <g pointerEvents="none">
+            <rect x={bx} y={T + 4} width={186} height={14 * lines.length + 8} rx={4} fill="#fff" stroke="#ccc" />
+            {lines.map((l, i) => <text key={i} x={bx + 8} y={T + 18 + i * 14} fill="#222" fontWeight={i === 0 ? 650 : 400}>{l}</text>)}
+          </g>
+        );
+      })()}
+    </svg>
   );
 }

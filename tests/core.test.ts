@@ -233,6 +233,18 @@ describe('nested shells', () => {
     }
     // best case is never below worst case
     for (let s = 0; s < sh.rfs.length; s++) expect(sh.best[s]).toBeGreaterThanOrEqual(sh.worst[s] - 1e-6);
+    // yearly tables add up: discounted cash flow = best / worst NPV, cash = pit value - fixed cost x life
+    for (const fx of [0, 10]) {
+      const y = fx ? one : sh;
+      for (let s = 0; s < y.rfs.length; s++)
+        for (const key of ['best', 'worst'] as const) {
+          const rows = y.yearly[key][s];
+          const sum = (f: (r: (typeof rows)[0]) => number) => rows.reduce((t, r) => t + f(r), 0);
+          expect(sum((r) => r.dcf)).toBeCloseTo(y[key][s], 2);
+          expect(sum((r) => r.cash)).toBeCloseTo(y.pits[s].value - y.fixed[s], 2);
+          expect(sum((r) => r.cleanT)).toBeCloseTo(y.pits[s].cleanT, 2);
+        }
+    }
   });
 });
 

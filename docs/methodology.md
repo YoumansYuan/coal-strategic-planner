@@ -600,6 +600,19 @@ kw: best case worst case order shell by shell bench by bench schedule bracket
 
 Both use the clock of {{eq:Discounted value on the clean coal clock}}, sorted by bench from the top (then by column), and both take off $PV_{fixed}(s)$ (the life is the same in both cases). A real schedule sits between the two: phases (step 3) are the way to get close to the best case while keeping enough working room. The ★ in the table marks the shell with the highest best-case value. Mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
 
+## Year by year {#yearly}
+kw: yearly table cost per year cash flow annual revenue mining haul processing selling
+
+The **Year by year** card lists one final pit (any shell) in the best or worst case order, year by year. Each block goes to its year $y_q$ of {{eq:Discounted value on the clean coal clock}}; the quantities and money of {{sec:tonnes}} to {{sec:efh}} are summed per year.
+
+:::eq Cash flow of a year
+$$\text{Cost}_y = \sum_{q:\,y_q = y} \big(\text{Mining} + \text{Haul} + \text{Processing} + \text{Selling}\big)_{b_q} + F_y,\qquad \text{CF}_y = \sum_{q:\,y_q = y} \text{Revenue}_{b_q} - \text{Cost}_y,\qquad \text{DCF}_y = \frac{\text{CF}_y}{(1 + i)^y}$$
+| $F_y$ | fixed cost of year $y$: $F_{fix}$ in each full year of the life, $(L_s - \lfloor L_s \rfloor)\,F_{fix}$ in the last, part year | CAD | {{eq:Discounted fixed cost}} |
+| $\text{CF}_y$ | cash flow of year $y$ | CAD | |
+| $\text{DCF}_y$ | discounted cash flow of year $y$ | CAD | |
+The sum of $\text{DCF}_y$ over the years equals the best or worst case value of that pit, and the sum of $\text{CF}_y$ equals its undiscounted value minus $F_{fix}\,L_s$. The table also shows the cost per clean t, $\text{Cost}_y / \sum C$, and the strip ratio of the year (BCM waste / BCM coal).
+:::
+
 ## Break-even prices {#breakeven}
 kw: break-even price BE marginal average USD per clean tonne shell price
 

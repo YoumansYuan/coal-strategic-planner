@@ -31,6 +31,51 @@ export interface ShellResult {
   planShell: Uint8Array;
   times: { solve: number; npv: number };
   solved: number[];
+  /** per shell s: year-by-year quantities and cash flow if pit s is the final pit, best / worst case order */
+  yearly: { best: YearRow[][]; worst: YearRow[][] };
+}
+
+/** One year of a mining order (CAD, BCM, t). cash = revenue - all costs - fixed; dcf = cash / (1 + i)^year. */
+export interface YearRow {
+  year: number;
+  bcm: number; wasteBcm: number; romT: number; cleanT: number;
+  revenue: number; mining: number; haul: number; processing: number; selling: number; fixed: number;
+  cost: number; cash: number; dcf: number;
+}
+
+/** Per-block quantities used by yearTable. */
+export interface BlockArrays { bcm: Float64Array; waste: Float64Array; rom: Float64Array; clean: Float64Array; rev: Float64Array; mining: Float64Array; haul: Float64Array; proc: Float64Array; sell: Float64Array }
+
+/**
+ * Year-by-year table of a mining order, on the same clock as orderNpv (block year y = floor(t) + 1), with the fixed
+ * cost F per year over the life L (last, part year pays (L - floor L) F). The sum of dcf equals orderNpv - fixedCostPv.
+ */
+export function yearTable(order: ArrayLike<number>, a: BlockArrays, capacityT: number, rate: number, F: number): YearRow[] {
+  const rows: YearRow[] = [];
+  const row = (y: number) => {
+    while (rows.length < y) rows.push({ year: rows.length + 1, bcm: 0, wasteBcm: 0, romT: 0, cleanT: 0, revenue: 0, mining: 0, haul: 0, processing: 0, selling: 0, fixed: 0, cost: 0, cash: 0, dcf: 0 });
+    return rows[y - 1];
+  };
+  let cum = 0;
+  for (let q = 0; q < order.length; q++) {
+    const b = order[q];
+    const r = row(Math.floor((cum + a.clean[b] / 2) / capacityT) + 1);
+    cum += a.clean[b];
+    r.bcm += a.bcm[b]; r.wasteBcm += a.waste[b]; r.romT += a.rom[b]; r.cleanT += a.clean[b];
+    r.revenue += a.rev[b]; r.mining += a.mining[b]; r.haul += a.haul[b]; r.processing += a.proc[b]; r.selling += a.sell[b];
+  }
+  const L = cum / capacityT;
+  if (F > 0) {
+    const n = Math.floor(L);
+    for (let y = 1; y <= n; y++) row(y).fixed = F;
+    if (L > n) row(n + 1).fixed = (L - n) * F;
+  }
+  for (const r of rows) {
+    r.cost = r.mining + r.haul + r.processing + r.selling + r.fixed;
+    r.cash = r.revenue - r.cost;
+    r.dcf = r.cash / Math.pow(1 + rate, r.year);
+  }
+  return rows;
 }
 
 /**
@@ -78,12 +123,15 @@ export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => 
   const S = rfs.length;
   const plantKm = plantDistance(dep, inp);
   const rev = new Float64Array(bm.n), cost = new Float64Array(bm.n), base = new Float64Array(bm.n), clean = new Float64Array(bm.n);
+  const arr: BlockArrays = { bcm: new Float64Array(bm.n), waste: new Float64Array(bm.n), rom: new Float64Array(bm.n), clean, rev, mining: new Float64Array(bm.n), haul: new Float64Array(bm.n), proc: new Float64Array(bm.n), sell: new Float64Array(bm.n) };
   for (let b = 0; b < bm.n; b++) {
     const v = blockValue(bm, b, dep, inp, plantKm);
     rev[b] = v.revenue;
     cost[b] = v.revenue - v.value;
     base[b] = v.value;
     clean[b] = v.cleanT;
+    arr.bcm[b] = v.bcm; arr.waste[b] = v.wasteBcm; arr.rom[b] = v.romT;
+    arr.mining[b] = v.miningCost; arr.haul[b] = v.coalHaulCost + v.wasteHaulCost; arr.proc[b] = v.processingCost; arr.sell[b] = v.sellingCost;
   }
   const shellOf = new Uint8Array(bm.n).fill(255);
   const solved = new Array(S).fill(0);
@@ -157,15 +205,18 @@ export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => 
   const worstRevPv = new Array(S).fill(0), worstCostPv = new Array(S).fill(0);
   const worst = new Array(S).fill(0);
   const life = new Array(S).fill(0);
+  const F = inp.fixedCost * 1e6;
+  const yearly: ShellResult['yearly'] = { best: [], worst: [] };
   for (let s = 0; s < S; s++) {
     const order = byBench.filter((b) => shellOf[b] <= s);
+    yearly.worst.push(yearTable(order, arr, capT, inp.discountRate, F));
+    yearly.best.push(yearTable(byShell.filter((b) => shellOf[b] <= s), arr, capT, inp.discountRate, F));
     const w = orderNpv(order, base, clean, capT, inp.discountRate);
     worst[s] = w.npv;
     worstRevPv[s] = orderNpv(order, unitRev, clean, capT, inp.discountRate).npv;
     worstCostPv[s] = orderNpv(order, cost, clean, capT, inp.discountRate).npv;
     life[s] = w.cleanT / capT;
   }
-  const F = inp.fixedCost * 1e6;
   const fixed = life.map((L) => F * L);
   const fixedPv = life.map((L) => fixedCostPv(F, L, inp.discountRate));
   for (let s = 0; s < S; s++) {
@@ -190,5 +241,5 @@ export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => 
     const c = bm.col[b];
     if (shellOf[b] < planShell[c]) planShell[c] = shellOf[b];
   }
-  return { rfs, shellOf, pits, incs, best, worst, life, fixed, fixedPv, be, planShell, solved, times: { solve: t1 - t0, npv: performance.now() - t1 } };
+  return { rfs, shellOf, pits, incs, best, worst, life, fixed, fixedPv, be, planShell, solved, yearly, times: { solve: t1 - t0, npv: performance.now() - t1 } };
 }
