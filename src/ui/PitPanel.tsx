@@ -111,7 +111,7 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, l
           <h2 style={{ margin: 0 }}>Cross-section</h2>
           <div className="seg">
             <button className={axis === 'ew' ? 'on' : ''} onClick={() => { setAxis('ew'); setIndex(bestRow); }}>West → East</button>
-            <button className={axis === 'ns' ? 'on' : ''} onClick={() => { setAxis('ns'); setIndex(Math.floor(g.nx / 2)); }}>South → North</button>
+            <button className={axis === 'ns' ? 'on' : ''} onClick={() => { setAxis('ns'); setIndex(Math.floor(g.nx / 2)); }}>North → South</button>
           </div>
           <input type="range" min={0} max={(axis === 'ew' ? g.ny : g.nx) - 1} value={index} onChange={(e) => setIndex(Number(e.target.value))} style={{ flex: 1 }} />
           <span className="muted">section {index + 1} of {axis === 'ew' ? g.ny : g.nx} ({(index * g.dx).toFixed(0)} m from the {axis === 'ew' ? 'south' : 'west'} edge of the model)</span>
@@ -208,7 +208,7 @@ function PlanMap({ res, limit, axis, index, onPick }: { res: LgSummary; limit: P
       <div className="legend" style={{ fontSize: 11 }}>
         <span><i style={{ background: 'rgb(224,130,80)' }} />both</span><span><i style={{ background: 'rgb(200,60,40)' }} />LG only</span><span><i style={{ background: 'rgb(90,130,200)' }} />design only</span>{res.allowed && <span><i style={{ background: 'rgb(190,186,178)' }} />outside pit limit (dashed line)</span>}
       </div>
-      <p className="muted" style={{ fontSize: 11 }}>North up. The section's left end is S (or W), right end is N (or E). Click to move the section. Coordinates are hidden in this build.</p>
+      <p className="muted" style={{ fontSize: 11 }}>North up. The section's left end is N (or W), right end is S (or E). Click to move the section. Coordinates are hidden in this build.</p>
     </div>
   );
 }
@@ -327,10 +327,10 @@ export function SectionCanvas({ sec, colour, picked, onPick, shells }: { sec: Se
       ctx.fillText(`${d} m`, x - 10, H - PAD + 16);
     }
     const vex = view.sz / view.sx;
-    ctx.fillText(`Elevation (m) · distance along section from its ${sec.axis === 'ew' ? 'west' : 'south'} end of this view · vertical exaggeration ×${vex.toFixed(1)}`, PAD, 14);
+    ctx.fillText(`Elevation (m) · distance along section from its ${sec.axis === 'ew' ? 'west' : 'north'} end of this view · vertical exaggeration ×${vex.toFixed(1)}`, PAD, 14);
     // end labels: which way the section looks
-    const [lo, hi] = sec.axis === 'ew' ? ['W', 'E'] : ['S', 'N'];
-    const [loT, hiT] = sec.axis === 'ew' ? ['West', 'East'] : ['South', 'North'];
+    const [lo, hi] = sec.axis === 'ew' ? ['W', 'E'] : ['N', 'S'];
+    const [loT, hiT] = sec.axis === 'ew' ? ['West', 'East'] : ['North', 'South'];
     ctx.font = 'bold 22px system-ui';
     ctx.fillStyle = '#b5561f';
     ctx.textAlign = 'left';

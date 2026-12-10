@@ -237,12 +237,12 @@ export interface SectionData {
   shell?: Uint8Array;
 }
 
-/** Blocks on one E-W row (index = row, west to east) or N-S column (index = column, south to north). */
+/** Blocks on one E-W row (index = row, west to east) or N-S column (index = column, north to south). */
 export function section(r: LgResult, axis: 'ew' | 'ns', index: number, shellOf?: Uint8Array): SectionData {
   const g = r.dep.grid;
   const bm = r.bm;
   const n = axis === 'ew' ? g.nx : g.ny;
-  const colAt = (p: number) => (axis === 'ew' ? index * g.nx + p : p * g.nx + index);
+  const colAt = (p: number) => (axis === 'ew' ? index * g.nx + p : (g.ny - 1 - p) * g.nx + index);
   const topo = new Float64Array(n), design = new Float64Array(n), floor = new Float64Array(n);
   const pos: number[] = [], kk: number[] = [], ids: number[] = [], val: number[] = [], fl: number[] = [], cf: number[] = [];
   for (let p = 0; p < n; p++) {

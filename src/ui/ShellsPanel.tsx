@@ -170,7 +170,7 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy }: { lg: LgSummary; 
         <h2 style={{ margin: 0 }}>Shells in plan and section</h2>
         <div className="seg">
           <button className={axis === 'ew' ? 'on' : ''} onClick={() => { setAxis('ew'); setIndex(bestRow); }}>West → East</button>
-          <button className={axis === 'ns' ? 'on' : ''} onClick={() => { setAxis('ns'); setIndex(Math.floor(g.nx / 2)); }}>South → North</button>
+          <button className={axis === 'ns' ? 'on' : ''} onClick={() => { setAxis('ns'); setIndex(Math.floor(g.nx / 2)); }}>North → South</button>
         </div>
         <input type="range" min={0} max={(axis === 'ew' ? g.ny : g.nx) - 1} value={index} onChange={(e) => setIndex(Number(e.target.value))} style={{ flex: 1 }} />
         <span className="muted">section {index + 1} of {axis === 'ew' ? g.ny : g.nx}</span>
