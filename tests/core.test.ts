@@ -5,7 +5,7 @@ import { intervalsFromSolid, surfaceFrom } from '../src/core/importer';
 import { blockValue, buildBlocks, climbEfh, overlap, plantDistance, regrid, toeBelow } from '../src/core/blocks';
 import { buildSlopes, forEachNeed, hwAngle, slopePattern, wallAngle } from '../src/core/slopes';
 import { runLg, solvePit } from '../src/core/lg';
-import { orderNpv, revenueFactors, runShells } from '../src/core/shells';
+import { fixedCostPv, orderNpv, revenueFactors, runShells } from '../src/core/shells';
 import { insidePoly, limitMask } from '../src/core/limit';
 import { solveExample } from '../src/core/example';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
@@ -196,6 +196,10 @@ describe('nested shells', () => {
     const v = Float64Array.from([100, 100, 100]), c = Float64Array.from([1e6, 1e6, 1e6]);
     const r = orderNpv([0, 1, 2], v, c, 1e6, 0.1);
     expect(r.npv).toBeCloseTo(100 / 1.1 + 100 / 1.21 + 100 / 1.331, 9);
+  });
+  it('fixed cost over a part-year life', () => {
+    expect(fixedCostPv(100, 2.5, 0.1)).toBeCloseTo(100 / 1.1 + 100 / 1.21 + 50 / 1.331, 9);
+    expect(fixedCostPv(100, 0, 0.1)).toBe(0);
   });
   it('shells are nested, RF 1 gives the LG value, and restricting to the larger pit changes nothing', () => {
     const dep = testDeposit();

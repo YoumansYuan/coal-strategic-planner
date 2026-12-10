@@ -558,14 +558,26 @@ $$t_q = \frac{\sum_{p < q} C_{b_p} + \frac12 C_{b_q}}{K},\qquad y_q = \lfloor t_
 | $i$ | discount rate | per yr | Inputs: Discount rate |
 | $v_b$ | block value at the base price | CAD | 3.4 |
 
-Years of mining for pit $s$ = clean coal of the pit / $K$.
+Years of mining for pit $s$: $L_s$ = clean coal of the pit / $K$.
+
+**Fixed cost.** Overheads paid every year the pit is mined, whatever is moved, are taken off at each year end over the life (the last, part year pays its share):
+
+$$PV_{fixed}(s) = \sum_{y=1}^{\lfloor L_s \rfloor} \frac{F}{(1 + i)^{y}} + \frac{(L_s - \lfloor L_s \rfloor)\,F}{(1 + i)^{\lfloor L_s \rfloor + 1}}$$
+
+| Symbol | Meaning | Unit | From |
+|---|---|---|---|
+| $L_s$ | life of pit $s$ | yr | |
+| $F$ | fixed cost per year (not already in the unit costs of section 3) | CAD/yr | Inputs: Fixed cost (CAD M × $10^6$) |
+| $PV_{fixed}(s)$ | discounted fixed cost of pit $s$ | CAD | |
+
+The table also shows the undiscounted value minus $F\,L_s$. The fixed cost does not change the shells themselves (section 7.3); it only changes how each candidate final pit is valued.
 
 ### 7.6 Best and worst case
 
 * **Best case** for final pit $s$: increment 1 first, then increment 2, … up to increment $s$; inside each increment, top bench first. This is the most value the nested shells can give, because higher-value rock comes first (each increment is still mined whole before the next).
 * **Worst case** for final pit $s$: the whole pit bench by bench, top bench first, ignoring the shells.
 
-Both use the clock of 7.5, sorted by bench from the top (then by column). A real schedule sits between the two: phases (step 3) are the way to get close to the best case while keeping enough working room. The ★ in the table marks the shell with the highest best-case value. Fixed costs, mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
+Both use the clock of 7.5, sorted by bench from the top (then by column), and both take off $PV_{fixed}(s)$ (the life is the same in both cases). A real schedule sits between the two: phases (step 3) are the way to get close to the best case while keeping enough working room. The ★ in the table marks the shell with the highest best-case value. Mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
 
 ---
 
@@ -602,7 +614,7 @@ The seam, topo and design shell surfaces in the 3D view are separate display mes
 ## 9. Limits
 
 * No phases or schedule yet; the best / worst case (7.6) only bracket the value of each shell.
-* The clock is the plant capacity only; there is no BCM (fleet) limit and no fixed cost per year.
+* The clock is the plant capacity only; there is no BCM (fleet) limit. The fixed cost is in the best / worst case, not in the shells or the LG pit.
 * Haul is a lift by benches to the plant or dump elevation plus a flat leg; real ramps, pit exits and dump lifts are not designed.
 * Blocks are whole benches; the design shell is compared at block mid-height.
 * The FW rule threshold (Inputs: FW rule from dip) needs the geotech's confirmation.

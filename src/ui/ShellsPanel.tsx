@@ -34,7 +34,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
         </div>
         <p className="muted" style={{ marginBottom: 0 }}>
           Revenue factor {inp.rfMin} to {inp.rfMax} in steps of {inp.rfStep} (change on the Inputs tab). Each shell is the LG pit with the price × RF and the same costs.
-          Discounted value: {(k.discountRate * 100).toFixed(1)}% per year, {k.plantCapacity} Mt clean coal per year, no limit on waste. Best case = shell by shell, inside out; worst case = the whole pit bench by bench, top down.
+          Discounted value: {(k.discountRate * 100).toFixed(1)}% per year, {k.plantCapacity} Mt clean coal per year, fixed cost {k.fixedCost} $M per year, no limit on waste. Best case = shell by shell, inside out; worst case = the whole pit bench by bench, top down.
           Runs the LG pit first if the inputs changed{lg ? '' : ' (no LG run yet)'}.
         </p>
         {busy && <p>⏳ {busy}</p>}
@@ -51,7 +51,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
             <table className="t" style={{ marginTop: 12 }}>
               <thead><tr><th>Shell</th><th>RF</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th>
                 <th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((m) => <option key={m.k} value={m.k}>{m.label}</option>)}</select></th>
-                <th>Value $M (undiscounted)</th><th>Best case $M</th><th>Worst case $M</th><th>Years</th><th>Increment: clean Mt</th><th>Increment SR</th></tr></thead>
+                <th>Value $M (undiscounted)</th><th>− Fixed $M</th><th>Best case $M</th><th>Worst case $M</th><th>Years</th><th>Increment: clean Mt</th><th>Increment SR</th></tr></thead>
               <tbody>
                 {sh.pits.map((p, s) => {
                   const inc = sh.incs[s];
@@ -62,7 +62,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
                       <td><i style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: shellColor(s, S), marginRight: 6 }} />{s + 1}</td>
                       <td>{sh.rfs[s].toFixed(2)}{Math.abs(sh.rfs[s] - 1) < 1e-9 ? ' (LG)' : ''}</td>
                       <td>{n0(p.blocks)}</td><td>{Mx(p.bcm)}</td><td>{Mx(p.wasteBcm)}</td><td>{Mx(p.romT)}</td><td>{Mx(p.cleanT)}</td><td>{sr(p)}</td>
-                      <td>{n0(p.value / 1e6)}</td><td>{n0(sh.best[s] / 1e6)}{s === bestIdx ? ' ★' : ''}</td><td>{n0(sh.worst[s] / 1e6)}</td><td>{n1(sh.life[s], 1)}</td>
+                      <td>{n0(p.value / 1e6)}</td><td>{n0((p.value - sh.fixed[s]) / 1e6)}</td><td>{n0(sh.best[s] / 1e6)}{s === bestIdx ? ' ★' : ''}</td><td>{n0(sh.worst[s] / 1e6)}</td><td>{n1(sh.life[s], 1)}</td>
                       <td>{Mx(inc.cleanT)}</td><td>{sr(inc)}</td>
                     </tr>
                   );
@@ -70,7 +70,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
               </tbody>
             </table>
             <p className="muted" style={{ marginBottom: 0 }}>
-              Every pit is valued at the base price (RF 1.0). ★ = highest best-case value. "Increment" = the blocks this shell adds to the one before.
+              Every pit is valued at the base price (RF 1.0). "− Fixed" = undiscounted value minus fixed cost × years; best / worst case already take off the discounted fixed cost. ★ = highest best-case value. "Increment" = the blocks this shell adds to the one before.
               Solve {fmtTime(sh.times.solve / 1000)}, pit-by-pit {fmtTime(sh.times.npv / 1000)}.
             </p>
           </div>

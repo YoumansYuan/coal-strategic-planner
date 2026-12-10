@@ -83,6 +83,7 @@ export interface Inputs {
   rfStep: number; // revenue factor step
   discountRate: number; // per year, fraction
   plantCapacity: number; // Mt clean coal per year (sets the time in best / worst case)
+  fixedCost: number; // CAD M per year while the pit is mined (best / worst case only)
 }
 
 /** Block = one column x one bench slab, clipped by topography. */

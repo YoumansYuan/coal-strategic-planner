@@ -22,6 +22,9 @@ export interface ShellResult {
   worst: number[];
   /** per shell s: years to mine the pit at the plant capacity */
   life: number[];
+  /** per shell s: fixed costs over the life, undiscounted and discounted (CAD; already taken off best / worst) */
+  fixed: number[];
+  fixedPv: number[];
   /** per column: smallest shell that mines any block, 255 = none */
   planShell: Uint8Array;
   times: { solve: number; npv: number };
@@ -47,12 +50,24 @@ export function orderNpv(order: ArrayLike<number>, value: Float64Array, clean: F
 }
 
 /**
+ * Present value of a fixed cost F per year over a life of L years (paid at each year end; the last, part year pays
+ * its share): sum_{y=1}^{floor L} F / (1+i)^y + (L - floor L) F / (1+i)^{floor L + 1}.
+ */
+export function fixedCostPv(F: number, L: number, rate: number): number {
+  let pv = 0;
+  const n = Math.floor(L);
+  for (let y = 1; y <= n; y++) pv += F / Math.pow(1 + rate, y);
+  if (L > n) pv += ((L - n) * F) / Math.pow(1 + rate, n + 1);
+  return pv;
+}
+
+/**
  * Nested pit shells by revenue factor (413: parametric pits, pit-by-pit graph).
  * Block value at factor RF: v_b(RF) = RF x revenue_b - (selling + processing + mining + haul)_b.
  * Pits are nested (a higher RF pit contains a lower RF pit), so a shell between two solved shells is solved on the
  * blocks between them only (divide and conquer; same answer, much smaller graphs).
  * Best case: shell 1 first, then each shell increment in turn, each top bench down. Worst case: the whole final pit
- * bench by bench, top down. Both on the clock of orderNpv.
+ * bench by bench, top down. Both on the clock of orderNpv, minus the fixed cost per year over the pit life.
  */
 export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => void): ShellResult {
   const t0 = performance.now();
@@ -139,11 +154,18 @@ export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => 
     worst[s] = w.npv;
     life[s] = w.cleanT / capT;
   }
+  const F = inp.fixedCost * 1e6;
+  const fixed = life.map((L) => F * L);
+  const fixedPv = life.map((L) => fixedCostPv(F, L, inp.discountRate));
+  for (let s = 0; s < S; s++) {
+    best[s] -= fixedPv[s];
+    worst[s] -= fixedPv[s];
+  }
   const g = dep.grid;
   const planShell = new Uint8Array(g.nx * g.ny).fill(255);
   for (const b of all) {
     const c = bm.col[b];
     if (shellOf[b] < planShell[c]) planShell[c] = shellOf[b];
   }
-  return { rfs, shellOf, pits, incs, best, worst, life, planShell, solved, times: { solve: t1 - t0, npv: performance.now() - t1 } };
+  return { rfs, shellOf, pits, incs, best, worst, life, fixed, fixedPv, planShell, solved, times: { solve: t1 - t0, npv: performance.now() - t1 } };
 }

@@ -44,11 +44,12 @@ export const DEFAULT_INPUTS: Inputs = {
   rfStep: 0.05,
   discountRate: 0.08,
   plantCapacity: 5,
+  fixedCost: 0,
 };
 
 /** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
-export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'wasteDensity'];
-export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity'];
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity'];
+export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost'];
 
 export interface Field {
   k: keyof Inputs;
@@ -122,6 +123,7 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
       { k: 'rfStep', label: 'Revenue factor step', unit: '× price', step: 0.05, min: 0.01, help: 'One shell per step from the smallest to the largest factor.' },
       { k: 'discountRate', label: 'Discount rate', unit: 'per year', step: 0.01, help: 'For the best / worst case discounted value of each shell (0.08 = 8%).' },
       { k: 'plantCapacity', label: 'Plant capacity', unit: 'Mt clean / yr', step: 0.5, help: 'Clean coal per year. Sets how many years each shell takes in the best / worst case. No limit on waste BCM yet.' },
+      { k: 'fixedCost', label: 'Fixed cost', unit: 'CAD M / yr', step: 50, help: 'Overheads paid every year the pit is mined, whatever is moved (not already in the unit costs above). Taken off the best / worst case for each year of the pit life; does not change the shells.' },
     ],
   },
 ];
