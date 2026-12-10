@@ -7,6 +7,7 @@ Youmans's strategic coal pit planner (PUBLIC repo since 2026-12-09, started 2026
 - Never commit company data: no DXFs from site, no FRO mine standard numbers, no real prices/costs. Defaults in `src/core/inputs.ts` stay generic placeholders (site values only in the private site-inputs.json).
 - Use HW/FW (hanging wall / footwall), not roof/floor.
 - Keep docs/methodology.md in sync with the code: every formula the code uses is written there with its course source. The in-app Methodology tab renders that file.
+- Methodology format (user, 2026-12-10) = the match-factor-calculator "Method & sources" layout: parts, numbered sections, numbered equation cards with where tables, [n] citations, search. The markdown dialect (`# Part`, `## Section {#id}`, `:::eq Title [@ref]`, `{{eq:Title}}`, `{{sec:id}}`, `:::refs`) is documented at the top of `src/ui/methodDoc.ts`; `tests/method.test.ts` fails on any KaTeX error, unknown reference or broken cross-reference.
 - English UI, desktop only.
 - User collects feedback items and says "改" when to apply them all.
 

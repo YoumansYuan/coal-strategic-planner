@@ -35,7 +35,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
         </div>
         <p className="muted" style={{ marginBottom: 0 }}>
           Revenue factor {inp.rfMin} to {inp.rfMax} in steps of {inp.rfStep} (change on the Inputs tab). Each shell is the LG pit with the price × RF and the same costs.
-          Discounted value: {(k.discountRate * 100).toFixed(1)}% per year, {k.plantCapacity} Mt clean coal per year, fixed cost {k.fixedCost} $M per year, no limit on waste. Best case = shell by shell, inside out; worst case = the whole pit bench by bench, top down.
+          Discounted value: {(k.discountRate * 100).toFixed(1)}% per year, {k.plantCapacity} Mt clean coal per year, fixed cost CAD {k.fixedCost} M per year, no limit on waste. Best case = shell by shell, inside out; worst case = the whole pit bench by bench, top down.
           Runs the LG pit first if the inputs changed{lg ? '' : ' (no LG run yet)'}.
         </p>
         {busy && <p>⏳ {busy}</p>}
@@ -52,7 +52,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
             <div style={{ overflowX: 'auto', marginTop: 12 }}><table className="t" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Shell</th><th>RF</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th>
                 <th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((m) => <option key={m.k} value={m.k}>{m.label}</option>)}</select></th>
-                <th>Value $M (undiscounted)</th>{hasFixed && <th>− Fixed $M</th>}<th>Best case $M</th><th>Worst case $M</th><th>Years</th><th>Increment: clean Mt</th><th>Increment SR</th><th title="Price at which this shell is the LG pit: RF × price">Shell price</th><th title="Price at which the whole pit's undiscounted value (after fixed cost) is zero">B/E pit</th><th title="Price at which this increment alone pays for itself (undiscounted)">B/E increment</th><th title="Price at which the best case NPV is zero">B/E best NPV</th><th title="Price at which the worst case NPV is zero">B/E worst NPV</th></tr></thead>
+                <th>Value CAD M (undiscounted)</th>{hasFixed && <th>− Fixed CAD M</th>}<th>Best case CAD M</th><th>Worst case CAD M</th><th>Years</th><th>Increment: clean Mt</th><th>Increment SR</th><th title="Price at which this shell is the LG pit: RF × price">Shell price USD/t</th><th title="Price at which the whole pit's undiscounted value (after fixed cost) is zero">B/E pit USD/t</th><th title="Price at which this increment alone pays for itself (undiscounted)">B/E increment USD/t</th><th title="Price at which the best case NPV is zero">B/E best NPV USD/t</th><th title="Price at which the worst case NPV is zero">B/E worst NPV USD/t</th></tr></thead>
               <tbody>
                 {sh.pits.map((p, s) => {
                   const inc = sh.incs[s];
@@ -101,8 +101,8 @@ function PitChart({ sh, hover, setHover, bestIdx, kind }: { sh: ShellSummary; ho
   const X = (s: number) => L + ((s + 0.5) * (W - L - R)) / S;
   const Y = (v: number) => T + ((hi - v) * (H - T - B)) / (hi - lo);
   const bw = Math.max(2, ((W - L - R) / S) * 0.6);
-  const unit = kind === 'npv' ? '$B' : 'Mt';
-  const title = kind === 'npv' ? 'Discounted value of each final pit ($B CAD)' : 'Clean coal in each pit (Mt)';
+  const unit = kind === 'npv' ? 'CAD B' : 'Mt';
+  const title = kind === 'npv' ? 'Discounted value of each final pit (CAD B)' : 'Clean coal in each pit (Mt)';
   const ticks: number[] = [];
   for (let v = lo; v <= hi + 1e-9; v += step) ticks.push(Math.round(v / step) * step);
   const fmt = (v: number) => (kind === 'npv' ? v.toFixed(2) : v.toFixed(0));
