@@ -29,6 +29,8 @@ export interface ShellResult {
   be: { shell: number[]; pit: number[]; inc: number[]; best: number[]; worst: number[] };
   /** per column: smallest shell that mines any block, 255 = none */
   planShell: Uint8Array;
+  /** per column: largest shell that mines any block (the shell that set the pit floor there), 255 = none */
+  planFloor: Uint8Array;
   times: { solve: number; npv: number };
   solved: number[];
   /** per shell s: year-by-year quantities and cash flow if pit s is the final pit, best / worst case order */
@@ -237,9 +239,11 @@ export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => 
   };
   const g = dep.grid;
   const planShell = new Uint8Array(g.nx * g.ny).fill(255);
+  const planFloor = new Uint8Array(g.nx * g.ny).fill(255);
   for (const b of all) {
     const c = bm.col[b];
     if (shellOf[b] < planShell[c]) planShell[c] = shellOf[b];
+    if (planFloor[c] === 255 || shellOf[b] > planFloor[c]) planFloor[c] = shellOf[b];
   }
-  return { rfs, shellOf, pits, incs, best, worst, life, fixed, fixedPv, be, planShell, solved, yearly, times: { solve: t1 - t0, npv: performance.now() - t1 } };
+  return { rfs, shellOf, pits, incs, best, worst, life, fixed, fixedPv, be, planShell, planFloor, solved, yearly, times: { solve: t1 - t0, npv: performance.now() - t1 } };
 }

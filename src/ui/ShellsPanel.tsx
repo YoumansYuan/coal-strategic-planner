@@ -3,7 +3,7 @@ import type { Grid, Inputs } from '../core/types';
 import { SR_MODES, stripRatio, type PitStats, type SectionData, type SrMode } from '../core/lg';
 import type { ShellResult, YearRow } from '../core/shells';
 import type { PitLimit } from '../core/limit';
-import { SectionCanvas, shellColor, type LgSummary } from './PitPanel';
+import { SectionCanvas, shellColor, shellRgb, type LgSummary } from './PitPanel';
 import { fmtTime } from './format';
 
 export type ShellSummary = Omit<ShellResult, 'shellOf'>;
@@ -165,6 +165,7 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy }: { lg: LgSummary; 
   }, [sh, g]);
   const [axis, setAxis] = useState<'ew' | 'ns'>('ew');
   const [index, setIndex] = useState(bestRow);
+  const [planMode, setPlanMode] = useState<'floor' | 'first'>('floor');
   const [sec, setSec] = useState<SectionData | null>(null);
   useEffect(() => subscribe((m) => { if (m.type === 'section') setSec(m.sec as SectionData); }), [subscribe]);
   useEffect(() => { if (!busy) ask({ type: 'section', axis, index }); }, [axis, index, sh, busy]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -179,14 +180,15 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy }: { lg: LgSummary; 
         <input type="range" min={0} max={(axis === 'ew' ? g.ny : g.nx) - 1} value={index} onChange={(e) => setIndex(Number(e.target.value))} style={{ flex: 1 }} />
         <span className="muted">section {index + 1} of {axis === 'ew' ? g.ny : g.nx}</span>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 12 }}>
-        <ShellPlan grid={g} plan={sh.planShell} S={S} limit={limit} axis={axis} index={index} onPick={(i, j) => setIndex(axis === 'ew' ? j : i)} />
-        {sec ? <SectionCanvas sec={sec} colour="shell" shells={S} picked={-1} onPick={() => undefined} /> : <div className="muted">Loading section…</div>}
+      <div style={{ display: 'grid', gridTemplateColumns: '360px 1fr', gap: 12 }}>
+        <ShellPlan grid={g} plan={planMode === 'floor' ? sh.planFloor : sh.planShell} mode={planMode} setMode={setPlanMode} S={S} rfs={sh.rfs} limit={limit} axis={axis} index={index} onPick={(i, j) => setIndex(axis === 'ew' ? j : i)} />
+        {sec ? <SectionCanvas sec={sec} colour="shell" shells={S} rfs={sh.rfs} picked={-1} onPick={() => undefined} /> : <div className="muted">Loading section…</div>}
       </div>
+      <div className="shell-bar" title="Shell number and revenue factor">
+        {sh.rfs.map((rf, q) => <div key={q}><i style={{ background: shellColor(q, S) }} />{q + 1}<br />{rf.toFixed(2)}</div>)}
+      </div>
+      <div className="muted" style={{ fontSize: 11 }}>Shell number (top) and revenue factor (bottom). Shell 1 is mined first; thin dark lines mark the edge of each shell.</div>
       <div className="legend">
-        <span><i style={{ background: shellColor(0, S) }} />shell 1 (RF {sh.rfs[0].toFixed(2)}, mined first)</span>
-        <span><i style={{ background: shellColor(Math.floor((S - 1) / 2), S) }} />middle shells</span>
-        <span><i style={{ background: shellColor(S - 1, S) }} />shell {S} (RF {sh.rfs[S - 1].toFixed(2)})</span>
         <span><i style={{ background: '#555', opacity: 0.5 }} />coal outside every shell</span>
         <span><i style={{ background: '#e0663a' }} />LG pit outline (RF 1.0)</span>
         <span><i style={{ background: '#222' }} />design pit shell (dashed)</span>
@@ -196,14 +198,15 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy }: { lg: LgSummary; 
   );
 }
 
-/** Plan: each column coloured by the smallest shell that mines it (so the shells show as rings). North up. */
-function ShellPlan({ grid: g, plan, S, limit, axis, index, onPick }: { grid: Grid; plan: Uint8Array; S: number; limit: PitLimit | null; axis: 'ew' | 'ns'; index: number; onPick: (i: number, j: number) => void }) {
+/** Plan: each column coloured by the smallest shell that mines it (so the shells show as rings), shell edges drawn. North up. */
+function ShellPlan({ grid: g, plan, mode, setMode, S, rfs, limit, axis, index, onPick }: { grid: Grid; plan: Uint8Array; mode: 'floor' | 'first'; setMode: (m: 'floor' | 'first') => void; S: number; rfs: number[]; limit: PitLimit | null; axis: 'ew' | 'ns'; index: number; onPick: (i: number, j: number) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const W = 260, s = W / g.nx, H = Math.round(g.ny * s);
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const W = 360, s = W / g.nx, H = Math.round(g.ny * s);
   useEffect(() => {
     const ctx = ref.current!.getContext('2d')!;
     const img = ctx.createImageData(g.nx, g.ny);
-    const rgb = Array.from({ length: S }, (_, q) => shellColor(q, S).match(/\d+/g)!.map(Number));
+    const rgb = Array.from({ length: S }, (_, q) => shellRgb(q, S));
     for (let j = 0; j < g.ny; j++)
       for (let i = 0; i < g.nx; i++) {
         const v = plan[j * g.nx + i];
@@ -214,6 +217,18 @@ function ShellPlan({ grid: g, plan, S, limit, axis, index, onPick }: { grid: Gri
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(off, 0, 0, W, H);
+    // shell edges: a line between two neighbouring columns of different shells
+    ctx.strokeStyle = 'rgba(20,20,20,0.7)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let j = 0; j < g.ny; j++)
+      for (let i = 0; i < g.nx; i++) {
+        const v = plan[j * g.nx + i];
+        const y0 = (g.ny - 1 - j) * s;
+        if (i + 1 < g.nx) { const r = plan[j * g.nx + i + 1]; if (r !== v) { ctx.moveTo((i + 1) * s, y0); ctx.lineTo((i + 1) * s, y0 + s); } }
+        if (j + 1 < g.ny) { const u = plan[(j + 1) * g.nx + i]; if (u !== v) { ctx.moveTo(i * s, y0); ctx.lineTo((i + 1) * s, y0); } }
+      }
+    ctx.stroke();
     ctx.strokeStyle = '#b5561f';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -236,11 +251,27 @@ function ShellPlan({ grid: g, plan, S, limit, axis, index, onPick }: { grid: Gri
     if (axis === 'ew') { const y = (g.ny - 1 - index + 0.5) * s; ctx.textAlign = 'left'; ctx.fillText('W', 3, y - 4); ctx.textAlign = 'right'; ctx.fillText('E', W - 3, y - 4); }
     else { const x = (index + 0.5) * s; ctx.textAlign = 'left'; ctx.fillText('N', x + 4, 13); ctx.fillText('S', x + 4, H - 4); }
   }, [g, plan, S, limit, axis, index, s, H]);
+  const cell = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { i: Math.floor((e.clientX - r.left) / s), j: g.ny - 1 - Math.floor((e.clientY - r.top) / s), x: e.clientX - r.left, y: e.clientY - r.top };
+  };
   return (
-    <div>
+    <div style={{ position: 'relative' }}>
+      <div className="seg" style={{ marginBottom: 6 }}>
+        <button className={mode === 'floor' ? 'on' : ''} onClick={() => setMode('floor')} title="Largest shell in each column: the shell that took the pit floor down there">Pit floor shell</button>
+        <button className={mode === 'first' ? 'on' : ''} onClick={() => setMode('first')} title="Smallest shell in each column: where each shell's outline reaches at surface">First mined shell</button>
+      </div>
       <canvas ref={ref} width={W} height={H} style={{ width: W, height: H, cursor: 'crosshair', border: '1px solid var(--line)' }}
-        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onPick(Math.floor((e.clientX - r.left) / s), g.ny - 1 - Math.floor((e.clientY - r.top) / s)); }} />
-      <p className="muted" style={{ fontSize: 11 }}>North up. Darker = smaller shell (higher value, mined first). Click to move the section.</p>
+        onClick={(e) => { const c = cell(e); onPick(c.i, c.j); }}
+        onMouseMove={(e) => {
+          const c = cell(e);
+          if (c.i < 0 || c.j < 0 || c.i >= g.nx || c.j >= g.ny) { setTip(null); return; }
+          const v = plan[c.j * g.nx + c.i];
+          setTip({ x: c.x, y: c.y, text: v === 255 ? 'Not in any shell' : `Shell ${v + 1} · RF ${rfs[v].toFixed(2)}` });
+        }}
+        onMouseLeave={() => setTip(null)} />
+      {tip && <div className="map-tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
+      <p className="muted" style={{ fontSize: 11 }}>North up. Pit floor shell = the last shell that deepens the pit in that column; first mined shell = the first shell that touches the column (its outline at surface). Hover to read the shell, click to move the section.</p>
     </div>
   );
 }

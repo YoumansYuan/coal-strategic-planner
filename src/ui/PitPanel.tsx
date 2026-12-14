@@ -214,14 +214,20 @@ function PlanMap({ res, limit, axis, index, onPick }: { res: LgSummary; limit: P
 }
 
 /** Shell colour: one blue ramp, shell 0 (mined first) darkest. */
+// viridis (dark purple -> blue -> green -> yellow): ordered, and neighbouring shells stay distinct
+const VIRIDIS = [[68, 1, 84], [72, 40, 120], [62, 74, 137], [49, 104, 142], [38, 130, 142], [31, 158, 137], [53, 183, 121], [109, 205, 89], [180, 222, 44], [253, 231, 37]];
+export function shellRgb(s: number, S: number): number[] {
+  const t = (S > 1 ? s / (S - 1) : 0) * (VIRIDIS.length - 1);
+  const i = Math.min(VIRIDIS.length - 2, Math.floor(t)), f = t - i;
+  return VIRIDIS[i].map((v, c) => Math.round(v + f * (VIRIDIS[i + 1][c] - v)));
+}
 export function shellColor(s: number, S: number): string {
-  const a = [14, 61, 126], z = [157, 200, 247];
-  const t = S > 1 ? s / (S - 1) : 0;
-  return `rgb(${a.map((v, i) => Math.round(v + t * (z[i] - v))).join(',')})`;
+  return `rgb(${shellRgb(s, S).join(',')})`;
 }
 
-export function SectionCanvas({ sec, colour, picked, onPick, shells }: { sec: SectionData; colour: 'value' | 'coal' | 'shell'; picked: number; onPick: (b: number) => void; shells?: number }) {
+export function SectionCanvas({ sec, colour, picked, onPick, shells, rfs }: { sec: SectionData; colour: 'value' | 'coal' | 'shell'; picked: number; onPick: (b: number) => void; shells?: number; rfs?: number[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const W = 900, H = 460, PAD = 40;
   // extent: columns with blocks in either pit (or coal), plus a margin
   const view = useMemo(() => {
@@ -266,7 +272,9 @@ export function SectionCanvas({ sec, colour, picked, onPick, shells }: { sec: Se
       }
       ctx.globalAlpha = colour === 'shell' ? (sec.shell && sec.shell[q] !== 255 ? 1 : 0.5) : f & 1 ? 1 : 0.35;
       ctx.fillStyle = col;
-      ctx.fillRect(X(p), Z(top), Math.max(1, bw - (bw > 4 ? 0.5 : 0)), Math.max(1, (top - zb) * view.sz - (bw > 4 ? 0.5 : 0)));
+      const gap = colour !== 'shell' && bw > 4 ? 0.5 : 0;
+      if (gap) ctx.fillRect(X(p), Z(top), Math.max(1, bw - gap), Math.max(1, (top - zb) * view.sz - gap));
+      else { const x0 = Math.floor(X(p)), y0 = Math.floor(Z(top)); ctx.fillRect(x0, y0, Math.ceil(X(p) + bw) - x0, Math.ceil(Z(zb)) - y0); }
       if (f & 4) {
         // can't be mined: keep its colour (coal stays visible), cross it out in grey
         ctx.globalAlpha = 0.55;
@@ -285,6 +293,30 @@ export function SectionCanvas({ sec, colour, picked, onPick, shells }: { sec: Se
       }
     }
     ctx.globalAlpha = 1;
+    if (colour === 'shell' && sec.shell) {
+      // thin dark line wherever two touching blocks belong to different shells
+      const at = new Map<number, number>();
+      for (let q = 0; q < sec.pos.length; q++) at.set(sec.pos[q] * 4096 + sec.k[q], q);
+      const sh = sec.shell;
+      ctx.strokeStyle = 'rgba(20,20,20,0.75)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let q = 0; q < sec.pos.length; q++) {
+        const p = sec.pos[q];
+        if (p < view.p0 || p > view.p1) continue;
+        const zb = sec.zBase + sec.k[q] * sec.bh;
+        const r = at.get((p + 1) * 4096 + sec.k[q]);
+        if (r !== undefined && sh[r] !== sh[q] && (sh[r] !== 255 || sh[q] !== 255) && p + 1 <= view.p1) {
+          const top = Math.min(zb + sec.bh, sec.topo[p], sec.topo[p + 1]);
+          ctx.moveTo(X(p + 1), Z(zb)); ctx.lineTo(X(p + 1), Z(top));
+        }
+        const u = at.get(p * 4096 + sec.k[q] + 1);
+        if (u !== undefined && sh[u] !== sh[q] && (sh[u] !== 255 || sh[q] !== 255)) {
+          ctx.moveTo(X(p), Z(zb + sec.bh)); ctx.lineTo(X(p + 1), Z(zb + sec.bh));
+        }
+      }
+      ctx.stroke();
+    }
     const line = (z: (p: number) => number, color: string, width: number, dash: number[] = [], step = false) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
@@ -342,17 +374,30 @@ export function SectionCanvas({ sec, colour, picked, onPick, shells }: { sec: Se
     ctx.textAlign = 'left';
     ctx.fillText('← ' + loT, PAD + 4, 58);
   }, [sec, view, colour, picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blockAt = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - r.left) * W) / r.width;
+    const y = ((e.clientY - r.top) * H) / r.height;
+    const p = view.p0 + Math.floor((x - PAD) / (sec.dx * view.sx));
+    const z = view.zLo + (H - PAD - y) / view.sz;
+    const k = Math.floor((z - sec.zBase) / sec.bh);
+    for (let q = 0; q < sec.pos.length; q++) if (sec.pos[q] === p && sec.k[q] === k) return { q, x: e.clientX - r.left, y: e.clientY - r.top };
+    return null;
+  };
   return (
-    <canvas ref={ref} width={W} height={H} style={{ width: '100%', maxWidth: W, cursor: 'pointer', border: '1px solid var(--line)' }}
-      onClick={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        const x = ((e.clientX - r.left) * W) / r.width;
-        const y = ((e.clientY - r.top) * H) / r.height;
-        const p = view.p0 + Math.floor((x - PAD) / (sec.dx * view.sx));
-        const z = view.zLo + (H - PAD - y) / view.sz;
-        const k = Math.floor((z - sec.zBase) / sec.bh);
-        for (let q = 0; q < sec.pos.length; q++) if (sec.pos[q] === p && sec.k[q] === k) { onPick(sec.b[q]); return; }
-      }} />
+    <div style={{ position: 'relative', maxWidth: W }}>
+      <canvas ref={ref} width={W} height={H} style={{ width: '100%', maxWidth: W, cursor: 'pointer', border: '1px solid var(--line)' }}
+        onClick={(e) => { const h = blockAt(e); if (h) onPick(sec.b[h.q]); }}
+        onMouseMove={(e) => {
+          if (colour !== 'shell' || !sec.shell) return;
+          const h = blockAt(e);
+          if (!h) { setTip(null); return; }
+          const v = sec.shell[h.q];
+          setTip({ x: h.x, y: h.y, text: v === 255 ? (sec.coalFrac[h.q] > 0 ? 'Coal outside every shell' : 'Not in any shell') : `Shell ${v + 1}${rfs ? ` · RF ${rfs[v].toFixed(2)}` : ''}` });
+        }}
+        onMouseLeave={() => setTip(null)} />
+      {tip && <div className="map-tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
+    </div>
   );
 }
 

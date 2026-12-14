@@ -190,3 +190,7 @@ a.xref { color: var(--blue); text-decoration: none; border-bottom: 1px dotted cu
 .cite-tip { position: fixed; z-index: 50; padding: 9px 12px; background: var(--ink); color: var(--bg); border-radius: 8px; font-size: 12.5px; line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.25); pointer-events: none; }
 .cite-tip .cite-loc { display: block; margin-top: 4px; font-weight: 600; color: #e0a060; }
 .cite-tip .cite-hint { display: block; margin-top: 4px; opacity: .6; font-size: 11.5px; }
+.map-tip { position: absolute; pointer-events: none; background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 3px 7px; font-size: 12px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.12); z-index: 5; }
+.shell-bar { display: flex; margin-top: 10px; }
+.shell-bar > div { flex: 1; text-align: center; font-size: 10.5px; color: #555; min-width: 0; }
+.shell-bar > div > i { display: block; height: 14px; border-right: 1px solid #fff; }
