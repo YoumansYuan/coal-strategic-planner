@@ -9,7 +9,7 @@ import { depositFromSite } from '../core/siteModel';
 import { Methodology } from './Methodology';
 import { SeamViewer } from './SeamViewer';
 import { InputsPanel } from './InputsPanel';
-import { PitPanel, type LgSummary } from './PitPanel';
+import { PitPanel, type AutoSummary, type LgSummary } from './PitPanel';
 import { ExamplePanel } from './ExamplePanel';
 import { ShellsPanel, type ShellSummary } from './ShellsPanel';
 import { isMeshes, readGz, unpackSite, type LoadedSite } from './site';
@@ -58,6 +58,8 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [res, setRes] = useState<LgSummary | null>(null);
   const [runInp, setRunInp] = useState<Inputs | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [autoRes, setAutoRes] = useState<AutoSummary | null>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
   const [shRes, setShRes] = useState<ShellSummary | null>(null);
   const [shInp, setShInp] = useState<Inputs | null>(null);
   const [shLimit, setShLimit] = useState<PitLimit | null>(null);
@@ -98,6 +100,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
       setInp(loadInputs(s));
       setLimit(loadLimit(s));
       setRes(null);
+      setAutoRes(null);
       setShRes(null);
       setURes(null);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -109,8 +112,11 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
       w.onmessage = (e) => {
         const m = e.data;
         if (m.type === 'progress') setBusy(m.text);
+        else if (m.type === 'autoBusy') setAutoBusy(true);
+        else if (m.type === 'auto') { setAutoRes(m.res); setAutoBusy(false); }
         else if (m.type === 'result') {
           setRes(m.res);
+          setAutoRes(null);
           setBusy(null);
           const secs = (performance.now() - started.current) / 1000;
           if (estRef.current > 0 && secs > 3) {
@@ -234,7 +240,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         {tab === 'inputs' && <InputsPanel inp={inp} setInp={setInp} base={baseInputs(site)} preset={!!site?.model.settings} count={count} est={est} modelCell={site?.model.grid.dx} limit={limit} setLimit={setLimit} grid={site?.model.grid} siteLimit={site?.model.limit ?? null} />}
         {tab === 'pit' && (
           res && site
-            ? <PitPanel res={res} inp={runInp ?? inp} limit={runLimit} wasteDensity={inp.wasteDensity} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />
+            ? <PitPanel res={res} auto={autoRes} autoBusy={autoBusy} inp={runInp ?? inp} limit={runLimit} wasteDensity={inp.wasteDensity} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />
             : <div className="card">{busy ? `Running: ${busy}` : site ? <>Check the <b>Inputs</b> tab, then press <b>Run LG pit limit</b> (about {fmtTime(est)}).</> : 'Load a site model on the Data tab first.'}</div>
         )}
         {tab === 'shells' && (site

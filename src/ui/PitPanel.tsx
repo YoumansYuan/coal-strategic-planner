@@ -7,6 +7,17 @@ import { fmtTime } from './format';
 import type { PitLimit } from '../core/limit';
 import { sampleSurface } from '../core/grid';
 
+/** Bench design built from the LG pit (worker 'auto' message). */
+export interface AutoSummary {
+  grid: Grid;
+  z: Float32Array;
+  kind: Uint8Array;
+  stats: PitStats;
+  lgFine: PitStats;
+  area: { floor: number; highwall: number; footwall: number };
+  times: { surface: number; tally: number };
+}
+
 export interface LgSummary {
   grid: Grid;
   lg: PitStats;
@@ -37,8 +48,8 @@ const n0 = (x: number) => Math.round(x).toLocaleString();
 const n1 = (x: number, d = 1) => x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 
-export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, limit }: {
-  res: LgSummary; inp: Inputs; wasteDensity: number; limit: PitLimit | null; site: LoadedSite; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean;
+export function PitPanel({ res, auto, autoBusy, inp, site, ask, subscribe, busy, wasteDensity, limit }: {
+  res: LgSummary; auto: AutoSummary | null; autoBusy: boolean; inp: Inputs; wasteDensity: number; limit: PitLimit | null; site: LoadedSite; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean;
 }) {
   const g = res.grid;
   // default section: the E-W row with the most LG pit columns
@@ -63,7 +74,7 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, l
     if (m.type === 'section') setSec(m.sec as SectionData);
     if (m.type === 'block') setInfo(m.info as BlockInfo);
   }), [subscribe]);
-  useEffect(() => { if (!busy) ask({ type: 'section', axis, index }); }, [axis, index, res, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!busy) ask({ type: 'section', axis, index }); }, [axis, index, res, busy, auto]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setInfo(null), [res]);
 
   const rows: [string, PitStats | null, string][] = [
@@ -73,6 +84,10 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, l
     ['LG only', res.lgOnly, 'LG takes, design leaves'],
     ['Design only', res.designOnly, 'design takes, LG leaves'],
   ];
+  const autoRows: [string, PitStats, string][] = auto ? [
+    ['Bench design (auto)', auto.stats, 'LG floor on the coal FW, benched highwall, smooth blast footwall; no ramps'],
+    ['LG pit, same tally', auto.lgFine, 'the LG blocks measured the same way (5 m seams and topo), to compare with the bench design'],
+  ] : [];
   const t = res.times;
   const lgSurf = useMemo(() => ({ grid: g, z: res.surface }), [res, g]);
   // pit limit outlines draped on the topo for the 3D view
@@ -94,10 +109,17 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, l
                 <td>{Number.isFinite(stripRatio(s, srMode, wasteDensity)) ? stripRatio(s, srMode, wasteDensity).toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted" style={{ textAlign: 'left' }}>{note}</td>
               </tr>
             ))}
+            {autoRows.map(([l, s, note]) => (
+              <tr key={l} style={{ fontWeight: l.startsWith('Bench') ? 650 : undefined, borderTop: l.startsWith('Bench') ? '2px solid #ddd' : undefined }}>
+                <td>{l}</td><td>{n0(s.blocks)}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.coalT)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td>
+                <td>{Number.isFinite(stripRatio(s, srMode, wasteDensity)) ? stripRatio(s, srMode, wasteDensity).toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+              </tr>
+            ))}
+            {!auto && <tr><td colSpan={10} className="muted">{autoBusy ? '⏳ Building the bench design…' : <button className="btn" onClick={() => ask({ type: 'auto' })}>Build bench design</button>}</td></tr>}
           </tbody>
         </table>
         <p className="muted" style={{ marginBottom: 0 }}>
-          Value = sum of block values (revenue − selling − processing − mining − haul), no discounting, no fixed costs, no tax. Both pits are valued with the same blocks and inputs.
+          Value = sum of block values (revenue − selling − processing − mining − haul), no discounting, no fixed costs, no tax. Both pits are valued with the same blocks and inputs. The bench design rows are measured on a 5 m grid with the seams and topo interpolated between the site model columns, so compare the bench design with "LG pit, same tally" (blocks = volume / block volume).
           Run: {n0(res.counts.blocks)} blocks, {n0(res.counts.positive)} with positive value, {n0(res.counts.solved)} in their slope cones solved with {n0(res.counts.arcs)} precedence arcs;
           {' '}{n0(res.counts.forbidden)} blocks can't be mined because their slope would need ground outside the model.
           {limit ? <>Pit limit boundary: <b>{limit.name}</b> (columns outside it can't be mined). </> : 'No pit limit boundary. '}
@@ -132,14 +154,16 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, l
           <span><i style={{ background: '#999', opacity: 0.4 }} />faded = outside the LG pit</span>
           <span><i style={{ background: 'linear-gradient(45deg, transparent 45%, #555 50%, transparent 55%)' }} />crossed out = can't be mined (outside the pit limit, or its slope would need ground outside the pit limit or the model)</span>
           <span><i style={{ background: '#e0663a' }} />LG pit outline</span>
+          {auto && <span><i style={{ background: '#6a3d9a' }} />bench design (auto)</span>}
           <span><i style={{ background: '#3a7bd5' }} />design pit shell</span>
           <span><i style={{ background: '#4caf50' }} />topo</span>
         </div>
       </div>
 
       <div className="card">
-        <h2>3D: LG pit with seams, topo and the design shell</h2>
-        <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} lgPit={lgSurf} dumps={limitLines} />
+        <h2>3D: LG pit and bench design with seams, topo and the design shell</h2>
+        <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} lgPit={lgSurf} dumps={limitLines} autoPit={auto ?? undefined} />
+        {auto && <div className="legend"><span><i style={{ background: 'rgb(92,92,97)' }} />bench design: floor on the coal FW</span><span><i style={{ background: 'rgb(217,158,97)' }} />benched highwall</span><span><i style={{ background: 'rgb(148,115,189)' }} />blast footwall (follows the beds)</span><span className="muted">Built in {fmtTime((auto.times.surface + auto.times.tally) / 1000)} · no ramps · LG pit layer off by default</span></div>}
       </div>
     </div>
   );
@@ -341,6 +365,20 @@ export function SectionCanvas({ sec, colour, picked, onPick, shells, rfs }: { se
     line((p) => sec.topo[p], '#4caf50', 2);
     line((p) => (Number.isNaN(sec.design[p]) || sec.design[p] >= sec.topo[p] - 0.5 ? NaN : sec.design[p]), colour === 'shell' ? '#222' : '#3a7bd5', 2, [6, 4]);
     line((p) => (Number.isNaN(sec.lgFloor[p]) ? sec.topo[p] : sec.lgFloor[p]), '#e0663a', 2.5, [], true);
+    if (sec.auto) {
+      // bench design: thin line at its own 5 m spacing, only where it is dug
+      const { u, z } = sec.auto;
+      ctx.strokeStyle = '#6a3d9a';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      let on = false;
+      for (let q = 0; q < u.length; q++) {
+        if (u[q] < view.p0 || u[q] > view.p1 + 1 || Number.isNaN(z[q])) { on = false; continue; }
+        if (!on) ctx.moveTo(X(u[q]), Z(z[q])); else ctx.lineTo(X(u[q]), Z(z[q]));
+        on = true;
+      }
+      ctx.stroke();
+    }
     // axes
     ctx.fillStyle = '#555';
     ctx.font = '11px system-ui';

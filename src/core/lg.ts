@@ -235,6 +235,8 @@ export interface SectionData {
   coalFrac: Float32Array;
   /** nested shell of each block (255 = none), when shells have been run */
   shell?: Uint8Array;
+  /** bench design surface along the section (u in column units from the section start, z NaN = not dug), when built */
+  auto?: { u: Float32Array; z: Float32Array; kind: Uint8Array };
 }
 
 /** Blocks on one E-W row (index = row, west to east) or N-S column (index = column, north to south). */

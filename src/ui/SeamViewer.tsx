@@ -38,20 +38,24 @@ function ramp(t: number, c: THREE.Color) {
  * sets the pivot), compass, view presets, elevation colours, click readout of easting / northing / elevation and a
  * distance tool. Seams come from the simplified original triangle meshes when available, else from the column model.
  */
-export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPit }: {
+export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPit, autoPit }: {
   grid: Grid; seams: ViewSeam[]; pitShell?: ArrayLike<number>; topo?: ArrayLike<number>; meshes?: SiteMeshes; dumps?: DumpArea[];
   /** LG pit surface (pit floor where mined, topo elsewhere) on its own grid (the run's block size) */
   lgPit?: { grid: Grid; z: ArrayLike<number> };
+  /** bench design surface (NaN = not dug) and its cell type (1 floor, 2 highwall, 3 footwall) */
+  autoPit?: { grid: Grid; z: Float32Array; kind: Uint8Array };
 }) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<{
-    seams: THREE.Mesh[][]; pit?: THREE.Mesh; topo?: THREE.Mesh; lg?: THREE.Mesh; root: THREE.Group; render: () => void;
+    seams: THREE.Mesh[][]; pit?: THREE.Mesh; topo?: THREE.Mesh; lg?: THREE.Mesh; bench?: THREE.Mesh; root: THREE.Group; render: () => void;
     view: (k: string) => void; setAuto: (on: boolean) => void; clearMeasure: () => void;
   } | null>(null);
   const [layers, setLayers] = useState<Layer[]>(() => seams.map(() => ({ on: true, opacity: 0.9 })));
   const [pitL, setPitL] = useState<Layer>({ on: !!(pitShell || meshes), opacity: 0.35 });
   const [topoL, setTopoL] = useState<Layer>({ on: !!(topo || meshes), opacity: 0.45 });
-  const [lgL, setLgL] = useState<Layer>({ on: true, opacity: 0.6 });
+  const [lgL, setLgL] = useState<Layer>({ on: !autoPit, opacity: 0.6 });
+  const [benchL, setBenchL] = useState<Layer>({ on: true, opacity: 1 });
+  useEffect(() => { if (autoPit) setLgL((l) => ({ ...l, on: false })); }, [autoPit]);
   const [filter, setFilter] = useState('');
   const [exag, setExag] = useState(1);
   const [tool, setTool] = useState<Tool>('inspect');
@@ -77,11 +81,18 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
     const scene = new THREE.Scene();
     const root = new THREE.Group();
     scene.add(root);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x50483e, 1.5));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+    // Sky / ground light plus a sun from the north-west for relief, and a headlight that moves with the camera so the
+    // side facing the viewer is always lit (from below too: the sun alone leaves undersides almost black).
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x9a948a, 1.1));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.3);
     sun.position.set(-0.6, 1, 0.5);
     scene.add(sun);
     const camera = new THREE.PerspectiveCamera(45, el.clientWidth / el.clientHeight, 2, 200000);
+    const head = new THREE.DirectionalLight(0xffffff, 1.1);
+    head.position.set(0.2, 0.3, 1);
+    head.target.position.set(0, 0, -1);
+    camera.add(head, head.target);
+    scene.add(camera);
     const controls = new MapControls(camera, renderer.domElement);
     controls.zoomToCursor = true;
     controls.maxPolarAngle = Math.PI; // allow looking from below
@@ -91,7 +102,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
     // local frame: X = east - ex0, Y = elevation, Z = -(north - ny0)
     const ex0 = meshes ? meshes.box.x0 : g.x0;
     const ny0 = meshes ? meshes.box.y0 : g.y0;
-    const meshObjs: { seams: THREE.Mesh[][]; pit?: THREE.Mesh; topo?: THREE.Mesh; lg?: THREE.Mesh } = { seams: seams.map(() => []) };
+    const meshObjs: { seams: THREE.Mesh[][]; pit?: THREE.Mesh; topo?: THREE.Mesh; lg?: THREE.Mesh; bench?: THREE.Mesh } = { seams: seams.map(() => []) };
     const material = (color: string | null, opacity: number) =>
       new THREE.MeshLambertMaterial({ color: color ?? 0xffffff, vertexColors: color === null, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: opacity >= 0.99 });
 
@@ -186,6 +197,42 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
       lm.polygonOffsetUnits = -4;
       meshObjs.lg = surface((c) => lgPit.z[c], lm, 'LG pit', lgPit.grid);
       meshObjs.lg.renderOrder = 5;
+    }
+    if (autoPit && autoPit.grid.nx) {
+      // bench design: one vertex per dug cell, coloured by what sets it (floor = coal FW, highwall, blast footwall)
+      const ag = autoPit.grid, N = ag.nx * ag.ny;
+      const vid = new Int32Array(N).fill(-1);
+      let nv = 0;
+      for (let f = 0; f < N; f++) if (!Number.isNaN(autoPit.z[f])) vid[f] = nv++;
+      const pos = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
+      const pal: Record<number, [number, number, number]> = { 1: [0.36, 0.36, 0.38], 2: [0.85, 0.62, 0.38], 3: [0.58, 0.45, 0.74] };
+      for (let f = 0; f < N; f++) {
+        const v = vid[f];
+        if (v < 0) continue;
+        const i = f % ag.nx, j = (f - i) / ag.nx;
+        pos.set([ag.x0 + (i + 0.5) * ag.dx - ex0, autoPit.z[f], -(ag.y0 + (j + 0.5) * ag.dx - ny0)], v * 3);
+        col.set(pal[autoPit.kind[f]] ?? [0.7, 0.7, 0.7], v * 3);
+      }
+      const idx: number[] = [];
+      for (let j = 0; j < ag.ny - 1; j++)
+        for (let i = 0; i < ag.nx - 1; i++) {
+          const a = vid[j * ag.nx + i], b = vid[j * ag.nx + i + 1], c = vid[(j + 1) * ag.nx + i], d = vid[(j + 1) * ag.nx + i + 1];
+          if (a >= 0 && b >= 0 && c >= 0 && d >= 0) idx.push(a, c, b, b, c, d);
+        }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+      geo.computeVertexNormals();
+      const bm = material(null, 1);
+      bm.polygonOffset = true;
+      bm.polygonOffsetFactor = -1;
+      bm.polygonOffsetUnits = -2;
+      const m = new THREE.Mesh(geo, bm);
+      m.userData.what = 'Bench design';
+      m.renderOrder = 4;
+      root.add(m);
+      meshObjs.bench = m;
     }
     if (meshObjs.topo) meshObjs.topo.renderOrder = 2;
     if (meshObjs.pit) meshObjs.pit.renderOrder = 3;
@@ -309,7 +356,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
       api.current = null;
       setReady(false);
     };
-  }, [g, seams, pitShell, topo, meshes, dumps, lgPit]);
+  }, [g, seams, pitShell, topo, meshes, dumps, lgPit, autoPit]);
 
   // visibility, opacity, vertical exaggeration
   useEffect(() => {
@@ -326,9 +373,10 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
     set(o.pit, pitL);
     set(o.topo, topoL);
     set(o.lg, lgL);
+    set(o.bench, benchL);
     o.root.scale.set(1, exag, 1);
     o.render();
-  }, [layers, pitL, topoL, lgL, exag, ready]);
+  }, [layers, pitL, topoL, lgL, benchL, exag, ready]);
   useEffect(() => api.current?.setAuto(auto), [auto, ready]);
   useEffect(() => { if (tool === 'inspect') { setMeasure([]); api.current?.clearMeasure(); } }, [tool]);
 
@@ -395,6 +443,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
         {hasTopo && <LayerRow name="Topo" color="#5fa86a" l={topoL} set={(p) => setTopoL({ ...topoL, ...p })} />}
         {hasPit && <LayerRow name="Design pit shell" color="#b9b3a8" l={pitL} set={(p) => setPitL({ ...pitL, ...p })} />}
         {lgPit && <LayerRow name="LG pit" color="#e0663a" l={lgL} set={(p) => setLgL({ ...lgL, ...p })} />}
+        {autoPit && <LayerRow name="Bench design" color="#d99e61" sub="grey = floor on the coal FW, tan = benched highwall, purple = blast footwall" l={benchL} set={(p) => setBenchL({ ...benchL, ...p })} />}
         <div className="scrolly">
           {shown.map((i) => (
             <LayerRow key={seams[i].name} name={seams[i].name} color={seams[i].color} sub={`${columns[i].toLocaleString()} columns`} l={layers[i] ?? { on: true, opacity: 0.9 }}

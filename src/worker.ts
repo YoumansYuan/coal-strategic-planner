@@ -7,6 +7,7 @@ import { runShells, type ShellResult } from './core/shells';
 import { NOT_LG_KEYS, SHELL_KEYS } from './core/inputs';
 import { fields, realCoal, runUncertainty, uncContext, type UncContext } from './core/stochastic';
 import type { PitLimit } from './core/limit';
+import { autoDesign, type AutoDesign } from './core/autoDesign';
 
 /** What the LG pit depends on: inputs except the shell / display ones, and the boundary. */
 const lgKey = (inp: Inputs, limit: PitLimit | null) => JSON.stringify([Object.fromEntries(Object.entries(inp).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))), limit]);
@@ -18,6 +19,7 @@ let last: { r: LgResult; inp: Inputs; key: string } | null = null;
 let shells: ShellResult | null = null;
 let shellsKey = '';
 let unc: { ctx: UncContext; key: string } | null = null;
+let auto: AutoDesign | null = null;
 const shKey = (inp: Inputs, limit: PitLimit | null) => lgKey(inp, limit) + JSON.stringify(SHELL_KEYS.map((k) => inp[k]));
 
 function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
@@ -29,6 +31,7 @@ function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
   if (!dep) throw new Error('No site model loaded.');
   const inp = m.inp as Inputs;
   last = null;
+  auto = null;
   const r = runLg(dep, inp, (text) => postMessage({ type: 'progress', text }), m.limit ?? null);
   last = { r, inp, key: lgKey(inp, m.limit ?? null) };
   shells = null;
@@ -52,11 +55,49 @@ function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
   });
 }
 
+/** Bench design from the last LG pit (posted separately: the LG result shows first). */
+function runAuto() {
+  if (!last || !dep) return;
+  postMessage({ type: 'autoBusy' });
+  auto = autoDesign(last.r, last.inp, dep);
+  const { grid, z, kind, stats, lgFine, area, times } = auto;
+  const zc = z.slice(), kc = kind.slice();
+  postMessage({ type: 'auto', res: { grid, z: zc, kind: kc, stats, lgFine, area, times } }, { transfer: [zc.buffer, kc.buffer] });
+}
+
+/** Bench design surface along a section (same orientation and units as SectionData positions). */
+function autoSection(axis: 'ew' | 'ns', index: number): { u: Float32Array; z: Float32Array; kind: Uint8Array } | undefined {
+  if (!auto || !last || !auto.grid.nx) return undefined;
+  const g = last.r.dep.grid, f = auto.grid;
+  const sub = Math.round(g.dx / f.dx);
+  const ci0 = Math.round((f.x0 - g.x0) / g.dx), cj0 = Math.round((f.y0 - g.y0) / g.dx);
+  if (axis === 'ew') {
+    const fj = (index - cj0) * sub + Math.floor(sub / 2);
+    if (fj < 0 || fj >= f.ny) return undefined;
+    const u = new Float32Array(f.nx), z = new Float32Array(f.nx), kind = new Uint8Array(f.nx);
+    for (let fi = 0; fi < f.nx; fi++) { u[fi] = ci0 + (fi + 0.5) / sub; z[fi] = auto.z[fj * f.nx + fi]; kind[fi] = auto.kind[fj * f.nx + fi]; }
+    return { u, z, kind };
+  }
+  const fi = (index - ci0) * sub + Math.floor(sub / 2);
+  if (fi < 0 || fi >= f.nx) return undefined;
+  const u = new Float32Array(f.ny), z = new Float32Array(f.ny), kind = new Uint8Array(f.ny);
+  for (let q = 0; q < f.ny; q++) {
+    const fj = f.ny - 1 - q; // north to south
+    u[q] = g.ny - (cj0 + (fj + 0.5) / sub);
+    z[q] = auto.z[fj * f.nx + fi];
+    kind[q] = auto.kind[fj * f.nx + fi];
+  }
+  return { u, z, kind };
+}
+
 self.onmessage = (e: MessageEvent) => {
   const m = e.data;
   try {
     if (m.type === 'run') {
       lgRun(m);
+      runAuto();
+    } else if (m.type === 'auto') {
+      if (last && !auto) runAuto();
     } else if (m.type === 'shells') {
       const inp = m.inp as Inputs;
       if (!last || last.key !== lgKey(inp, m.limit ?? null)) lgRun(m);
@@ -88,7 +129,7 @@ self.onmessage = (e: MessageEvent) => {
       postMessage({ type: 'uncMap', k: m.k, ...per });
     } else if (m.type === 'section') {
       if (!last) return;
-      postMessage({ type: 'section', sec: section(last.r, m.axis, m.index, shells?.shellOf) });
+      postMessage({ type: 'section', sec: { ...section(last.r, m.axis, m.index, shells?.shellOf), auto: autoSection(m.axis, m.index) } });
     } else if (m.type === 'block') {
       if (!last) return;
       const { r, inp } = last;

@@ -34,5 +34,7 @@ Step 3 (2026-12-15) = geological uncertainty (`src/core/stochastic.ts`, tab "Unc
 
 Review fixes (2026-12-15): slope pattern depth default 30 benches (pit converged from 30; 12 left it ~2% too big; Inputs tab shows cone coverage 60 benches up, red < 98.5%); optional `oxDepth` (oxidised coal depth below topo, default 0); highwall slope inputs renamed "Highwall ..." (HW/FW = seam contacts only); GSC 88-21 ±10/20/50% is a whole-resource check (Uncertainty tab card), not a local σ.
 
+Bench design (2026-12-15, `src/core/autoDesign.ts`, user asked): after each LG run the worker draws a 5 m pit surface from the LG pit: floor = FW of the LG column's floor seam (interpolated), walls by a Dijkstra slope rule (same angles as LG; only dug cells constrain), highwall cells remapped to faces + berms, footwall cells stay smooth (blast footwall). Tallied per 5 m cell with interpolated seams/topo and the blocks' linear value parts; table also shows "LG pit, same tally" (like for like). ~2 s surface + ~4 s tally in Node. 3D: camera headlight added (undersides were dark).
+
 ## Next steps (to agree with the user one at a time)
 Phases (pushbacks from the shells, min mining width), then the yearly schedule; uncertainty last. Open input questions: plant yield (asked the plant), geotech check of the "FW rule from dip" threshold, real pit exits / waste dump elevations.

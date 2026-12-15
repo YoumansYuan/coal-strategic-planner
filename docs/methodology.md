@@ -12,6 +12,7 @@ Blocks :: Each column is cut into benches; each block carries its own coal volum
 Block value :: Revenue of the clean coal minus selling, processing, mining and haul (equivalent flat haul) gives the undiscounted value of every block.
 Wall slopes :: The highwall angle from the bench geometry, and a footwall angle that follows the local bedding dip, give the precedence arcs (which blocks must go first).
 Pit limit :: A minimum cut finds the set of blocks with the largest total value that respects every arc: the LG pit, compared with the design shell.
+Bench design :: The LG pit is redrawn as a pit surface: floor on the coal footwall, benched highwall, smooth blast footwall.
 Nested shells :: The same solve at revenue factors from low to high gives nested pits; each is valued pit by pit with a best and worst case NPV and its break-even prices.
 Geological uncertainty :: Many equally likely versions of the seams (realisations) value the same pits again, to show the spread (P10 / P50 / P90) and the pit that is best on average.
 :::
@@ -51,6 +52,8 @@ Highwall / footwall (walls) :: The footwall is a pit wall that dips the same way
 Realisation :: One equally likely version of the seam model, made by adding random but spatially continuous errors to every seam.
 P10 / P50 / P90 :: The values that 10%, 50% and 90% of the realisations are below.
 Oxidised coal :: Weathered coal near the subcrop that cannot be sold; optional depth below topo, counted as waste.
+Blast footwall :: A footwall wall blasted to follow the bedding plane (no benches).
+Bench design :: The automatic pit surface drawn from the LG pit (no ramps).
 :::
 
 # Geology model
@@ -549,6 +552,89 @@ $$SR = \frac{V_{waste,tot}}{V_{mined,tot}}$$
 | $R_{tot}$ | ROM t of the pit | t | |
 | $\rho_w$ | in-situ waste density (only used by the t / t option) | t/BCM | Inputs: Waste density (in-situ) |
 :::
+
+# Bench design from the LG pit
+:: An automatic, simplified pit design drawn from the LG pit: the floor on the coal footwall, benches on the highwall, a smooth blast footwall. Built right after the LG run, shown in the 3D view, the section and the pit table.
+
+## What it is {#benchwhy}
+kw: bench design auto design pit design benches highwall blast footwall floor ramps
+
+The LG pit is made of whole blocks, so its walls are stairs of block size (for example 40 m wide, one bench high) and its floor is the bottom of a bench. The bench design turns it into a surface that looks like a pit design, on a fine grid (5 m cells):
+
+:::steps
+Floor :: In every LG column, the pit floor is the FW of the coal in its lowest mined bench (the coal footwall is kept), followed smoothly across the column. A column with no coal in its lowest bench keeps the bench floor.
+Walls :: From the floor up to the topo, the highest surface whose rise never exceeds the wall angle in that direction: the highwall angle, or the footwall angle up-dip where the footwall rule applies (same angles as the LG, {{sec:fw}}).
+Benches :: Where the highwall angle sets the wall, the smooth wall is turned into bench faces and flat berms between the bench toes. Where the footwall angle sets it, the wall stays a smooth bedding-plane wall (blast footwall).
+Totals :: The rock between this surface and the topo is measured cell by cell with the same block values.
+:::
+
+It is not a mine design: there are no ramps, pit exits or minimum mining widths, and the first bench above a floor that is not at a toe elevation is a part bench.
+
+Code: `src/core/autoDesign.ts` (`autoDesign`, `seamFwAt`, `coalAt`, `benchRemap`, `tallySurfaces`)
+
+## Floor on the coal footwall {#benchfloor}
+kw: floor coal footwall FW floor seam bottom bench
+
+:::eq Floor seam of a column
+$$(s^*, q^*) = \arg\min_{(s,q)} \Big\{ z_{FW,s,q}(c) \;:\; z_{HW,s,q}(c) > z_{fl}(c),\ \ z_{FW,s,q}(c) < z_{fl}(c) + h,\ \ t_{s,q}(c) \ge t_{min} \Big\}$$
+| $c$ | LG column | | |
+| $z_{fl}(c)$ | bottom of the lowest mined block of the column | m | LG pit |
+| $s, q$ | seam and its interval (a repeated seam has several) | | |
+| $z_{FW}, z_{HW}, t$ | FW, HW and thickness of the interval (HW capped by the oxidised depth) | m | |
+| $t_{min}$ | minimum mineable thickness | m | Inputs |
+| $h$ | bench height | m | Inputs: Bench height |
+The lowest mineable coal interval that reaches into the column's lowest mined bench.
+:::
+
+:::eq Floor elevation at a point
+$$z_B(x, y) = \begin{cases}\min\big(z_{fl} + h,\ \max(z_{fl} - h,\ \hat z_{FW,s^*,q^*}(x, y))\big) & \text{if the column has a floor seam}\\ z_{fl} & \text{otherwise}\end{cases}$$
+| $\hat z_{FW}(x, y)$ | FW of the floor seam at the point: bilinear between the four nearest model columns when they all hold that interval, else the nearest column | m | `seamFwAt` |
+The floor follows the seam footwall smoothly inside the column, kept within one bench of the LG floor.
+:::
+
+## Walls from the floor {#benchwalls}
+kw: walls dijkstra slope constraint highest surface cone
+
+:::eq! Wall rule
+$$z_D(x) = \min\Big(z_{topo}(x),\ z_B(x),\ \min_{y \text{ dug}} \big[\, z_D(y) + d(x, y)\tan\theta(\phi_{y \to x}) \,\big]\Big)$$
+| $z_D(x)$ | design surface at fine cell $x$ | m | |
+| $z_{topo}(x)$ | topo at the cell (bilinear between model columns) | m | |
+| $z_B(x)$ | floor elevation (only in LG columns) | m | {{eq:Floor elevation at a point}} |
+| $y$ | another fine cell that is dug ($z_D(y) < z_{topo}(y)$); natural ground is not a wall | | |
+| $d(x, y)$ | plan distance between the cell centres | m | |
+| $\theta(\phi_{y \to x})$ | wall angle rising from $y$ towards $x$, with the slope rules of the LG column of $y$ | ° | {{eq:Wall angle in any direction}} |
+The rule is applied between neighbours in 32 directions (steps up to 3 cells, gaps between directions under 19°), and the cells are settled from the lowest up (Dijkstra). This gives the highest surface that keeps every wall at or flatter than its angle: every dug point has its upward cone dug, as in the LG. A cell whose rise is set by the highwall angle is a **highwall** cell; one set by a flatter footwall angle is a **blast footwall** cell; one at $z_B$ is **floor**.
+:::
+
+The LG walls are block stairs measured from block centres: a block is mined right up to its edge while the block beside it waits two or three benches higher, so the block walls are locally steeper than the angle. The design walls keep the angle everywhere, which is why the bench design usually digs a few percent more rock than the LG blocks.
+
+## Benches on the highwall {#benchremap}
+kw: benches face angle berm toe crest remap staircase
+
+:::eq! Bench profile
+$$k = \Big\lfloor \frac{s - z_0}{h} \Big\rfloor,\qquad z_{bench}(s) = z_0 + k h + \min\Big(h,\ \big(s - z_0 - k h\big)\frac{\tan\alpha_{face}}{\tan\theta_{HiW}}\Big)$$
+| $s$ | smooth highwall elevation at the cell (from the wall rule, rising at $\tan\theta_{HiW}$ per metre) | m | {{eq:Wall rule}} |
+| $z_0$ | a bench toe elevation; toes at $z_0 + k h$ | m | Inputs |
+| $\alpha_{face}$ | bench face angle | ° | Inputs: Highwall bench face angle |
+| $\theta_{HiW}$ | highwall inter-ramp angle | ° | {{eq:Highwall inter-ramp angle}} |
+Moving away from the pit, $s$ rises at the inter-ramp angle; $z_{bench}$ rises at the face angle for $h / \tan\alpha_{face}$ metres and then stays flat for the berm width, because $h/\tan\theta_{HiW} = h/\tan\alpha_{face} + b$. Since $z_{bench} \ge s$, the toes sit on the inter-ramp line and the top crest is one berm inside it. The result is capped by the topo.
+:::
+
+## Totals of the bench design {#benchtally}
+kw: totals tally fine grid like for like LG same tally
+
+:::eq Bench design totals
+$$V = \sum_x \sum_{b} A_x\, \ell_{x,b},\qquad V_c = \sum_x \sum_b A_x\, \ell^{coal}_{x,b},\qquad \text{Value} = \sum_x \sum_b \Big(\frac{v_0(b)}{V(b)} A_x \ell_{x,b} + \frac{\partial v}{\partial V_c}(b)\, A_x \ell^{coal}_{x,b}\Big)$$
+| $A_x$ | area of a fine cell | m² | 5 m × 5 m |
+| $b$ | block of the LG column of the cell, at each bench | | |
+| $\ell_{x,b}$ | height of bench $b$ between the design surface and the topo at the cell | m | |
+| $\ell^{coal}_{x,b}$ | mineable coal in that height, from the interpolated seams at the cell (`coalAt`) | m | |
+| $v_0(b)$, $V(b)$ | value of block $b$ with its coal set to zero, and its volume | CAD, BCM | {{eq:Block value}} |
+| $\partial v / \partial V_c$ | value of one more BCM of coal in block $b$ | CAD/BCM | {{eq:Block value}} |
+The block value is linear in the rock and coal volumes at a given elevation, so this split is exact. Tonnes, ROM and clean coal follow from $V_c$ as in {{sec:tonnes}}.
+:::
+
+The seams and topo on the 5 m grid are interpolated between the model columns, while the LG blocks use one model column per block. To compare like with like, the pit table also shows **LG pit, same tally**: the LG block pit (its block floors and stairs) measured the same way. With seams and topo that are flat across the columns the two tallies of the LG pit are equal (tested).
 
 # Nested pit shells
 :: Step 2: pits at a range of prices, valued pit by pit with a best and worst case and their break-even prices.
