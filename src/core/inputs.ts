@@ -45,10 +45,30 @@ export const DEFAULT_INPUTS: Inputs = {
   discountRate: 0.08,
   plantCapacity: 5,
   fixedCost: 0,
+
+  uncReal: 20,
+  uncSeed: 1,
+  uncMapReal: 0,
+  sigmaZ0: 1,
+  sigmaZ500: 6,
+  sigmaT0: 0.05,
+  sigmaT500: 0.25,
+  sigmaDepth: 500,
+  rangeStrike: 400,
+  rangeDip: 200,
 };
 
+export const UNC_KEYS: (keyof Inputs)[] = ['uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip'];
+
+/** HW elevation sigma presets (m at topo, m at the reference depth). Assumptions agreed with the user 2026-12-14, not measured. */
+export const SIGMA_PRESETS: { name: string; z0: number; z500: number }[] = [
+  { name: 'Low', z0: 0.5, z500: 3 },
+  { name: 'Mid', z0: 1, z500: 6 },
+  { name: 'High', z0: 2, z500: 12 },
+];
+
 /** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
-export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity'];
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip'];
 export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost'];
 
 export interface Field {
@@ -124,6 +144,21 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
       { k: 'discountRate', label: 'Discount rate', unit: 'per year', step: 0.01, help: 'For the best / worst case discounted value of each shell (0.08 = 8%).' },
       { k: 'plantCapacity', label: 'Plant capacity', unit: 'Mt clean / yr', step: 0.5, help: 'Clean coal per year. Sets how many years each shell takes in the best / worst case. No limit on waste BCM yet.' },
       { k: 'fixedCost', label: 'Fixed cost', unit: 'CAD M / yr', step: 50, help: 'Overheads paid every year the pit is mined, whatever is moved (not already in the unit costs above). Taken off the best / worst case for each year of the pit life; does not change the shells.' },
+    ],
+  },
+  {
+    title: 'Geological uncertainty (step 3)',
+    fields: [
+      { k: 'uncReal', label: 'Realisations', unit: 'count', min: 1, help: 'Number of seam realisations. More = steadier P10 / P90, slower (each one about 1 s).' },
+      { k: 'uncSeed', label: 'Random seed', unit: '', help: 'Same seed = same realisations, so runs can be compared.' },
+      { k: 'uncMapReal', label: 'LG runs for the probability map', unit: 'count', min: 0, help: 'Stage C: this many realisations also get their own LG pit (one LG run each). 0 = off.' },
+      { k: 'sigmaZ0', label: 'HW elevation σ at topo', unit: 'm', step: 0.5, help: 'Standard deviation of the seam HW elevation error right under topo. Assumption (no geology data yet); presets Low / Mid / High on the Uncertainty tab.' },
+      { k: 'sigmaZ500', label: 'HW elevation σ at reference depth', unit: 'm', step: 0.5, help: 'Standard deviation of the HW elevation error at the reference depth. Grows linearly from the value at topo. Assumption.' },
+      { k: 'sigmaT0', label: 'Thickness σ at topo', unit: 'fraction', step: 0.01, help: 'Standard deviation of the seam thickness error, as a fraction of the thickness. 0.05 = ±5% (1σ). Assumption from GSC 88-21 ±10% (measured) read as 2σ.' },
+      { k: 'sigmaT500', label: 'Thickness σ at reference depth', unit: 'fraction', step: 0.01, help: 'Thickness error at the reference depth. 0.25 = GSC 88-21 inferred ±50% read as 2σ. Assumption.' },
+      { k: 'sigmaDepth', label: 'Reference depth', unit: 'm', step: 50, help: 'σ grows linearly from topo to this depth below topo, and stays constant deeper.' },
+      { k: 'rangeStrike', label: 'Variogram range along strike', unit: 'm', step: 50, help: 'Distance along strike over which the errors are correlated (spherical variogram). Assumption from the GSC 88-21 complex geology hole spacing.' },
+      { k: 'rangeDip', label: 'Variogram range along dip', unit: 'm', step: 50, help: 'Distance across strike (along dip) over which the errors are correlated. Assumption.' },
     ],
   },
 ];

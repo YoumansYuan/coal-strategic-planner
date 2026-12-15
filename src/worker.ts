@@ -4,7 +4,8 @@ import { runLg, pitSurface, section, type LgResult } from './core/lg';
 import { blockValue, plantDistance } from './core/blocks';
 import type { Deposit, Inputs } from './core/types';
 import { runShells, type ShellResult } from './core/shells';
-import { NOT_LG_KEYS } from './core/inputs';
+import { NOT_LG_KEYS, SHELL_KEYS } from './core/inputs';
+import { fields, realCoal, runUncertainty, uncContext, type UncContext } from './core/stochastic';
 import type { PitLimit } from './core/limit';
 
 /** What the LG pit depends on: inputs except the shell / display ones, and the boundary. */
@@ -15,6 +16,9 @@ let dep: Deposit | null = null;
 let depName = '';
 let last: { r: LgResult; inp: Inputs; key: string } | null = null;
 let shells: ShellResult | null = null;
+let shellsKey = '';
+let unc: { ctx: UncContext; key: string } | null = null;
+const shKey = (inp: Inputs, limit: PitLimit | null) => lgKey(inp, limit) + JSON.stringify(SHELL_KEYS.map((k) => inp[k]));
 
 function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
   const model = m.model as SiteModel | undefined;
@@ -28,6 +32,7 @@ function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
   const r = runLg(dep, inp, (text) => postMessage({ type: 'progress', text }), m.limit ?? null);
   last = { r, inp, key: lgKey(inp, m.limit ?? null) };
   shells = null;
+  unc = null;
   const g = r.dep.grid;
   const ncol = g.nx * g.ny;
   // plan map: 0 none, 1 design only, 2 LG only, 3 both (per column, any block)
@@ -58,8 +63,29 @@ self.onmessage = (e: MessageEvent) => {
       shells = null;
       const sr = runShells(last!.r, inp, (text) => postMessage({ type: 'progress', text }));
       shells = sr;
+      shellsKey = shKey(inp, m.limit ?? null);
       const { shellOf: _s, ...rest } = sr;
       postMessage({ type: 'shells', res: rest });
+    } else if (m.type === 'unc') {
+      const inp = m.inp as Inputs;
+      const lim = m.limit ?? null;
+      if (!last || last.key !== lgKey(inp, lim)) lgRun(m);
+      if (!shells || shellsKey !== shKey(inp, lim)) {
+        const sr = runShells(last!.r, inp, (text) => postMessage({ type: 'progress', text: `Nested shells first: ${text}` }));
+        shells = sr;
+        shellsKey = shKey(inp, lim);
+        const { shellOf: _s, ...rest } = sr;
+        postMessage({ type: 'shells', res: rest, quiet: true });
+      }
+      const u = runUncertainty(last!.r, shells, inp, inp.uncMapReal, (text) => postMessage({ type: 'progress', text }));
+      unc = { ctx: uncContext(last!.r, inp), key: JSON.stringify(inp) };
+      postMessage({ type: 'unc', res: u });
+    } else if (m.type === 'uncMap') {
+      if (!unc) return;
+      const g = unc.ctx.r.dep.grid;
+      const per = { shift: new Float32Array(g.nx * g.ny), dThk: new Float32Array(g.nx * g.ny) };
+      realCoal(unc.ctx, fields(unc.ctx, m.k as number), per);
+      postMessage({ type: 'uncMap', k: m.k, ...per });
     } else if (m.type === 'section') {
       if (!last) return;
       postMessage({ type: 'section', sec: section(last.r, m.axis, m.index, shells?.shellOf) });

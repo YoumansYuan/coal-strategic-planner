@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Inputs } from '../core/types';
-import { DEFAULT_INPUTS, NOT_LG_KEYS, SHELL_KEYS } from '../core/inputs';
+import { DEFAULT_INPUTS, NOT_LG_KEYS, SHELL_KEYS, UNC_KEYS } from '../core/inputs';
+import type { UncResult } from '../core/stochastic';
+import { UncertaintyPanel } from './UncertaintyPanel';
 import { countBlocks } from '../core/blocks';
 import { estimateSeconds } from '../core/lg';
 import { depositFromSite } from '../core/siteModel';
@@ -15,9 +17,10 @@ import { fmtTime } from './format';
 import type { PitLimit } from '../core/limit';
 import PlannerWorker from '../worker.ts?worker&inline';
 
-type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'example' | 'method';
+type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'unc' | 'example' | 'method';
 const lgPart = (i: Inputs) => JSON.stringify(Object.fromEntries(Object.entries(i).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))));
 const shellPart = (i: Inputs) => lgPart(i) + JSON.stringify(SHELL_KEYS.map((k) => i[k]));
+const uncPart = (i: Inputs) => shellPart(i) + JSON.stringify(UNC_KEYS.map((k) => i[k]));
 const KEY = 'csp.inputs.v2';
 const SCALE_KEY = 'csp.timeScale';
 const limitKey = (site?: LoadedSite | null) => `csp.limit.${site ? site.model.name : 'none'}`;
@@ -58,12 +61,16 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [shRes, setShRes] = useState<ShellSummary | null>(null);
   const [shInp, setShInp] = useState<Inputs | null>(null);
   const [shLimit, setShLimit] = useState<PitLimit | null>(null);
+  const [uRes, setURes] = useState<UncResult | null>(null);
+  const [uInp, setUInp] = useState<Inputs | null>(null);
+  const [uLimit, setULimit] = useState<PitLimit | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [scale, setScale] = useState(() => Number(localStorage.getItem(SCALE_KEY)) || 1.3);
   const worker = useRef<Worker | null>(null);
   const listeners = useRef(new Set<(m: { type: string; [k: string]: unknown }) => void>());
   const started = useRef(0);
   const estRef = useRef(0);
+  const cntRef = useRef(1);
 
   useEffect(() => {
     try { localStorage.setItem(inputsKey(site), JSON.stringify(inp)); } catch { /* ignore */ }
@@ -92,6 +99,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
       setLimit(loadLimit(s));
       setRes(null);
       setShRes(null);
+      setURes(null);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
 
@@ -110,9 +118,15 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
             setScale(s);
             try { localStorage.setItem(SCALE_KEY, String(s)); } catch { /* ignore */ }
           }
+        } else if (m.type === 'unc') {
+          setURes(m.res);
+          setBusy(null);
+          const t = m.res.times as UncResult['times'];
+          const per = (t.fields + t.coal + t.eval) / 1000 / Math.max(1, m.res.p.n);
+          try { localStorage.setItem('csp.uncPer', String(per / Math.max(0.1, cntRef.current / 889e3))); } catch { /* ignore */ }
         } else if (m.type === 'shells') {
           setShRes(m.res);
-          setBusy(null);
+          if (!m.quiet) setBusy(null);
           const t = m.res.times as { solve: number; npv: number };
           const secs = (t.solve + t.npv) / 1000;
           if (estRef.current > 0 && secs > 3) {
@@ -154,6 +168,24 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     setShLimit(limit);
     getWorker().postMessage({ type: 'shells', model: site.model, inp, limit });
   };
+  const runUnc = () => {
+    if (!site) return;
+    setError(null);
+    setBusy('Starting');
+    if (!res || !runInp || lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit)) {
+      setRunInp(inp);
+      setRunLimit(limit);
+    }
+    if (!shRes || !shInp || shellPart(shInp) !== shellPart(inp) || JSON.stringify(shLimit) !== JSON.stringify(limit)) {
+      setShInp(inp);
+      setShLimit(limit);
+    }
+    estRef.current = 0;
+    cntRef.current = count?.blocks ?? 1;
+    setUInp(inp);
+    setULimit(limit);
+    getWorker().postMessage({ type: 'unc', model: site.model, inp, limit });
+  };
   const ask = (msg: object) => getWorker().postMessage(msg);
   const subscribe = (fn: (m: { type: string; [k: string]: unknown }) => void) => {
     listeners.current.add(fn);
@@ -161,9 +193,12 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   };
   const lgSurf = useMemo(() => (res ? { grid: res.grid, z: res.surface } : undefined), [res]);
   const stale = !!res && !!runInp && (lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit));
+  const uStale = !!uRes && !!uInp && (uncPart(uInp) !== uncPart(inp) || JSON.stringify(uLimit) !== JSON.stringify(limit));
+  // uncertainty run time: per realisation (learned, per 889k blocks, about 0.45 s in a browser) + one LG solve (Stage B) + one per map run
+  const uncPer = (Number(localStorage.getItem('csp.uncPer')) || 0.45) * ((count?.blocks ?? 0) / 889e3);
   const shStale = !!shRes && !!shInp && (shellPart(shInp) !== shellPart(inp) || JSON.stringify(shLimit) !== JSON.stringify(limit));
 
-  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['example', 'Check example'], ['method', 'Methodology']];
+  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['unc', 'Uncertainty'], ['example', 'Check example'], ['method', 'Methodology']];
   return (
     <>
       <header className="top">
@@ -204,6 +239,14 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         )}
         {tab === 'shells' && (site
           ? <ShellsPanel sh={shStale && busy ? null : shRes} lg={res} inp={inp} shInp={shInp} stale={shStale} limit={shLimit ?? limit} wasteDensity={inp.wasteDensity} run={runShells} busy={busy} runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * shellFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} ask={ask} subscribe={subscribe} />
+          : <div className="card">Load a site model on the Data tab first.</div>)}
+        {tab === 'unc' && (site
+          ? (() => {
+            const needLg = stale || !res, needSh = needLg || shStale || !shRes;
+            const tot = (needLg ? est : 0) + (needSh ? est * shellFactor : 0) + inp.uncReal * uncPer + est * (1 + inp.uncMapReal);
+            const info = count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · ${inp.uncReal} realisations${inp.uncMapReal ? ` + ${inp.uncMapReal} LG runs` : ''} · about ${fmtTime(tot)}${needSh ? (needLg ? ' incl. LG and shells' : ' incl. the shells') : ''}` : '';
+            return <UncertaintyPanel res={uStale && busy ? null : uRes} inp={inp} setInp={setInp} uInp={uInp} stale={uStale} run={runUnc} busy={busy} runInfo={info} grid={res?.grid ?? null} limit={uLimit ?? limit} ask={ask} subscribe={subscribe} />;
+          })()
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'example' && <ExamplePanel />}
         {tab === 'method' && <Methodology />}

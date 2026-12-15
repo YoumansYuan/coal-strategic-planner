@@ -640,6 +640,144 @@ $$P_{BE,NPV}(s) = \frac{\sum_q k_{b_q} / (1+i)^{y_q} + PV_{fixed}(s)}{F \sum_q C
 The price at which that case's NPV is zero. The years are kept fixed when the price changes (the clock is clean coal, not money), which is why it is a single division. The pit itself is also kept: these are the break-evens of **this** pit, not of the pit that the break-even price would give.
 :::
 
+# Geological uncertainty
+:: Step 3: seam realisations, and what they do to the LG pit, the design pit and the nested shells (413 risk analysis).
+
+## Why and what {#uncwhy}
+kw: stochastic uncertainty realisations simulation risk analysis seam model exploration
+
+Code: `src/core/stochastic.ts` (`FieldGen`, `fields`, `realCoal`, `valueParts`, `runUncertainty`), `src/ui/UncertaintyPanel.tsx` · geological uncertainty in traditional design, risk analysis of a fixed design [@M413, L4 and L7]
+
+The seam model comes from exploration holes only, so it is uncertain, more so at depth. A **realisation** is one possible version of the seams: every seam interval is moved up or down and made thicker or thinner by random errors with a set size and spatial continuity. Many equally likely realisations show how much the pit numbers can move.
+
+:::steps
+Stage A :: Keep each pit as it is (LG pit, design pit, every nested shell) and value it on every realisation: P10 / P50 / P90 of clean coal, value and NPV. This is the risk analysis of a traditional design [@M413, L7].
+Stage B :: One LG run on the expected block value (average over the realisations), compared with the base LG pit.
+Stage C (optional) :: One LG run on each of the first $N_C$ realisations: the share of realisations in which each column is mined.
+:::
+
+:::warn
+No hole coordinates or geology error numbers are used yet. Every σ and range below is an **assumption** (shown as such in the app); the Low / Mid / High HW presets are there to see how much the answer depends on them.
+:::
+
+## Errors grow with depth {#uncdepth}
+kw: sigma standard deviation depth partial conditioning collar topo
+
+The holes are collared on topo, so the model is best right under topo and gets worse with depth. Without hole coordinates the simulation is not conditioned to holes; instead σ grows with depth below topo ("partial conditioning by depth").
+
+:::eq Error size by depth [@GSC88]
+$$\sigma(d) = \sigma_0 + (\sigma_{D} - \sigma_0)\,\min\!\Big(1, \frac{\max(0, d)}{D}\Big),\qquad d = z_{topo}(c) - z_{HW}$$
+| $d$ | depth of the seam's HW below topo in column $c$ | m | {{eq:Seam intervals from the crossings}} |
+| $\sigma_0, \sigma_D$ | standard deviation at topo and at the reference depth: HW elevation (m) or thickness (fraction) | m or – | Inputs: HW elevation σ at topo / at reference depth; Thickness σ at topo / at reference depth |
+| $D$ | reference depth; σ is constant below it | m | Inputs: Reference depth |
+Thickness σ: 5% at topo to 25% at depth by default, from the GSC quantity estimates of ±10% (measured) and ±50% (inferred) read as 2σ (the paper gives no σ; this reading is an assumption). HW elevation presets (assumed): Low 0.5 → 3 m, Mid 1 → 6 m, High 2 → 12 m.
+:::
+
+## Spatial continuity (variogram) {#uncvario}
+kw: variogram spherical range anisotropy strike dip correlation
+
+Neighbouring columns have similar errors. The errors are Gaussian random fields with a spherical correlation, longer along strike than along dip.
+
+:::eq Spherical correlation [@GSC88]
+$$\rho(h) = \begin{cases} 1 - \tfrac32 h + \tfrac12 h^3 & h < 1 \\ 0 & h \ge 1 \end{cases},\qquad h = \sqrt{\Big(\frac{u}{a_S}\Big)^2 + \Big(\frac{w}{a_D}\Big)^2}$$
+| $u, w$ | separation of two columns along strike and along dip | m | |
+| $a_S, a_D$ | range along strike and along dip | m | Inputs: Variogram range along strike / along dip |
+| $h$ | normalised separation | – | |
+Defaults 400 m along strike and 200 m along dip, an **assumption** taken from the hole spacing of complex geology in GSC 88-21 Table 5 (100 to 400 m along a section, 150 to 600 m between sections).
+:::
+
+:::eq Strike direction
+$$\theta_{dip} = \operatorname{atan2}\Big(\sum_c \sin\delta_c \sin\alpha_c,\ \sum_c \sin\delta_c \cos\alpha_c\Big),\qquad \theta_{strike} = \theta_{dip} + 90°$$
+| $\delta_c, \alpha_c$ | local dip and dip direction of column $c$ | ° | {{eq:Dip and dip direction}} |
+| $\theta_{dip}$ | mean dip direction, each column weighted by $\sin\delta_c$ | ° from north | |
+The app also shows how consistent the dip direction is: $R = \lvert \sum_c \sin\delta_c\,(\sin\alpha_c, \cos\alpha_c)\rvert / \sum_c \sin\delta_c$ (1 = every column dips the same way).
+:::
+
+## Simulating the fields {#uncfft}
+kw: circulant embedding FFT Gaussian random field simulation seed
+
+The fields cover the box of columns that hold coal. Each field has mean 0 and variance 1 and is scaled by σ later. The normal random numbers come from a seeded uniform generator by the Box-Muller method [@BM58].
+
+:::eq Circulant embedding [@DN97]
+$$\lambda = \operatorname{FFT}_2(\rho_{per}),\qquad Y = \operatorname{FFT}_2\Big(\sqrt{\lambda^+ / (M\,\bar\rho)} \odot (\xi_1 + i\,\xi_2)\Big),\qquad Z_1 = \operatorname{Re}\,Y,\ Z_2 = \operatorname{Im}\,Y$$
+| $\rho_{per}$ | the correlation laid on a periodic $m_1 \times m_2$ grid, at least one range larger than the box each way (powers of 2) | – | {{eq:Spherical correlation}} |
+| $M$ | $m_1 m_2$ | – | |
+| $\lambda^+$ | eigenvalues with negative ones set to 0 (the app shows the share removed) | – | |
+| $\bar\rho$ | $\sum \lambda^+ / M$, so the fields keep variance 1 | – | |
+| $\xi_1, \xi_2$ | independent standard normal numbers (seeded generator, Box-Muller) | – | Inputs: Random seed |
+| $Z_1, Z_2$ | two independent fields, cut to the box | – | |
+Realisation $k$ uses its own stream of random numbers from the seed, so the same seed always gives the same realisations.
+:::
+
+## A seam realisation {#uncseam}
+kw: realisation HW shift thickness error seam interval perturbation
+
+Each realisation draws one HW field $Z$ (shared by all seams, so the seams in a column move together) and one thickness field $E_s$ per seam.
+
+:::eq! Perturbed seam interval
+$$z'_{HW} = \min\big(z_{topo},\ z_{HW} + \sigma_z(d)\,Z(c)\big),\qquad t' = \max\big(0,\ t\,(1 + \sigma_t(d)\,E_s(c))\big),\qquad z'_{FW} = z_{HW} + \sigma_z(d)\,Z(c) - t'$$
+| $z_{HW}, z_{FW}$ | HW and FW of one interval of seam $s$ in column $c$ (HW clipped to topo) | m | {{eq:Seam intervals from the crossings}} |
+| $t$ | thickness $z_{HW} - z_{FW}$ | m | |
+| $\sigma_z, \sigma_t$ | HW elevation σ (m) and thickness σ (fraction) at the depth of this interval | | {{eq:Error size by depth}} |
+| $Z, E_s$ | unit fields of this realisation | – | {{eq:Circulant embedding}} |
+Then the coal per block is made exactly as in {{eq:Coal volume of a block}}: overlap of the new intervals with each block, intervals thinner than the min mineable thickness count as waste, and a block holds at most its own volume. Coal pushed below the lowest block of the model or above topo is lost. With σ = 0 the base model comes back exactly (tested).
+:::
+
+## Value on a realisation {#uncvalue}
+kw: block value linear coal expected block value
+
+Every term of {{eq:Block value}} is either a fixed amount per block or proportional to the block's coal, so a realisation only changes the coal:
+
+:::eq Block value is linear in coal
+$$v_b^{(k)} = v_b^0 + \Delta v_b\,Q_b^{(k)},\qquad C_b^{(k)} = \kappa\,Q_b^{(k)},\qquad \kappa = \frac{\rho_c\,r\,Y}{1 - \text{dil}}$$
+| $Q_b^{(k)}$ | coal BCM of block $b$ in realisation $k$ | BCM | {{eq:Perturbed seam interval}} |
+| $v_b^0$ | value of the block with no coal (mining and waste haul) | CAD | {{eq:Block value}} |
+| $\Delta v_b$ | value of one more BCM of coal in this block | CAD/BCM | {{eq:Block value}} |
+| $\rho_c, r, Y, \text{dil}$ | coal density, recovery, yield, dilution | | Inputs: Coal |
+| $C_b^{(k)}$ | clean coal of block $b$ in realisation $k$ | t | {{eq:Coal tonnes}} |
+:::
+
+## Stage A: fixed pits {#uncstagea}
+kw: stage A risk analysis P10 P50 P90 percentile fixed pit design pit shells
+
+The LG pit, the design pit and each nested shell keep their blocks. For each realisation the app sums clean coal and value over the pit and computes the NPV on the clean coal clock ({{eq:Discounted value on the clean coal clock}}) with the realisation's clean coal: bench by bench (worst case order) for the LG, design and Stage B pits; best and worst case for the shells ({{sec:bestworst}}). The fixed cost is taken off as in {{eq:Discounted fixed cost}}.
+
+:::eq Percentiles
+$$P_q = x_{(\lfloor j \rfloor)} + (j - \lfloor j \rfloor)\big(x_{(\lceil j \rceil)} - x_{(\lfloor j \rfloor)}\big),\qquad j = \frac{q}{100}(N - 1)$$
+| $x_{(0)} \le \dots \le x_{(N-1)}$ | the $N$ realisation values, sorted | | |
+| $q$ | 10, 50 or 90 | % | |
+P10 = 10% of the realisations are below. With 20 realisations P10 and P90 sit between the 2nd and 3rd lowest and highest values, so they move a little with the seed.
+:::
+
+## Stage B: LG on the expected block value {#uncstageb}
+kw: stage B expected value pit E-type average coal
+
+:::eq Expected block value [@M413, L7]
+$$\bar v_b = \frac1N \sum_{k=1}^{N} v_b^{(k)} = v_b^0 + \Delta v_b\,\bar Q_b,\qquad \bar Q_b = \frac1N \sum_k Q_b^{(k)}$$
+| $N$ | number of realisations | – | Inputs: Realisations |
+The LG pit of $\bar v_b$ ({{sec:closure}}, same slopes and forbidden blocks) is compared with the base LG pit, and valued on every realisation like the Stage A pits. Because the value is linear in coal, this pit equals the LG pit of the average coal; it differs from the base pit only where the average coal differs from the base model (clipping at topo, the min mineable thickness, coal leaving the model).
+:::
+
+## Stage C: probability that a column is mined {#uncstagec}
+kw: stage C probability map LG per realisation perfect information
+
+:::eq Probability that a column is mined
+$$p(c) = \frac{1}{N_C}\,\#\{\,k \le N_C : \text{the LG pit of } v^{(k)} \text{ mines a block of column } c\,\}$$
+| $N_C$ | realisations with their own LG run | – | Inputs: LG runs for the probability map |
+Each of these pits is fitted to its own realisation (perfect information), so their values are higher than one pit can reach on average; they show how far the best pit moves, not a value to plan on.
+:::
+
+:::eq Pit floor range
+$$\Delta z_{floor}(c) = \max_{k \le N_C} z^{(k)}_{floor}(c) - \min_{k \le N_C} z^{(k)}_{floor}(c)$$
+| $z^{(k)}_{floor}(c)$ | floor of column $c$ in the LG pit of realisation $k$ (toe of the lowest mined block; topo if that pit does not mine the column) | m | {{eq:Pit floor}} |
+Shown for the columns that at least one of these pits mines. When the pit limit boundary holds the outline, the pits differ in depth rather than in outline, and this map shows where.
+:::
+
+## Run time {#uncruntime}
+kw: run time uncertainty speed
+
+One realisation (fields, coal per block, valuing every pit and shell) takes well under a second; Stage B is one LG solve and Stage C one LG solve per map run. The estimate next to the button adds: the LG and shells if they are out of date, $N \times$ the time per realisation (learned in this browser, scaled by the block count) and $(1 + N_C)$ LG run-time estimates ({{eq:Run-time estimate}}).
+
 # Run time and display
 :: How long a run takes, and how the pit is drawn.
 
@@ -682,6 +820,7 @@ kw: limitations assumptions not included
 
 :::warn
 * No phases or schedule yet; the best and worst case only bracket the value of each shell.
+* Geological uncertainty: unconditional simulation (no hole coordinates); every σ and range is an assumption until geology gives real numbers. Only seam position and thickness vary; coal quality, yield, faults and price do not.
 * The clock is the plant capacity only; there is no BCM (fleet) limit. The fixed cost is in the best / worst case, not in the shells or the LG pit.
 * Haul is a lift by benches to the plant or dump elevation plus a flat leg; real ramps, pit exits and dump lifts are not designed.
 * Blocks are whole benches; the design shell is compared at block mid-height.
@@ -696,7 +835,7 @@ kw: limitations assumptions not included
 kw: references sources courses papers
 
 :::refs
-M413: McGill University, MIME 413 *Strategic Mine Planning under Uncertainty* (Fall 2025): lecture 3 (pit optimisation, nested pits, pit-by-pit, best and worst case) and course notes Appendix C (block economic value, Lerchs-Grossmann, arc chaining).
+M413: McGill University, MIME 413 *Strategic Mine Planning under Uncertainty* (Fall 2025): lecture 3 (pit optimisation, nested pits, pit-by-pit, best and worst case), lecture 4 (geological uncertainty and risk in traditional design, notes chapter 10.2), lecture 7 (expected block value example; risk analysis of a traditional design, P10 / P50 / P90) and course notes Appendix C (block economic value, Lerchs-Grossmann, arc chaining).
 GSC88: Hughes, J. D., Klatzel-Mudry, L. & Nikols, D. J. (1989). *A standardized coal resource/reserve reporting system for Canada*. Geological Survey of Canada, Paper 88-21.
 M329: McGill University, MIME 329 *Mining Geology* (Fall 2024): coal resources, block-and-strip estimation after GSC Paper 88-21.
 M419: McGill University, MIME 419 *Surface Mining* (Summer 2025): bench geometry and slope angles, pit limits by maximum flow.
@@ -705,5 +844,7 @@ PICARD76: Picard, J.-C. (1976). Maximal closure of a graph and applications to c
 LG65: Lerchs, H. & Grossmann, I. F. (1965). Optimum design of open-pit mines. *Transactions, Canadian Institute of Mining and Metallurgy*, 68, 17–24.
 GT88: Goldberg, A. V. & Tarjan, R. E. (1988). A new approach to the maximum-flow problem. *Journal of the ACM*, 35(4), 921–940.
 CG97: Cherkassky, B. V. & Goldberg, A. V. (1997). On implementing the push-relabel method for the maximum flow problem. *Algorithmica*, 19(4), 390–410.
+DN97: Dietrich, C. R. & Newsam, G. N. (1997). Fast and exact simulation of stationary Gaussian processes through circulant embedding of the covariance matrix. *SIAM Journal on Scientific Computing*, 18(4), 1088–1107.
+BM58: Box, G. E. P. & Muller, M. E. (1958). A note on the generation of random normal deviates. *The Annals of Mathematical Statistics*, 29(2), 610–611.
 DINIC70: Dinic, E. A. (1970). Algorithm for solution of a problem of maximum flow in networks with power estimation. *Soviet Mathematics Doklady*, 11, 1277–1280.
 :::

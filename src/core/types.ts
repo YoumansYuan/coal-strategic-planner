@@ -84,6 +84,17 @@ export interface Inputs {
   discountRate: number; // per year, fraction
   plantCapacity: number; // Mt clean coal per year (sets the time in best / worst case)
   fixedCost: number; // CAD M per year while the pit is mined (best / worst case only)
+  // --- geological uncertainty (step 3) ---
+  uncReal: number; // number of seam realisations
+  uncSeed: number; // random seed (same seed = same realisations)
+  uncMapReal: number; // realisations that also get their own LG run (Stage C probability map), 0 = off
+  sigmaZ0: number; // m, HW elevation standard deviation at topo
+  sigmaZ500: number; // m, HW elevation standard deviation at the reference depth
+  sigmaT0: number; // fraction, seam thickness standard deviation at topo
+  sigmaT500: number; // fraction, at the reference depth
+  sigmaDepth: number; // m, reference depth (sigma grows linearly to it, constant below)
+  rangeStrike: number; // m, variogram range along strike
+  rangeDip: number; // m, variogram range along dip
 }
 
 /** Block = one column x one bench slab, clipped by topography. */
