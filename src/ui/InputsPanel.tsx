@@ -118,7 +118,7 @@ function LimitCard({ limit, setLimit, grid, siteLimit }: { limit: PitLimit | nul
 function SlopeNote({ inp }: { inp: Inputs }) {
   const hw = hwAngle(inp);
   const cov = useMemo(() => {
-    const fw = Math.max(2.5, Math.floor(Math.min(inp.fwMaxAngle, hw) / 2.5) * 2.5);
+    const fw = Math.max(2.5, Math.floor(Math.min(inp.fwMaxAngle, hw) / 2.5) * 2.5); // steepest blast footwall
     return {
       hw: coneCoverage(hw, { fw: null, upDipAz: 0 }, inp.benchHeight, inp.blockSize, inp.slopeLevels, 60),
       fw: fw < hw ? coneCoverage(hw, { fw, upDipAz: 0 }, inp.benchHeight, inp.blockSize, inp.slopeLevels, 60) : NaN,
@@ -129,7 +129,7 @@ function SlopeNote({ inp }: { inp: Inputs }) {
   const low = cov.hw < 0.985 || cov.fw < 0.985;
   return (
     <p className="muted">
-      Highwall inter-ramp angle = atan(h / (h / tan(face) + bench)) = <b>{hw.toFixed(1)}°</b>. FW = min(local bedding dip, {inp.fwMaxAngle}°) on walls that face down-dip, where bedding dips at least {inp.fwMinAngle}°.
+      Highwall inter-ramp angle = atan(h / (h / tan(face) + bench)) = <b>{hw.toFixed(1)}°</b>. Walls that face down-dip follow the bedding (blast footwall, FW = local dip) where the beds dip {inp.fwMinAngle}° to {inp.fwMaxAngle}°; flatter or steeper beds get the highwall.
       <br />Cone coverage 60 benches (900 m at 15 m benches) up at {inp.blockSize} m blocks, {inp.slopeLevels}-bench pattern: highwall <b style={{ color: cov.hw < 0.985 ? 'var(--bad)' : undefined }}>{pc(cov.hw)}</b>{Number.isFinite(cov.fw) && <>, footwall {cov.fwAngle}° <b style={{ color: cov.fw < 0.985 ? 'var(--bad)' : undefined }}>{pc(cov.fw)}</b></>} of the target cone{low ? ' — the walls come out steeper than set; raise the slope pattern depth.' : '.'}
     </p>
   );

@@ -14,6 +14,7 @@ export const DEFAULT_INPUTS: Inputs = {
   hwBermWidth: 10,
   fwMaxAngle: 30,
   fwMinAngle: 15,
+  floorMaxDip: 7,
   slopeLevels: 30,
 
   coalDensity: 1.35,
@@ -96,7 +97,8 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
     fields: [
       { k: 'hwFaceAngle', label: 'Highwall bench face angle', unit: '°', help: 'Bench face angle on the highwall and end walls (every wall that is not a footwall).' },
       { k: 'hwBermWidth', label: 'Highwall safety bench', unit: 'm', help: 'Safety bench (berm) width left on every bench of the highwall and end walls.' },
-      { k: 'fwMaxAngle', label: 'FW angle limit', unit: '°', step: 0.1, help: 'Blasted footwall inter-ramp angle limit. FW angle = min(local bedding dip, this limit), on walls that face down-dip.' },
+      { k: 'fwMaxAngle', label: 'Blast footwall max dip', unit: '°', step: 0.1, help: 'Walls facing down-dip follow the bedding (blast footwall, FW angle = local dip) where the beds dip from the FW rule dip up to this. Steeper beds get the benched highwall.' },
+      { k: 'floorMaxDip', label: 'Pit floor max dip', unit: '°', step: 0.5, help: 'Bench design only: pit bottom on the seam FW dipping up to this is labelled floor; steeper is labelled trench floor (coal taken by trench mining). Same surface either way: changes the labels and the floor / trench split, not the pit.' },
       { k: 'fwMinAngle', label: 'FW rule from dip', unit: '°', step: 0.5, help: 'The FW rule applies only where the local bedding dips at least this much; flatter beds cannot slide out of the wall, so the highwall angle is used. Confirm with geotech.' },
       { k: 'slopeLevels', label: 'Slope pattern depth', unit: 'benches', min: 1, help: 'Benches used to build each slope cone. Too few makes the walls steeper than set (the cone coverage below shows by how much); 30 is enough: on a real model the pit stopped changing from 30 benches up (12 left it about 2% too big). More = slower.' },
     ],

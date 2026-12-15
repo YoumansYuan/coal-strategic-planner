@@ -60,9 +60,9 @@ function runAuto() {
   if (!last || !dep) return;
   postMessage({ type: 'autoBusy' });
   auto = autoDesign(last.r, last.inp, dep, 5, last.limit);
-  const { grid, z, kind, stats, lgFine, area, times } = auto;
+  const { grid, z, kind, stats, lgFine, area, bottomClean, times } = auto;
   const zc = z.slice(), kc = kind.slice();
-  postMessage({ type: 'auto', res: { grid, z: zc, kind: kc, stats, lgFine, area, times } }, { transfer: [zc.buffer, kc.buffer] });
+  postMessage({ type: 'auto', res: { grid, z: zc, kind: kc, stats, lgFine, area, bottomClean, times } }, { transfer: [zc.buffer, kc.buffer] });
 }
 
 /** Bench design surface along a section (same orientation and units as SectionData positions). */

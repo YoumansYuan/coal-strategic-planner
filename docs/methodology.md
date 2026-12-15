@@ -52,7 +52,8 @@ Highwall / footwall (walls) :: The footwall is a pit wall that dips the same way
 Realisation :: One equally likely version of the seam model, made by adding random but spatially continuous errors to every seam.
 P10 / P50 / P90 :: The values that 10%, 50% and 90% of the realisations are below.
 Oxidised coal :: Weathered coal near the subcrop that cannot be sold; optional depth below topo, counted as waste.
-Blast footwall :: A footwall wall blasted to follow the bedding plane (no benches).
+Blast footwall :: A footwall wall blasted to follow the bedding plane (no benches), used where the beds dip up to the blast footwall max dip.
+Trench floor :: Pit bottom on a seam FW steeper than the pit floor max dip: the coal there is taken by trench mining.
 Bench design :: The automatic pit surface drawn from the LG pit (no ramps).
 :::
 
@@ -360,12 +361,13 @@ Each place gets its own dip, so the rule follows the folds.
 ## Footwall rule {#fw}
 kw: footwall FW angle bedding planar sliding undercut dip threshold
 
-A wall that dips the same way as the beds must not undercut them (planar sliding [@M330]). In a column where $\delta \ge \delta_{min}$ the footwall angle follows the dip; the up-dip direction is rounded to the nearest of 8 directions, $\phi_{up}' = 45° \cdot \operatorname{round}(\phi_{up} / 45°)$. Where $\delta < \delta_{min}$, or $\theta_{FW} \ge \theta_{HiW}$, the column uses $\theta_{HiW}$ in every direction.
+A wall that dips the same way as the beds must not undercut them (planar sliding [@M330]). In a column where the beds dip from $\delta_{min}$ up to $\delta_{max}$ the footwall is a **blast footwall**: it follows the bedding, so its angle is the dip. The up-dip direction is rounded to the nearest of 8 directions, $\phi_{up}' = 45° \cdot \operatorname{round}(\phi_{up} / 45°)$. Where $\delta < \delta_{min}$, or $\delta > \delta_{max}$, or $\theta_{FW} \ge \theta_{HiW}$, the column uses the benched highwall angle $\theta_{HiW}$ in every direction (user decision: beds steeper than $\delta_{max}$ are not followed; the wall is benched across them, which undercuts beds dipping between $\delta_{max}$ and $\theta_{HiW}$: to be checked by geotech).
 
 :::eq! Footwall angle [@M330]
-$$\theta_{FW} = \max\Big(2.5°,\ 2.5° \Big\lfloor \frac{\min(\delta,\ \theta_{FW,max})}{2.5°} \Big\rfloor\Big)$$
+$$\theta_{FW} = \max\Big(2.5°,\ 2.5° \Big\lfloor \frac{\delta}{2.5°} \Big\rfloor\Big)\quad\text{for}\ \delta_{min} \le \delta \le \delta_{max}$$
+| $\delta$ | local bedding dip of the column | ° | {{eq:Dip and dip direction}} |
 | $\delta_{min}$ | dip from which the FW rule applies (flatter beds can't slide out of the wall) | ° | Inputs: FW rule from dip |
-| $\theta_{FW,max}$ | steepest FW angle allowed | ° | Inputs: FW angle limit |
+| $\delta_{max}$ | steepest bedding a blast footwall follows; steeper beds get the highwall | ° | Inputs: Blast footwall max dip |
 | $\theta_{FW}$ | footwall angle of the column, rounded **down** to 2.5° (flatter = safer) | ° | |
 | $\phi_{up}'$ | up-dip direction rounded to 45° | ° | |
 The rounding keeps the number of different slope patterns small (each pattern is built once).
@@ -564,7 +566,8 @@ The LG pit is made of whole blocks, so its walls are stairs of block size (for e
 :::steps
 Floor :: In every LG column, the pit floor is the FW of the coal in its lowest mined bench (the coal footwall is kept), followed smoothly across the column. A column with no coal in its lowest bench keeps the bench floor.
 Walls :: From the floor up to the topo, the highest surface whose rise never exceeds the wall angle in that direction: the highwall angle, or the footwall angle up-dip where the footwall rule applies (same angles as the LG, {{sec:fw}}).
-Benches :: Where the highwall angle sets the wall, the smooth wall is turned into bench faces and flat berms between the bench toes. Where the footwall angle sets it, the wall stays a smooth bedding-plane wall (blast footwall).
+Wall types :: Each part of the surface that lies on a seam FW is named by its own dip: **floor** up to the pit floor max dip; steeper near the pit bottom **trench floor** (coal taken by trench mining); steeper higher up **blast footwall** up to the blast footwall max dip; steeper still **benched highwall**.
+Benches :: Highwall cells (set by the highwall angle, or a seam FW steeper than the blast footwall max dip) get bench faces and flat berms between the bench toes. Blast footwall stays a smooth bedding-plane wall.
 Totals :: The rock between this surface and the topo is measured cell by cell with the same block values.
 :::
 
@@ -621,12 +624,29 @@ $$L(x) = z_{topo}(x)\ \ \text{outside},\qquad L(y) = \max_{x}\big[\, L(x) - d(x,
 Settled from the highest cell down (Dijkstra). The floor is raised to $L$ before the wall rule, and the final surface (after the benches) is kept at or above $L$.
 :::
 
+## Floor, trench floor, blast footwall or highwall {#benchtypes}
+kw: floor trench trench mining blast footwall highwall pit floor max dip classification
+
+A cell that sits on the floor seam's FW ({{sec:benchfloor}}) is named by the dip of the surface there:
+
+:::eq Wall type of a cell on the seam FW
+$$\text{type} = \begin{cases}\text{floor} & \beta \le \beta_{fl}\\ \text{trench floor} & \beta > \beta_{fl},\ z_D - z_{low} \le h\\ \text{blast footwall} & \beta_{fl} < \beta \le \delta_{max},\ z_D - z_{low} > h\\ \text{benched highwall} & \beta > \delta_{max},\ z_D - z_{low} > h\end{cases}$$
+| $\beta$ | dip of the design surface at the cell, central differences over ±2 cells (±10 m) when those cells are on the seam FW too, else the local bedding dip of the LG column | ° | {{eq:Dip and dip direction}} |
+| $\beta_{fl}$ | pit floor max dip | ° | Inputs: Pit floor max dip |
+| $\delta_{max}$ | blast footwall max dip | ° | Inputs: Blast footwall max dip |
+| $z_{low}$ | lowest dug elevation within ±100 m (square window) | m | |
+| $h$ | bench height: within one bench of the local pit bottom counts as the pit bottom | m | Inputs: Bench height |
+Floor, trench floor and blast footwall are the same seam FW surface; the type only names it and splits the areas. A benched highwall cell is stepped with {{eq:Bench profile}} using its own dip $\beta$ in place of $\theta_{HiW}$, so the toes stay on the seam FW and the faces leave the small wedges above it.
+:::
+
+The pit table lists the area of each type and the clean coal in the bottom bench (one bench height above the surface) of the floor and trench floor cells, for an idea of how much coal is taken by trench mining.
+
 ## Benches on the highwall {#benchremap}
 kw: benches face angle berm toe crest remap staircase
 
 :::eq! Bench profile
 $$k = \Big\lfloor \frac{s - z_0}{h} \Big\rfloor,\qquad z_{bench}(s) = z_0 + k h + \min\Big(h,\ \big(s - z_0 - k h\big)\frac{\tan\alpha_{face}}{\tan\theta_{HiW}}\Big)$$
-| $s$ | smooth highwall elevation at the cell (from the wall rule, rising at $\tan\theta_{HiW}$ per metre) | m | {{eq:Wall rule}} |
+| $s$ | smooth highwall elevation at the cell (from the wall rule, rising at $\tan\theta_{HiW}$ per metre; on a too-steep seam FW, the FW rising at $\tan\beta$ and $\beta$ replaces $\theta_{HiW}$) | m | {{eq:Wall rule}} |
 | $z_0$ | a bench toe elevation; toes at $z_0 + k h$ | m | Inputs |
 | $\alpha_{face}$ | bench face angle | ° | Inputs: Highwall bench face angle |
 | $\theta_{HiW}$ | highwall inter-ramp angle | ° | {{eq:Highwall inter-ramp angle}} |

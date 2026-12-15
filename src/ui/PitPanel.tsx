@@ -14,7 +14,8 @@ export interface AutoSummary {
   kind: Uint8Array;
   stats: PitStats;
   lgFine: PitStats;
-  area: { floor: number; highwall: number; footwall: number };
+  area: { floor: number; trench: number; highwall: number; footwall: number };
+  bottomClean: { floor: number; trench: number };
   times: { surface: number; tally: number };
 }
 
@@ -118,6 +119,11 @@ export function PitPanel({ res, auto, autoBusy, inp, site, ask, subscribe, busy,
             {!auto && <tr><td colSpan={10} className="muted">{autoBusy ? '⏳ Building the bench design…' : <button className="btn" onClick={() => ask({ type: 'auto' })}>Build bench design</button>}</td></tr>}
           </tbody>
         </table>
+        {auto && (() => {
+          const km = (m2: number) => (m2 / 1e6).toFixed(2);
+          const tot = auto.area.floor + auto.area.trench + auto.area.highwall + auto.area.footwall;
+          return <p style={{ margin: '8px 0 0' }}>Bench design surface ({km(tot)} km² dug): floor ≤ {inp.floorMaxDip}° <b>{km(auto.area.floor)} km²</b> ({Mx(auto.bottomClean.floor)} Mt clean in its bottom bench) · trench floor &gt; {inp.floorMaxDip}° <b>{km(auto.area.trench)} km²</b> ({Mx(auto.bottomClean.trench)} Mt clean in its bottom bench, by trench mining) · blast footwall <b>{km(auto.area.footwall)} km²</b> · benched highwall <b>{km(auto.area.highwall)} km²</b>.</p>;
+        })()}
         <p className="muted" style={{ marginBottom: 0 }}>
           Value = sum of block values (revenue − selling − processing − mining − haul), no discounting, no fixed costs, no tax. Both pits are valued with the same blocks and inputs. The bench design rows are measured on a 5 m grid with the seams and topo interpolated between the site model columns, so compare the bench design with "LG pit, same tally" (blocks = volume / block volume).
           Run: {n0(res.counts.blocks)} blocks, {n0(res.counts.positive)} with positive value, {n0(res.counts.solved)} in their slope cones solved with {n0(res.counts.arcs)} precedence arcs;
@@ -163,7 +169,7 @@ export function PitPanel({ res, auto, autoBusy, inp, site, ask, subscribe, busy,
       <div className="card">
         <h2>3D: LG pit and bench design with seams, topo and the design shell</h2>
         <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} lgPit={lgSurf} dumps={limitLines} autoPit={auto ?? undefined} />
-        {auto && <div className="legend"><span><i style={{ background: 'rgb(92,92,97)' }} />bench design: floor on the coal FW</span><span><i style={{ background: 'rgb(217,158,97)' }} />benched highwall</span><span><i style={{ background: 'rgb(148,115,189)' }} />blast footwall (follows the beds)</span><span className="muted">Built in {fmtTime((auto.times.surface + auto.times.tally) / 1000)} · no ramps · LG pit layer off by default</span></div>}
+        {auto && <div className="legend"><span><i style={{ background: 'rgb(92,92,97)' }} />bench design: floor on the coal FW (≤ {inp.floorMaxDip}°)</span><span><i style={{ background: 'rgb(64,82,115)' }} />trench floor (coal FW steeper than {inp.floorMaxDip}°)</span><span><i style={{ background: 'rgb(217,158,97)' }} />benched highwall</span><span><i style={{ background: 'rgb(148,115,189)' }} />blast footwall (follows the beds, up to {inp.fwMaxAngle}°)</span><span className="muted">Built in {fmtTime((auto.times.surface + auto.times.tally) / 1000)} · no ramps · LG pit layer off by default</span></div>}
       </div>
     </div>
   );
@@ -472,7 +478,7 @@ function BlockPanel({ info, inp }: { info: BlockInfo | null; inp: Inputs }) {
     ['− Coal haul', `$${n0(v.coalHaulCost)}`, `${n0(minedBcm)} BCM × ${inp.truckCost} × ${n1(v.efhCoalKm, 2)}`],
     ['− Waste haul', `$${n0(v.wasteHaulCost)}`, `${n0(v.wasteBcm)} BCM × ${inp.truckCost} × ${n1(v.efhWasteKm, 2)}`],
     ['= Block value', `$${n0(v.value)}`, ''],
-    ['Slope here', Number.isNaN(info.fw) ? 'Highwall only' : `FW ${info.fw}°`, `local bedding dip ${n1(info.dip, 1)}° towards ${n0(info.dipAz)}°${Number.isNaN(info.fw) ? ` (< ${inp.fwMinAngle}°, highwall angle all round)` : `, FW angle on walls facing ${n0((info.upDip + 180) % 360)}°`} · ${info.arcs} arcs per block`],
+    ['Slope here', Number.isNaN(info.fw) ? 'Highwall only' : `FW ${info.fw}°`, `local bedding dip ${n1(info.dip, 1)}° towards ${n0(info.dipAz)}°${Number.isNaN(info.fw) ? ` (${info.dip > inp.fwMaxAngle ? `> ${inp.fwMaxAngle}°` : `< ${inp.fwMinAngle}°`}, highwall angle all round)` : `, FW angle on walls facing ${n0((info.upDip + 180) % 360)}°`} · ${info.arcs} arcs per block`],
   ];
   return (
     <div style={{ fontSize: 12.5 }}>

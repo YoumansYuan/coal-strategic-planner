@@ -51,7 +51,8 @@ export interface Inputs {
   // --- slopes ---
   hwFaceAngle: number; // deg, bench face angle (highwall / end walls)
   hwBermWidth: number; // m, safety bench width
-  fwMaxAngle: number; // deg, footwall inter-ramp angle limit (blasted FW, muck removed)
+  fwMaxAngle: number; // deg, steepest bedding dip a blast footwall follows; steeper beds get the highwall
+  floorMaxDip: number; // deg, bench design: pit floor on the seam FW up to this dip, steeper = trench floor (label only)
   fwMinAngle: number; // deg, lowest FW angle used where bedding is almost flat
   slopeLevels: number; // benches used to build each slope pattern
   // --- coal ---

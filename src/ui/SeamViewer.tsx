@@ -205,7 +205,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
       let nv = 0;
       for (let f = 0; f < N; f++) if (!Number.isNaN(autoPit.z[f])) vid[f] = nv++;
       const pos = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
-      const pal: Record<number, [number, number, number]> = { 1: [0.36, 0.36, 0.38], 2: [0.85, 0.62, 0.38], 3: [0.58, 0.45, 0.74] };
+      const pal: Record<number, [number, number, number]> = { 1: [0.36, 0.36, 0.38], 2: [0.85, 0.62, 0.38], 3: [0.58, 0.45, 0.74], 4: [0.25, 0.32, 0.45] };
       for (let f = 0; f < N; f++) {
         const v = vid[f];
         if (v < 0) continue;
@@ -443,7 +443,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
         {hasTopo && <LayerRow name="Topo" color="#5fa86a" l={topoL} set={(p) => setTopoL({ ...topoL, ...p })} />}
         {hasPit && <LayerRow name="Design pit shell" color="#b9b3a8" l={pitL} set={(p) => setPitL({ ...pitL, ...p })} />}
         {lgPit && <LayerRow name="LG pit" color="#e0663a" l={lgL} set={(p) => setLgL({ ...lgL, ...p })} />}
-        {autoPit && <LayerRow name="Bench design" color="#d99e61" sub="grey = floor on the coal FW, tan = benched highwall, purple = blast footwall" l={benchL} set={(p) => setBenchL({ ...benchL, ...p })} />}
+        {autoPit && <LayerRow name="Bench design" color="#d99e61" sub="grey = floor on the coal FW, dark blue = trench floor, tan = benched highwall, purple = blast footwall" l={benchL} set={(p) => setBenchL({ ...benchL, ...p })} />}
         <div className="scrolly">
           {shown.map((i) => (
             <LayerRow key={seams[i].name} name={seams[i].name} color={seams[i].color} sub={`${columns[i].toLocaleString()} columns`} l={layers[i] ?? { on: true, opacity: 0.9 }}

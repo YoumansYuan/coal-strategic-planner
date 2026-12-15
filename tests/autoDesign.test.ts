@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { runLg } from '../src/core/lg';
 import { autoDesign, benchRemap, WALL } from '../src/core/autoDesign';
 import { insidePoly } from '../src/core/limit';
-import { hwAngle } from '../src/core/slopes';
+import { buildSlopes, hwAngle } from '../src/core/slopes';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
 import type { Deposit, Inputs } from '../src/core/types';
 
@@ -92,5 +92,16 @@ describe('bench design', () => {
     expect(dug).toBeLessThan(dugFree);
     expect(out).toBe(0);
     expect(a.stats.bcm).toBeLessThan(free.stats.bcm);
+  });
+
+  it('blast footwall only between the FW rule dip and its max dip; steeper beds get the highwall', () => {
+    // one seam dipping 20 deg to the east (generic numbers)
+    const nx = 30, ny = 10, dx = 25, n = nx * ny, tan = Math.tan(20 * D2R);
+    const dep: Deposit = { name: 'dip', grid: { x0: 0, y0: 0, dx, nx, ny }, topo: new Float64Array(n).fill(1000),
+      seams: [{ name: 'A', color: '#000', intervals: Array.from({ length: n }, (_, c) => { const hw = 990 - (c % nx) * dx * tan; return [hw - 3, hw]; }) }] };
+    const fwOf = (inp: Inputs) => { const sl = buildSlopes(dep, inp); return sl.fwAngle[5 * nx + 15]; };
+    expect(fwOf({ ...INP, fwMinAngle: 15, fwMaxAngle: 30 })).toBe(17.5); // 20 deg rounded down to 2.5
+    expect(Number.isNaN(fwOf({ ...INP, fwMinAngle: 15, fwMaxAngle: 19 }))).toBe(true); // beds steeper than the max: highwall
+    expect(Number.isNaN(fwOf({ ...INP, fwMinAngle: 25, fwMaxAngle: 30 }))).toBe(true); // flatter than the FW rule dip
   });
 });

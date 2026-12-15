@@ -181,13 +181,14 @@ export interface SlopeModel {
   cases: SlopeCase[];
   dip: Float64Array;
   dipAz: Float64Array;
-  /** FW angle used per column (deg), NaN = HW only (bedding flatter than fwMinAngle) */
+  /** FW angle used per column (deg), NaN = highwall only (bedding flatter than fwMinAngle or steeper than fwMaxAngle) */
   fwAngle: Float64Array;
 }
 
 /**
- * Slope rules per column. HW angle everywhere; where the local bedding dips at least fwMinAngle, walls facing
- * down-dip (footwalls) use FW = min(bedding dip, fwMaxAngle). To keep the number of patterns small the FW angle is
+ * Slope rules per column. Highwall angle everywhere; where the local bedding dips between fwMinAngle and fwMaxAngle
+ * (blast footwall), walls facing down-dip (footwalls) follow the bedding: FW = bedding dip. Steeper beds get the
+ * benched highwall (user decision 2026-12-15). To keep the number of patterns small the FW angle is
  * rounded DOWN to a 2.5 deg step (flatter = safer) and the up-dip direction to one of 8 directions (45 deg).
  */
 export function buildSlopes(dep: Deposit, inp: Inputs): SlopeModel {
@@ -200,8 +201,8 @@ export function buildSlopes(dep: Deposit, inp: Inputs): SlopeModel {
   const patterns: Offset[][] = [slopePattern(hw, cases[0], inp.benchHeight, dep.grid.dx, inp.slopeLevels)];
   const byKey = new Map<string, number>();
   for (let c = 0; c < ncol; c++) {
-    if (dip[c] < inp.fwMinAngle) continue;
-    const fw = Math.max(2.5, Math.floor(Math.min(dip[c], inp.fwMaxAngle) / 2.5) * 2.5);
+    if (dip[c] < inp.fwMinAngle || dip[c] > inp.fwMaxAngle) continue;
+    const fw = Math.max(2.5, Math.floor(dip[c] / 2.5) * 2.5);
     if (fw >= hw) continue;
     const up = (Math.round(((dipAz[c] + 180) % 360) / 45) % 8) * 45;
     fwAngle[c] = fw;

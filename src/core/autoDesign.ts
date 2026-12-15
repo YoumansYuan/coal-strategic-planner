@@ -9,7 +9,7 @@ import { valueParts } from './stochastic';
 const D2R = Math.PI / 180;
 
 /** Wall type of a design cell: what sets its elevation. */
-export const WALL = { ground: 0, floor: 1, highwall: 2, footwall: 3 } as const;
+export const WALL = { ground: 0, floor: 1, highwall: 2, footwall: 3, trench: 4 } as const;
 
 export interface AutoDesign {
   /** fine grid (cell size `cell`) over the LG pit and its walls */
@@ -22,7 +22,9 @@ export interface AutoDesign {
   /** the LG block pit tallied the same way (fine seams, fine topo), for a like-for-like comparison */
   lgFine: PitStats;
   /** cells by type (area m2) */
-  area: { floor: number; highwall: number; footwall: number };
+  area: { floor: number; trench: number; highwall: number; footwall: number };
+  /** clean coal (t) in the bottom bench (one bench height above the surface) of floor and trench cells */
+  bottomClean: { floor: number; trench: number };
   times: { surface: number; tally: number };
 }
 
@@ -220,7 +222,7 @@ export function autoDesign(r: LgResult, inp: Inputs, site: Deposit, cell = 5, li
   const tanHw = Math.tan(r.slopes.hw * D2R);
   if (!Number.isFinite(i0)) {
     const grid = { x0: g.x0, y0: g.y0, dx: cell, nx: 0, ny: 0 };
-    return { grid, z: new Float32Array(0), kind: new Uint8Array(0), stats: finish(emptyStats()), lgFine: finish(emptyStats()), area: { floor: 0, highwall: 0, footwall: 0 }, times: { surface: 0, tally: 0 } };
+    return { grid, z: new Float32Array(0), kind: new Uint8Array(0), stats: finish(emptyStats()), lgFine: finish(emptyStats()), area: { floor: 0, trench: 0, highwall: 0, footwall: 0 }, bottomClean: { floor: 0, trench: 0 }, times: { surface: 0, tally: 0 } };
   }
   let minAng = r.slopes.hw;
   for (const sc of r.slopes.cases) if (sc.fw !== null) minAng = Math.min(minAng, sc.fw);
@@ -341,27 +343,84 @@ export function autoDesign(r: LgResult, inp: Inputs, site: Deposit, cell = 5, li
     }
   }
 
-  // 3. benches on the highwall
+  // 3. what each floor cell (on the seam FW) is, by the dip of that surface: floor up to A; steeper near the pit bottom =
+  //    trench floor; steeper higher up = blast footwall up to B; steeper than B = benched highwall (benches along the FW)
+  // dip of the floor surface itself: central differences over +-2 cells (+-10 m) when those cells are floor too,
+  // else the local bedding dip of the LG column
+  const isFloor = Uint8Array.from(kind, (k) => (k === WALL.floor ? 1 : 0));
+  // lowest dug elevation within +-100 m (square window, separable min filter): "near the pit bottom" = within a bench of it
+  const localMin = new Float64Array(N);
+  {
+    const w = Math.max(1, Math.round(100 / dx));
+    const tmp = new Float64Array(N);
+    const dug = (f: number) => (S[f] < topoF[f] - 0.01 ? S[f] : Infinity);
+    for (let j = 0; j < grid.ny; j++)
+      for (let i = 0; i < grid.nx; i++) {
+        let m = Infinity;
+        for (let a = Math.max(0, i - w); a <= Math.min(grid.nx - 1, i + w); a++) m = Math.min(m, dug(j * grid.nx + a));
+        tmp[j * grid.nx + i] = m;
+      }
+    for (let j = 0; j < grid.ny; j++)
+      for (let i = 0; i < grid.nx; i++) {
+        let m = Infinity;
+        for (let b = Math.max(0, j - w); b <= Math.min(grid.ny - 1, j + w); b++) m = Math.min(m, tmp[b * grid.nx + i]);
+        localMin[j * grid.nx + i] = m;
+      }
+  }
+  const floorDip = (f: number): number => {
+    const i = f % grid.nx, j = (f - i) / grid.nx;
+    const ok = (ii: number, jj: number) => ii >= 0 && jj >= 0 && ii < grid.nx && jj < grid.ny && isFloor[jj * grid.nx + ii] === 1;
+    if (!(ok(i - 2, j) && ok(i + 2, j) && ok(i, j - 2) && ok(i, j + 2))) return r.slopes.dip[lgCol[f]];
+    const gx = (S[f + 2] - S[f - 2]) / (4 * dx), gy = (S[f + 2 * grid.nx] - S[f - 2 * grid.nx]) / (4 * dx);
+    return Math.atan(Math.hypot(gx, gy)) / D2R;
+  };
+  const tanAlpha = new Float32Array(N).fill(tanHw);
+  {
+    const fds = new Float32Array(N);
+    for (let f = 0; f < N; f++) if (kind[f] === WALL.floor) fds[f] = floorDip(f);
+    for (let f = 0; f < N; f++) {
+      if (kind[f] !== WALL.floor || !(S[f] < topoF[f] - 0.01)) continue;
+      const fd = fds[f];
+      if (fd <= inp.floorMaxDip) continue;
+      if (S[f] - localMin[f] <= h) kind[f] = WALL.trench;
+      else if (fd <= inp.fwMaxAngle) kind[f] = WALL.footwall;
+      else {
+        kind[f] = WALL.highwall;
+        tanAlpha[f] = Math.tan(Math.min(fd, inp.hwFaceAngle - 1) * D2R);
+      }
+    }
+  }
+
+  // 4. benches on the highwall: faces at the face angle, berms between toes on the wall line (the inter-ramp line, or
+  //    the seam FW where a too-steep FW is benched)
   const tanFace = Math.tan(inp.hwFaceAngle * D2R);
   const z0 = inp.benchRefElevation;
-  for (let f = 0; f < N; f++) if (kind[f] === WALL.highwall) S[f] = Math.min(topoF[f], benchRemap(S[f], z0, h, tanFace, tanHw));
+  for (let f = 0; f < N; f++) if (kind[f] === WALL.highwall) S[f] = Math.min(topoF[f], benchRemap(S[f], z0, h, tanFace, tanAlpha[f]));
   if (low) for (let f = 0; f < N; f++) if (low[f] > S[f]) S[f] = Math.min(topoF[f], low[f]); // never below the limit cone
   const t1 = performance.now();
 
   const z = new Float32Array(N);
-  const area = { floor: 0, highwall: 0, footwall: 0 };
+  const area = { floor: 0, trench: 0, highwall: 0, footwall: 0 };
+  const bottomClean = { floor: 0, trench: 0 };
+  const cleanPerCoalM = dx * dx * ((inp.coalDensity * inp.recovery) / Math.max(1e-6, 1 - inp.dilution)) * inp.yieldFrac;
+  const cbuf: number[] = [];
   for (let f = 0; f < N; f++) {
     const mined = S[f] < topoF[f] - 0.01;
     z[f] = mined ? S[f] : NaN;
-    if (!mined) kind[f] = WALL.ground;
-    else if (kind[f] === WALL.floor) area.floor += dx * dx;
-    else if (kind[f] === WALL.highwall) area.highwall += dx * dx;
-    else if (kind[f] === WALL.footwall) area.footwall += dx * dx;
+    if (!mined) { kind[f] = WALL.ground; continue; }
+    const k = kind[f];
+    if (k === WALL.floor || k === WALL.trench) {
+      const fi = f % grid.nx, fj = (f - fi) / grid.nx;
+      const l = coalAt(site, inp, grid.x0 + (fi + 0.5) * dx, grid.y0 + (fj + 0.5) * dx, topoF[f], cbuf);
+      const t = overlap(l, S[f], Math.min(topoF[f], S[f] + h)) * cleanPerCoalM;
+      if (k === WALL.floor) { area.floor += dx * dx; bottomClean.floor += t; } else { area.trench += dx * dx; bottomClean.trench += t; }
+    } else if (k === WALL.highwall) area.highwall += dx * dx;
+    else if (k === WALL.footwall) area.footwall += dx * dx;
   }
   // the LG pit itself on the same fine tally (bottom of its lowest mined block in each column)
   const lgS = Float64Array.from(lgCol, (c) => (Number.isNaN(r.lgFloor[c]) ? Infinity : r.lgFloor[c]));
   const [stats, lgFine] = tallySurfaces(r, inp, site, grid, lgCol, [S, lgS], topoF);
-  return { grid, z, kind, stats, lgFine, area, times: { surface: t1 - t0, tally: performance.now() - t1 } };
+  return { grid, z, kind, stats, lgFine, area, bottomClean, times: { surface: t1 - t0, tally: performance.now() - t1 } };
 }
 
 /**
