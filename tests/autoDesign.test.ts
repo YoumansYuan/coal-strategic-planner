@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runLg } from '../src/core/lg';
 import { autoDesign, benchRemap, WALL } from '../src/core/autoDesign';
+import { insidePoly } from '../src/core/limit';
 import { hwAngle } from '../src/core/slopes';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
 import type { Deposit, Inputs } from '../src/core/types';
@@ -68,5 +69,28 @@ describe('bench design', () => {
     let lo = Infinity;
     for (const z of a.z) if (!Number.isNaN(z)) lo = Math.min(lo, z);
     expect(lo).toBeCloseTo(950, 6);
+  });
+
+  it('stays inside the pit limit boundary, walls included', () => {
+    const dep = flatDeposit(null);
+    const r = runLg(dep, INP);
+    r.lgFloor.fill(NaN);
+    r.lgFloor[20 * 40 + 20] = 910; // deep column at (512.5, 512.5); its unlimited crest is about 80 m out
+    const lim = { name: 'box', polys: [{ x: [470, 560, 560, 470], y: [470, 470, 560, 560] }] };
+    const free = autoDesign(r, INP, dep, 5);
+    const a = autoDesign(r, INP, dep, 5, lim);
+    let dugFree = 0, dug = 0, out = 0;
+    for (let j = 0; j < a.grid.ny; j++)
+      for (let i = 0; i < a.grid.nx; i++) {
+        const f = j * a.grid.nx + i;
+        if (!Number.isNaN(free.z[f])) dugFree++;
+        if (Number.isNaN(a.z[f])) continue;
+        dug++;
+        if (!insidePoly(a.grid.x0 + (i + 0.5) * a.grid.dx, a.grid.y0 + (j + 0.5) * a.grid.dx, lim.polys[0].x, lim.polys[0].y)) out++;
+      }
+    expect(dug).toBeGreaterThan(0);
+    expect(dug).toBeLessThan(dugFree);
+    expect(out).toBe(0);
+    expect(a.stats.bcm).toBeLessThan(free.stats.bcm);
   });
 });

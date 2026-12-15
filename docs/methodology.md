@@ -608,6 +608,19 @@ The rule is applied between neighbours in 32 directions (steps up to 3 cells, ga
 
 The LG walls are block stairs measured from block centres: a block is mined right up to its edge while the block beside it waits two or three benches higher, so the block walls are locally steeper than the angle. The design walls keep the angle everywhere, which is why the bench design usually digs a few percent more rock than the LG blocks.
 
+## Pit limit boundary in the bench design {#benchlimit}
+kw: pit limit boundary bench design outside cone raise floor
+
+The LG pit already stays inside the pit limit boundary ({{sec:boundary}}), but the design walls are flatter than the block stairs, so they could reach past it. Fine cells whose centre is outside the boundary are never dug: they keep the topo, and every cell inside is held above the cone that comes down from them.
+
+:::eq Lowest elevation allowed by the boundary
+$$L(x) = z_{topo}(x)\ \ \text{outside},\qquad L(y) = \max_{x}\big[\, L(x) - d(x, y)\tan\theta(\phi_{y \to x}) \,\big]\ \ \text{inside}$$
+| $L(y)$ | the design surface at $y$ may not go below this, or the wall rising from $y$ would cut a cell outside the boundary | m | |
+| $x$ | neighbour cell (32 directions); outside cells start at their topo | | |
+| $\theta(\phi_{y \to x})$ | wall angle rising from $y$ towards $x$, slope rules of the LG column of $y$ | ° | {{eq:Wall angle in any direction}} |
+Settled from the highest cell down (Dijkstra). The floor is raised to $L$ before the wall rule, and the final surface (after the benches) is kept at or above $L$.
+:::
+
 ## Benches on the highwall {#benchremap}
 kw: benches face angle berm toe crest remap staircase
 

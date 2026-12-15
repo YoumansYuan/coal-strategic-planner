@@ -15,7 +15,7 @@ const lgKey = (inp: Inputs, limit: PitLimit | null) => JSON.stringify([Object.fr
 // The worker keeps the last run so the page can ask for sections and block details without copying every block.
 let dep: Deposit | null = null;
 let depName = '';
-let last: { r: LgResult; inp: Inputs; key: string } | null = null;
+let last: { r: LgResult; inp: Inputs; key: string; limit: PitLimit | null } | null = null;
 let shells: ShellResult | null = null;
 let shellsKey = '';
 let unc: { ctx: UncContext; key: string } | null = null;
@@ -33,7 +33,7 @@ function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
   last = null;
   auto = null;
   const r = runLg(dep, inp, (text) => postMessage({ type: 'progress', text }), m.limit ?? null);
-  last = { r, inp, key: lgKey(inp, m.limit ?? null) };
+  last = { r, inp, key: lgKey(inp, m.limit ?? null), limit: m.limit ?? null };
   shells = null;
   unc = null;
   const g = r.dep.grid;
@@ -59,7 +59,7 @@ function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
 function runAuto() {
   if (!last || !dep) return;
   postMessage({ type: 'autoBusy' });
-  auto = autoDesign(last.r, last.inp, dep);
+  auto = autoDesign(last.r, last.inp, dep, 5, last.limit);
   const { grid, z, kind, stats, lgFine, area, times } = auto;
   const zc = z.slice(), kc = kind.slice();
   postMessage({ type: 'auto', res: { grid, z: zc, kind: kc, stats, lgFine, area, times } }, { transfer: [zc.buffer, kc.buffer] });

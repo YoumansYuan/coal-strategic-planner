@@ -3,6 +3,7 @@ import { overlap } from './blocks';
 import { sampleSurface } from './grid';
 import { wallAngle } from './slopes';
 import { emptyStats, finish, type LgResult, type PitStats } from './lg';
+import type { PitLimit } from './limit';
 import { valueParts } from './stochastic';
 
 const D2R = Math.PI / 180;
@@ -94,6 +95,30 @@ export function seamFwAt(site: Deposit, s: number, q: number, x: number, y: numb
   return l && l.length > q + 1 ? l[q] : NaN;
 }
 
+/** Per fine cell: 1 if its centre is inside any outline of the limit (scanline fill, even-odd per outline). */
+export function rasterLimit(grid: Grid, lim: PitLimit): Uint8Array {
+  const m = new Uint8Array(grid.nx * grid.ny);
+  const xs: number[] = [];
+  for (const poly of lim.polys) {
+    const n = poly.x.length;
+    for (let j = 0; j < grid.ny; j++) {
+      const y = grid.y0 + (j + 0.5) * grid.dx;
+      xs.length = 0;
+      for (let a = 0, b = n - 1; a < n; b = a++) {
+        const ya = poly.y[a], yb = poly.y[b];
+        if (ya > y !== yb > y) xs.push(poly.x[a] + ((y - ya) * (poly.x[b] - poly.x[a])) / (yb - ya));
+      }
+      xs.sort((u, v) => u - v);
+      for (let q = 0; q + 1 < xs.length; q += 2) {
+        const i0 = Math.max(0, Math.ceil((xs[q] - grid.x0) / grid.dx - 0.5));
+        const i1 = Math.min(grid.nx - 1, Math.floor((xs[q + 1] - grid.x0) / grid.dx - 0.5));
+        for (let i = i0; i <= i1; i++) m[j * grid.nx + i] = 1;
+      }
+    }
+  }
+  return m;
+}
+
 /** Binary min-heap of (key, id) with lazy deletion. */
 class Heap {
   k = new Float64Array(1 << 16);
@@ -160,7 +185,7 @@ export function benchRemap(s: number, z0: number, h: number, tanFace: number, ta
  * 4. Tally on the LG blocks: per fine cell, the part of each block above the design surface; coal from the same seam
  *    intervals as the LG, value from the block's linear value parts (exact for the block value formula).
  */
-export function autoDesign(r: LgResult, inp: Inputs, site: Deposit, cell = 5): AutoDesign {
+export function autoDesign(r: LgResult, inp: Inputs, site: Deposit, cell = 5, limit?: PitLimit | null): AutoDesign {
   const t0 = performance.now();
   const { dep } = r;
   const g = dep.grid;
@@ -239,7 +264,6 @@ export function autoDesign(r: LgResult, inp: Inputs, site: Deposit, cell = 5): A
     }
   for (let f = 0; f < N; f++) if (kind[f] !== WALL.floor) kind[f] = WALL.ground;
 
-  // 2. walls: Dijkstra from the lowest cells; S(x) <= S(y) + d tan(angle of the wall rising from y towards x)
   const dirs = stencil(3);
   const nd = dirs.length;
   const tanTab = new Float64Array(r.slopes.cases.length * nd);
@@ -254,6 +278,44 @@ export function autoDesign(r: LgResult, inp: Inputs, site: Deposit, cell = 5): A
     }),
   );
   const dist = dirs.map((d) => Math.hypot(d.di, d.dj) * dx);
+
+  // 2a. pit limit: cells outside it stay at the topo, so a cell y inside can't go below
+  //     L(y) = max over x of [L(x) - d tan(angle of the wall rising from y towards x)], with L = topo outside.
+  //     Settled from the highest down (Dijkstra on -L); the floor is raised to L.
+  let low: Float64Array | null = null;
+  if (limit && limit.polys.length) {
+    const inside = rasterLimit(grid, limit);
+    low = new Float64Array(N).fill(-Infinity);
+    const doneL = new Uint8Array(N);
+    const hl = new Heap();
+    for (let f = 0; f < N; f++) if (!inside[f]) { low[f] = topoF[f]; hl.push(-low[f], f); }
+    while (hl.n) {
+      const x = hl.pop();
+      if (doneL[x]) continue;
+      doneL[x] = 1;
+      const lx = low[x];
+      const xi = x % grid.nx, xj = (x - xi) / grid.nx;
+      for (let k = 0; k < nd; k++) {
+        // y = x - dir: the wall rises from y towards x in direction k
+        const yi = xi - dirs[k].di, yj = xj - dirs[k].dj;
+        if (yi < 0 || yj < 0 || yi >= grid.nx || yj >= grid.ny) continue;
+        const y = yj * grid.nx + yi;
+        if (doneL[y]) continue;
+        const cand = lx - dist[k] * tanTab[r.slopes.patternOf[lgCol[y]] * nd + k];
+        if (cand > low[y] + 1e-9) {
+          low[y] = cand;
+          hl.push(-cand, y);
+        }
+      }
+    }
+    for (let f = 0; f < N; f++)
+      if (low[f] > S[f]) {
+        S[f] = Math.min(topoF[f], low[f]);
+        if (S[f] >= topoF[f] - 0.01) kind[f] = WALL.ground;
+      }
+  }
+
+  // 2b. walls: Dijkstra from the lowest cells; S(x) <= S(y) + d tan(angle of the wall rising from y towards x)
   const done = new Uint8Array(N);
   const heap = new Heap();
   for (let f = 0; f < N; f++) heap.push(S[f], f);
@@ -283,6 +345,7 @@ export function autoDesign(r: LgResult, inp: Inputs, site: Deposit, cell = 5): A
   const tanFace = Math.tan(inp.hwFaceAngle * D2R);
   const z0 = inp.benchRefElevation;
   for (let f = 0; f < N; f++) if (kind[f] === WALL.highwall) S[f] = Math.min(topoF[f], benchRemap(S[f], z0, h, tanFace, tanHw));
+  if (low) for (let f = 0; f < N; f++) if (low[f] > S[f]) S[f] = Math.min(topoF[f], low[f]); // never below the limit cone
   const t1 = performance.now();
 
   const z = new Float32Array(N);

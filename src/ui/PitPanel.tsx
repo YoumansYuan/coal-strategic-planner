@@ -85,7 +85,7 @@ export function PitPanel({ res, auto, autoBusy, inp, site, ask, subscribe, busy,
     ['Design only', res.designOnly, 'design takes, LG leaves'],
   ];
   const autoRows: [string, PitStats, string][] = auto ? [
-    ['Bench design (auto)', auto.stats, 'LG floor on the coal FW, benched highwall, smooth blast footwall; no ramps'],
+    ['Bench design (auto)', auto.stats, 'LG floor on the coal FW, benched highwall, smooth blast footwall, inside the pit limit; no ramps'],
     ['LG pit, same tally', auto.lgFine, 'the LG blocks measured the same way (5 m seams and topo), to compare with the bench design'],
   ] : [];
   const t = res.times;
