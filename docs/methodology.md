@@ -399,6 +399,15 @@ $$\sqrt{\Delta i^2 + \Delta j^2}\;\Delta_b \;\le\; l\,\frac{h}{\tan\theta(\phi)}
 
 "Needs" is transitive (if A needs B and B needs C, A needs C). The cone is walked from the lowest $l$ and the shortest offset, and an offset is kept only if chaining the offsets already kept can't reach it. This gives the same cone with far fewer arcs [@M413, App. C]. Each block uses the pattern of its own column.
 
+**Blast footwall arcs follow the beds.** A footwall column's cone projects its own (flat) angle $\theta_{FW}$ as a straight plane up to $L$ benches up. Where the beds steepen up-dip (common here: a 15° bed can reach 50°+ within a few hundred metres), that plane is far flatter than the real bedding, and the cone reaches ground the real footwall never touches, often outside the pit limit, which forbids a whole wedge of good blocks below it. So each arc of a footwall column is kept only if its straight plan path crosses no column with a steeper wall:
+
+:::eq Footwall arc clipping
+$$\text{keep arc } (\Delta i, \Delta j, l) \text{ of column } c \iff \theta_{FW}(c') \le \theta_{FW}(c)\ \text{for every column } c' \text{ on the path from } c \text{ to } c + (\Delta i, \Delta j)$$
+| $c'$ | columns crossed by the straight line from the block's column to the arc's column (one sample per column step) | | |
+| $\theta_{FW}(c')$ | footwall angle of that column; a highwall column counts as steeper | ° | {{eq:Footwall angle}} |
+A dropped arc is not lost: the blocks it reached are reached by chaining through the columns on the way, each with its own angle, so the wall steepens where the beds steepen, as a blast footwall does. Where the beds keep their dip every arc is kept and nothing changes. Highwall columns are not clipped.
+:::
+
 ## How exact the slope cone is {#coneacc}
 kw: slope accuracy cone coverage pattern depth steeper walls block size
 

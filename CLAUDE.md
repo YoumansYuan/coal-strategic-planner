@@ -38,5 +38,7 @@ Bench design (2026-12-15, `src/core/autoDesign.ts`, user asked): after each LG r
 
 Wall types (user decision 2026-12-15): `floorMaxDip` = pit floor max dip (label only); `fwMaxAngle` = blast footwall max dip (site value only in the private preset): beds dipping fwMinAngle..fwMaxAngle get a blast footwall (FW = dip) in LG and bench design; steeper beds get the benched highwall (no cap any more; undercut between fwMaxAngle and the highwall IRA flagged for geotech). Bench design names seam-FW cells floor / trench floor (steeper than floorMaxDip, within a bench of the local pit bottom) / blast footwall / benched highwall (benches along the FW); areas + bottom-bench clean coal shown under the pit table.
 
+FW arc clipping (2026-12-15, user): a blast footwall column keeps a slope arc only if its plan path crosses no column with a steeper wall (`clipFwArcs` in slopes.ts); otherwise the flat FW angle was projected as a plane up to 30 benches past steepening beds and forbade wedges of good blocks inside the design shell.
+
 ## Next steps (to agree with the user one at a time)
 Phases (pushbacks from the shells, min mining width), then the yearly schedule; uncertainty last. Open input questions: plant yield (asked the plant), geotech check of the "FW rule from dip" threshold, real pit exits / waste dump elevations.

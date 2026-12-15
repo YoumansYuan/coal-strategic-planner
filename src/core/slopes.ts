@@ -216,7 +216,51 @@ export function buildSlopes(dep: Deposit, inp: Inputs): SlopeModel {
     }
     patternOf[c] = q;
   }
+  clipFwArcs(dep.grid.nx, dep.grid.ny, patternOf, patterns, cases, fwAngle);
   return { hw, patternOf, patterns, cases, dip, dipAz, fwAngle };
+}
+
+/**
+ * A blast footwall follows the beds, so a FW column's slope may only project its own (flat) angle while the beds keep
+ * that angle. Drop every arc of a FW column whose straight plan path crosses a column with a steeper wall (a steeper
+ * FW angle, or the highwall); those blocks are then reached by chaining through the columns on the way, each with
+ * its own angle, so the wall steepens where the beds steepen. Columns whose arcs are all kept share their pattern.
+ */
+export function clipFwArcs(nx: number, ny: number, patternOf: Int32Array, patterns: Offset[][], cases: SlopeCase[], fwAngle: Float64Array): void {
+  const byKey = new Map<string, number>();
+  const nBase = patterns.length;
+  for (let c = 0; c < nx * ny; c++) {
+    const q = patternOf[c];
+    if (q === 0 || q >= nBase) continue;
+    const fw = fwAngle[c];
+    const i0 = c % nx;
+    const j0 = (c - i0) / nx;
+    const drop: number[] = [];
+    patterns[q].forEach((o, n) => {
+      const steps = Math.max(Math.abs(o.di), Math.abs(o.dj));
+      for (let t = 1; t <= steps; t++) {
+        const i = Math.round(i0 + (o.di * t) / steps);
+        const j = Math.round(j0 + (o.dj * t) / steps);
+        if (i < 0 || j < 0 || i >= nx || j >= ny) break;
+        const a = fwAngle[j * nx + i];
+        if (Number.isNaN(a) || a > fw) {
+          drop.push(n);
+          break;
+        }
+      }
+    });
+    if (!drop.length) continue;
+    const key = `${q}|${drop.join(',')}`;
+    let k = byKey.get(key);
+    if (k === undefined) {
+      const d = new Set(drop);
+      k = patterns.length;
+      patterns.push(patterns[q].filter((_, n) => !d.has(n)));
+      cases.push(cases[q]);
+      byKey.set(key, k);
+    }
+    patternOf[c] = k;
+  }
 }
 
 /**
