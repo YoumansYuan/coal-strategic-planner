@@ -13,9 +13,9 @@ const n0 = (x: number) => Math.round(x).toLocaleString();
 const n1 = (x: number, d = 1) => x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 
-export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, run, busy, ask, subscribe }: {
+export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, run, busy, ask, subscribe, runInfo }: {
   sh: ShellSummary | null; lg: LgSummary | null; inp: Inputs; shInp: Inputs | null; stale: boolean; limit: PitLimit | null; wasteDensity: number;
-  run: () => void; busy: string | null; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void;
+  run: () => void; busy: string | null; runInfo: string; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void;
 }) {
   const [srMode, setSrModeState] = useState<SrMode>(() => (localStorage.getItem('csp.srMode') as SrMode) || 'bcm');
   const setSrMode = (m: SrMode) => { setSrModeState(m); try { localStorage.setItem('csp.srMode', m); } catch { /* ignore */ } };
@@ -31,6 +31,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <h2 style={{ margin: 0, flex: 1 }}>Nested pit shells by revenue factor</h2>
           {stale && sh && <span className="muted">Inputs changed since these shells were run</span>}
+          {!busy && runInfo && <span className="muted">{runInfo}</span>}
           <button className="btn" onClick={run} disabled={!!busy}>Run nested shells</button>
         </div>
         <p className="muted" style={{ marginBottom: 0 }}>

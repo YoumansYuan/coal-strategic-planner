@@ -75,6 +75,8 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const dep = useMemo(() => (site?.topo ? depositFromSite(site.model) : null), [site]);
   const count = useMemo(() => (dep ? countBlocks(dep, inp) : null), [dep, inp.blockSize, inp.benchHeight, inp.benchRefElevation, inp.maxDepth]); // eslint-disable-line react-hooks/exhaustive-deps
   const est = count ? estimateSeconds(count.blocks, scale) : 0;
+  // nested shells take about shellFactor x the LG run time (learned from the last shells run in this browser)
+  const [shellFactor, setShellFactor] = useState(() => Number(localStorage.getItem('csp.shellFactor')) || 1.5);
 
   const loadSiteFile = async (f: File) => {
     try {
@@ -111,6 +113,13 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         } else if (m.type === 'shells') {
           setShRes(m.res);
           setBusy(null);
+          const t = m.res.times as { solve: number; npv: number };
+          const secs = (t.solve + t.npv) / 1000;
+          if (estRef.current > 0 && secs > 3) {
+            const f = Math.min(10, Math.max(0.3, secs / estRef.current));
+            setShellFactor(f);
+            try { localStorage.setItem('csp.shellFactor', String(f)); } catch { /* ignore */ }
+          }
         } else if (m.type === 'error') { setError(m.text); setBusy(null); }
         listeners.current.forEach((fn) => fn(m));
       };
@@ -140,6 +149,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
       started.current = performance.now();
       estRef.current = est;
     }
+    estRef.current = est;
     setShInp(inp);
     setShLimit(limit);
     getWorker().postMessage({ type: 'shells', model: site.model, inp, limit });
@@ -164,7 +174,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         <div className="runbar">
           {busy && <span>⏳ {busy}</span>}
           {!busy && stale && <span>Inputs changed since the last run</span>}
-          {!busy && count && <span>{count.blocks.toLocaleString()} blocks · about {fmtTime(est)}</span>}
+          {!busy && count && <span>{inp.blockSize} m blocks · {count.blocks.toLocaleString()} blocks · LG about {fmtTime(est)}</span>}
           <button className="btn" onClick={run} disabled={!!busy || !dep}>Run LG pit limit</button>
         </div>
       </header>
@@ -193,7 +203,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
             : <div className="card">{busy ? `Running: ${busy}` : site ? <>Check the <b>Inputs</b> tab, then press <b>Run LG pit limit</b> (about {fmtTime(est)}).</> : 'Load a site model on the Data tab first.'}</div>
         )}
         {tab === 'shells' && (site
-          ? <ShellsPanel sh={shStale && busy ? null : shRes} lg={res} inp={inp} shInp={shInp} stale={shStale} limit={shLimit ?? limit} wasteDensity={inp.wasteDensity} run={runShells} busy={busy} ask={ask} subscribe={subscribe} />
+          ? <ShellsPanel sh={shStale && busy ? null : shRes} lg={res} inp={inp} shInp={shInp} stale={shStale} limit={shLimit ?? limit} wasteDensity={inp.wasteDensity} run={runShells} busy={busy} runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * shellFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} ask={ask} subscribe={subscribe} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'example' && <ExamplePanel />}
         {tab === 'method' && <Methodology />}
