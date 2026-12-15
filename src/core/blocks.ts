@@ -82,7 +82,8 @@ export function verticalRange(dep: Deposit, inp: Inputs): { bottom: number; zTop
 /**
  * Column x bench block model. Every column holds blocks from the same bottom (lowest seam FW) up to its topo, so the
  * rock under neighbouring columns is always modelled for the slope rules. Coal per block = overlap of the seam
- * intervals with the slab; intersections thinner than the minimum mineable thickness are counted as waste.
+ * intervals with the slab; coal within oxDepth of topo (oxidised) and intersections thinner than the minimum mineable
+ * thickness are counted as waste.
  */
 export function buildBlocks(dep: Deposit, inp: Inputs): BlockModel {
   const g = dep.grid;
@@ -100,7 +101,7 @@ export function buildBlocks(dep: Deposit, inp: Inputs): BlockModel {
       if (!l) return;
       for (let q = 0; q + 1 < l.length; q += 2) {
         const fw = l[q];
-        const hw = Math.min(l[q + 1], dep.topo[c]);
+        const hw = Math.min(l[q + 1], dep.topo[c] - Math.max(0, inp.oxDepth)); // oxidised coal near topo = waste
         if (!(hw > fw)) continue;
         (hw - fw >= inp.minThickness - 0.05 ? thick[c] : thin[c]).push(fw, hw);
       }

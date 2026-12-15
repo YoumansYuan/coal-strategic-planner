@@ -4,7 +4,7 @@
 ##- How the app works {#how}
 kw: overview workflow steps procedure flow step 1 step 2
 
-The app finds the most valuable open pit for a coal deposit from the Hexagon seam solids, the topography and the design pit shell, then splits it into nested pit shells by revenue factor. It follows the block-value and pit-optimisation method of McGill MIME413 [@M413, L3 and App. C], the coal block-and-strip idea of GSC Paper 88-21 [@GSC88] taught in MIME329 [@M329], bench geometry from MIME419 [@M419] and the footwall rule from planar sliding in MIME330 [@M330]. The ultimate pit is solved as a maximum closure [@PICARD76], which gives the same pit as Lerchs-Grossmann [@LG65].
+The app finds the most valuable open pit for a coal deposit from the Hexagon seam solids, the topography and the design pit shell, splits it into nested pit shells by revenue factor, and tests how much these answers move when the seam model is uncertain. It follows the block-value and pit-optimisation method of McGill MIME413 [@M413, L3 and App. C], the coal block-and-strip idea of GSC Paper 88-21 [@GSC88] taught in MIME329 [@M329], bench geometry from MIME419 [@M419] and the footwall rule from planar sliding in MIME330 [@M330]. The ultimate pit is solved as a maximum closure [@PICARD76], which gives the same pit as Lerchs-Grossmann [@LG65].
 
 :::steps
 Geology model :: The DXF triangles are cast onto a grid of vertical columns: topo, design shell and the exact FW / HW of every seam interval in each column.
@@ -13,10 +13,11 @@ Block value :: Revenue of the clean coal minus selling, processing, mining and h
 Wall slopes :: The highwall angle from the bench geometry, and a footwall angle that follows the local bedding dip, give the precedence arcs (which blocks must go first).
 Pit limit :: A minimum cut finds the set of blocks with the largest total value that respects every arc: the LG pit, compared with the design shell.
 Nested shells :: The same solve at revenue factors from low to high gives nested pits; each is valued pit by pit with a best and worst case NPV and its break-even prices.
+Geological uncertainty :: Many equally likely versions of the seams (realisations) value the same pits again, to show the spread (P10 / P50 / P90) and the pit that is best on average.
 :::
 
 :::note
-**Step by step.** The app is being rebuilt one step at a time: step 1 = the ultimate pit limit (LG), step 2 = nested pit shells. Phases, the schedule and uncertainty will be added to this page when they are built. In the app, click any block in the **Pit limit (LG)** cross-section to see the block value formulas with that block's own numbers.
+**Step by step.** The app is built one step at a time: step 1 = the ultimate pit limit (LG), step 2 = nested pit shells, step 3 = geological uncertainty. Phases (pushbacks) and the yearly schedule come next and will be added to this page when they are built. In the app, click any block in the **Pit limit (LG)** cross-section to see the block value formulas with that block's own numbers.
 :::
 
 ##- Reading this page {#reading}
@@ -46,6 +47,10 @@ Revenue factor (RF) :: A multiplier on the price used to build nested shells; RF
 Shell / increment :: The pit at one RF / the blocks it adds to the pit at the RF before it.
 Best / worst case :: The discounted value of a final pit mined shell by shell (best) or bench by bench across the whole pit (worst).
 Break-even price :: The price at which a pit, increment or case is worth exactly zero.
+Highwall / footwall (walls) :: The footwall is a pit wall that dips the same way as the beds (it follows the bedding); every other wall (highwall, end walls) uses the highwall angle. Not to be confused with a seam's FW / HW contacts.
+Realisation :: One equally likely version of the seam model, made by adding random but spatially continuous errors to every seam.
+P10 / P50 / P90 :: The values that 10%, 50% and 90% of the realisations are below.
+Oxidised coal :: Weathered coal near the subcrop that cannot be sold; optional depth below topo, counted as waste.
 :::
 
 # Geology model
@@ -205,7 +210,13 @@ $$V_{thin} = \min\Big(V - V_{coal},\ A \sum_{\text{seams}}\ \sum_{q:\ HW_q - FW_
 | $V_{thin}$ | volume of seam intervals thinner than $t_{min}$: counted as **waste**, shown in the block breakdown only | BCM | |
 :::
 
-This is the block-and-strip idea [@M329]: each block carries the exact coal volume of each seam, so a thin dipping seam is not averaged into a low "grade".
+:::eq Oxidised coal (optional)
+$$HW_q \leftarrow \min\big(HW_q,\ z_{topo}(c) - d_{ox}\big)$$
+| $d_{ox}$ | depth below topo within which coal is oxidised and counted as waste (0 = off) | m | Inputs: Oxidised coal depth |
+Applied before the thickness test, so an interval left thinner than $t_{min}$ by the cut becomes thin (waste) as well. The same cut is applied in every realisation ({{sec:uncseam}}).
+:::
+
+This is the block-and-strip idea [@M329]: each block carries the exact coal volume of each seam, so a thin dipping seam is not averaged into a low "grade". Coal density is one number for all seams; GSC 88-21 Table 1 gives in-situ density by rank and ash content [@GSC88], which is the place to check it.
 
 # Block value
 :: Undiscounted value of every block: revenue of its clean coal minus all costs.
@@ -305,12 +316,12 @@ kw: highwall IRA bench face angle berm safety bench
 Code: `src/core/slopes.ts` (`hwAngle`, `localDip`, `wallAngle`, `slopePattern`, `buildSlopes`, `forEachNeed`, `forbiddenBlocks`), `src/core/limit.ts`
 
 :::eq Highwall inter-ramp angle [@M419]
-$$\theta_{HW} = \arctan\frac{h}{\dfrac{h}{\tan\alpha_{face}} + b}$$
-| $\theta_{HW}$ | highwall inter-ramp angle (used on the highwall and end walls) | ° | |
+$$\theta_{HiW} = \arctan\frac{h}{\dfrac{h}{\tan\alpha_{face}} + b}$$
+| $\theta_{HiW}$ | highwall inter-ramp angle (used on the highwall, the end walls and every wall that is not a footwall) | ° | |
 | $h$ | bench height | m | Inputs: Bench height |
-| $\alpha_{face}$ | bench face angle | ° | Inputs: HW bench face angle |
-| $b$ | safety bench (berm) width | m | Inputs: HW safety bench |
-Example (made-up numbers): $h = 15$, $\alpha_{face} = 70°$, $b = 8$ gives $\theta_{HW} = \arctan\big(15 / (5.46 + 8)\big) = 48.1°$. No ramps are included.
+| $\alpha_{face}$ | bench face angle | ° | Inputs: Highwall bench face angle |
+| $b$ | safety bench (berm) width | m | Inputs: Highwall safety bench |
+Example (made-up numbers): $h = 15$, $\alpha_{face} = 70°$, $b = 8$ gives $\theta_{HiW} = \arctan\big(15 / (5.46 + 8)\big) = 48.1°$. No ramps are included.
 :::
 
 ## Local bedding dip {#dip}
@@ -346,7 +357,7 @@ Each place gets its own dip, so the rule follows the folds.
 ## Footwall rule {#fw}
 kw: footwall FW angle bedding planar sliding undercut dip threshold
 
-A wall that dips the same way as the beds must not undercut them (planar sliding [@M330]). In a column where $\delta \ge \delta_{min}$ the footwall angle follows the dip; the up-dip direction is rounded to the nearest of 8 directions, $\phi_{up}' = 45° \cdot \operatorname{round}(\phi_{up} / 45°)$. Where $\delta < \delta_{min}$, or $\theta_{FW} \ge \theta_{HW}$, the column uses $\theta_{HW}$ in every direction.
+A wall that dips the same way as the beds must not undercut them (planar sliding [@M330]). In a column where $\delta \ge \delta_{min}$ the footwall angle follows the dip; the up-dip direction is rounded to the nearest of 8 directions, $\phi_{up}' = 45° \cdot \operatorname{round}(\phi_{up} / 45°)$. Where $\delta < \delta_{min}$, or $\theta_{FW} \ge \theta_{HiW}$, the column uses $\theta_{HiW}$ in every direction.
 
 :::eq! Footwall angle [@M330]
 $$\theta_{FW} = \max\Big(2.5°,\ 2.5° \Big\lfloor \frac{\min(\delta,\ \theta_{FW,max})}{2.5°} \Big\rfloor\Big)$$
@@ -360,7 +371,7 @@ The rounding keeps the number of different slope patterns small (each pattern is
 For a block looking towards direction $\phi$ (from the block to a block above it that it needs), the wall between them faces $\phi + 180°$. It is a footwall when $\phi$ points up-dip.
 
 :::eq Wall angle in any direction
-$$w = \begin{cases}\cos^2 a & a < 90°\\ 0 & a \ge 90°\end{cases},\qquad \cot\theta(\phi) = \frac{w}{\tan\theta_{FW}} + \frac{1 - w}{\tan\theta_{HW}}$$
+$$w = \begin{cases}\cos^2 a & a < 90°\\ 0 & a \ge 90°\end{cases},\qquad \cot\theta(\phi) = \frac{w}{\tan\theta_{FW}} + \frac{1 - w}{\tan\theta_{HiW}}$$
 | $\phi$ | direction from a block to a block it needs, clockwise from north | ° | |
 | $a$ | angle between $\phi$ and the up-dip direction $\phi_{up}'$ (0 … 180°) | ° | |
 | $w$ | footwall weight: 1 straight up-dip, 0 at 90° or more | – | |
@@ -381,7 +392,30 @@ $$\sqrt{\Delta i^2 + \Delta j^2}\;\Delta_b \;\le\; l\,\frac{h}{\tan\theta(\phi)}
 | $h / \tan\theta(\phi)$ | set-back per bench in direction $\phi$ | m | {{eq:Wall angle in any direction}} |
 :::
 
-"Needs" is transitive (if A needs B and B needs C, A needs C). The cone is walked from the lowest $l$ and the shortest offset, and an offset is kept only if chaining the offsets already kept can't reach it. This gives the same cone with far fewer arcs [@M413, App. C]. Each block uses the pattern of its own column. A larger $L$ gets closer to the true angle over a high wall.
+"Needs" is transitive (if A needs B and B needs C, A needs C). The cone is walked from the lowest $l$ and the shortest offset, and an offset is kept only if chaining the offsets already kept can't reach it. This gives the same cone with far fewer arcs [@M413, App. C]. Each block uses the pattern of its own column.
+
+## How exact the slope cone is {#coneacc}
+kw: slope accuracy cone coverage pattern depth steeper walls block size
+
+Chaining a pattern only reaches whole columns, so over a high wall the reached cone can be smaller than the target cone: the walls come out **steeper** than set and the pit too big. The Inputs tab measures this for the current block size, bench height and pattern depth:
+
+:::eq Cone coverage
+$$\text{coverage} = \frac{\#\{\,\text{columns reached } N \text{ benches above a block by chaining the pattern}\,\}}{\#\{\,\text{columns whose centre is inside the target cone } N \text{ benches up}\,\}},\qquad N = 60$$
+| $N$ | benches above the block (60 benches = 900 m at 15 m benches, deeper than any wall here) | – | fixed |
+| target cone | {{eq:Slope cone}} with $l = N$ | | |
+1 = exact. Example (made-up angles: highwall 45°, footwall 30°, 15 m benches):
+:::
+
+| Block size | Pattern depth 12 | Pattern depth 20 | Pattern depth 30 |
+|---|---|---|---|
+| 20 m | highwall 97%, footwall 98% | highwall 99%, footwall 99% | highwall 100%, footwall 100% |
+| 25 m | highwall 97%, footwall 98% | highwall 99%, footwall 99% | highwall 100%, footwall 100% |
+| 40 m | highwall 97%, footwall 97% | highwall 98%, footwall 99% | highwall 99%, footwall 99% |
+| 50 m | highwall 92%, footwall 96% | highwall 99%, footwall 98% | highwall 99%, footwall 99% |
+
+A few percent of coverage matters: the missing columns sit on the outside of the cone, all round every wall. On the real model at 40 m blocks the LG pit shrank by about 2% (volume and value) from a 12-bench to a 30-bench pattern, and did not change at all from 30 to 40 or 60 benches. Coverage also jumps around near round angles (just above 45° it is lower than at exactly 45°), so read it as a check, not a smooth curve.
+
+The default pattern depth is **30 benches**. The Inputs tab shows the coverage in red below 98.5%. Building the patterns takes a few seconds more at 30 benches (about 3 s at 40 m blocks, roughly 10 s at 20 m), small next to the min cut. Block size changes the pit for the same reason: coarse blocks also follow the seams and the walls more coarsely. Use larger blocks for quick what-ifs and 20–25 m blocks for final numbers.
 
 ## Blocks that can't be mined {#forbidden}
 kw: forbidden blocks edge of grid unknown ground
@@ -598,7 +632,7 @@ kw: best case worst case order shell by shell bench by bench schedule bracket
 * **Best case** for final pit $s$: increment 1 first, then increment 2, … up to increment $s$; inside each increment, top bench first. This is the most value the nested shells can give, because higher-value rock comes first (each increment is still mined whole before the next).
 * **Worst case** for final pit $s$: the whole pit bench by bench, top bench first, ignoring the shells.
 
-Both use the clock of {{eq:Discounted value on the clean coal clock}}, sorted by bench from the top (then by column), and both take off $PV_{fixed}(s)$ (the life is the same in both cases). A real schedule sits between the two: phases (step 3) are the way to get close to the best case while keeping enough working room. The ★ in the table marks the shell with the highest best-case value. Mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
+Both use the clock of {{eq:Discounted value on the clean coal clock}}, sorted by bench from the top (then by column), and both take off $PV_{fixed}(s)$ (the life is the same in both cases). A real schedule sits between the two: phases (the next step) are the way to get close to the best case while keeping enough working room. The ★ in the table marks the shell with the highest best-case value. Mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
 
 ## Year by year {#yearly}
 kw: yearly table cost per year cash flow annual revenue mining haul processing selling
@@ -657,7 +691,7 @@ Stage C (optional) :: One LG run on each of the first $N_C$ realisations: the sh
 :::
 
 :::warn
-No hole coordinates or geology error numbers are used yet. Every σ and range below is an **assumption** (shown as such in the app); the Low / Mid / High HW presets are there to see how much the answer depends on them.
+No hole coordinates or geology error numbers are used yet. Every σ and range below is an **assumption** (shown as such in the app); the Low / Mid / High HW presets are there to see how much the answer depends on them. Only seam position and thickness vary: structure (faults, thrust repeats), coal quality, yield and price do not.
 :::
 
 ## Errors grow with depth {#uncdepth}
@@ -665,12 +699,12 @@ kw: sigma standard deviation depth partial conditioning collar topo
 
 The holes are collared on topo, so the model is best right under topo and gets worse with depth. Without hole coordinates the simulation is not conditioned to holes; instead σ grows with depth below topo ("partial conditioning by depth").
 
-:::eq Error size by depth [@GSC88]
+:::eq Error size by depth
 $$\sigma(d) = \sigma_0 + (\sigma_{D} - \sigma_0)\,\min\!\Big(1, \frac{\max(0, d)}{D}\Big),\qquad d = z_{topo}(c) - z_{HW}$$
 | $d$ | depth of the seam's HW below topo in column $c$ | m | {{eq:Seam intervals from the crossings}} |
 | $\sigma_0, \sigma_D$ | standard deviation at topo and at the reference depth: HW elevation (m) or thickness (fraction) | m or – | Inputs: HW elevation σ at topo / at reference depth; Thickness σ at topo / at reference depth |
 | $D$ | reference depth; σ is constant below it | m | Inputs: Reference depth |
-Thickness σ: 5% at topo to 25% at depth by default, from the GSC quantity estimates of ±10% (measured) and ±50% (inferred) read as 2σ (the paper gives no σ; this reading is an assumption). HW elevation presets (assumed): Low 0.5 → 3 m, Mid 1 → 6 m, High 2 → 12 m.
+Defaults (all **assumptions**, no geology data yet): thickness σ 5% at topo to 25% at depth; HW elevation presets Low 0.5 → 3 m, Mid 1 → 6 m, High 2 → 12 m. These are **local** errors of one column; {{sec:uncgsc}} compares the total spread they give with the GSC resource categories.
 :::
 
 ## Spatial continuity (variogram) {#uncvario}
@@ -773,6 +807,19 @@ $$\Delta z_{floor}(c) = \max_{k \le N_C} z^{(k)}_{floor}(c) - \min_{k \le N_C} z
 Shown for the columns that at least one of these pits mines. When the pit limit boundary holds the outline, the pits differ in depth rather than in outline, and this map shows where.
 :::
 
+## Check against the GSC resource categories {#uncgsc}
+kw: GSC measured indicated inferred total uncertainty calibration check
+
+GSC 88-21 says that, from experience with Canadian coal deposits, measured resource quantities are known within about 10%, indicated within about 20% and inferred within about 50% [@GSC88, p. 9]. These are errors of **whole resource estimates**, not of one column: local errors that are not correlated over long distances largely cancel when summed over a deposit.
+
+:::eq Total clean coal spread
+$$\Delta_q = \frac{P_q\big(C^{(1)}_{tot}, \dots, C^{(N)}_{tot}\big) - C^{0}_{tot}}{C^{0}_{tot}},\qquad q = 10, 50, 90$$
+| $C^{(k)}_{tot}$ | clean coal of every block of the model (or of the LG pit) in realisation $k$ | t | {{eq:Block value is linear in coal}} |
+| $C^{0}_{tot}$ | the same in the base model | t | {{eq:Pit totals}} |
+| $P_q$ | percentile | t | {{eq:Percentiles}} |
+The app shows $\Delta_{10}, \Delta_{50}, \Delta_{90}$ next to the GSC ranges. If the seam model is mostly indicated or inferred and the spread is only a few percent, the assumed σ or ranges are too small, or the main risk is structural (faults, thrust repeats), which is not simulated.
+:::
+
 ## Run time {#uncruntime}
 kw: run time uncertainty speed
 
@@ -821,6 +868,9 @@ kw: limitations assumptions not included
 :::warn
 * No phases or schedule yet; the best and worst case only bracket the value of each shell.
 * Geological uncertainty: unconditional simulation (no hole coordinates); every σ and range is an assumption until geology gives real numbers. Only seam position and thickness vary; coal quality, yield, faults and price do not.
+* Mining loss and dilution are fractions of tonnes, not roof / floor skins in metres, so thin seams are not penalised more than thick ones.
+* One coal density for all seams; no oxidised zone unless its depth is set.
+* Results change by a few percent with block size and slope pattern depth ({{sec:coneacc}}).
 * The clock is the plant capacity only; there is no BCM (fleet) limit. The fixed cost is in the best / worst case, not in the shells or the LG pit.
 * Haul is a lift by benches to the plant or dump elevation plus a flat leg; real ramps, pit exits and dump lifts are not designed.
 * Blocks are whole benches; the design shell is compared at block mid-height.

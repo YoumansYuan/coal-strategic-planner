@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Grid, Inputs } from '../core/types';
 import { parseDxf } from '../core/dxf';
 import { chainOutlines, limitMask, polyArea, type PitLimit } from '../core/limit';
 import { INPUT_GROUPS } from '../core/inputs';
-import { hwAngle } from '../core/slopes';
+import { coneCoverage, hwAngle } from '../core/slopes';
 import { estimateSeconds } from '../core/lg';
 import { fmtTime } from './format';
 
@@ -53,7 +53,7 @@ export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, 
               </Row>
             ))}
           </div>
-          {g.title === 'Wall slopes' && <p className="muted">HW inter-ramp angle = atan(h / (h / tan(face) + bench)) = <b>{hwAngle(inp).toFixed(1)}°</b>. FW = min(local bedding dip, {inp.fwMaxAngle}°) on walls that face down-dip, where bedding dips at least {inp.fwMinAngle}°.</p>}
+          {g.title === 'Wall slopes' && <SlopeNote inp={inp} />}
           {g.title === 'Price and costs' && <p className="muted">Price in CAD: {inp.priceUsd} × {inp.fx} = <b>{cadPerClean.toFixed(0)} CAD/clean t</b>, = {(cadPerClean * inp.yieldFrac).toFixed(0)} CAD/ROM t at {inp.yieldFrac} yield. No royalty: BC Mineral Tax is on profit, so it does not move the pit limit.</p>}
         </div>
       ))}
@@ -111,5 +111,26 @@ function LimitCard({ limit, setLimit, grid, siteLimit }: { limit: PitLimit | nul
       {limit && <button className="btn ghost" onClick={() => setLimit(null)}>Remove</button>}
       {siteLimit && !isDefault && <button className="btn ghost" onClick={() => setLimit(siteLimit)}>Use site default</button>}
     </div>
+  );
+}
+
+/** Highwall IRA and how well the slope pattern reaches the target cone (30 benches up) at this block size. */
+function SlopeNote({ inp }: { inp: Inputs }) {
+  const hw = hwAngle(inp);
+  const cov = useMemo(() => {
+    const fw = Math.max(2.5, Math.floor(Math.min(inp.fwMaxAngle, hw) / 2.5) * 2.5);
+    return {
+      hw: coneCoverage(hw, { fw: null, upDipAz: 0 }, inp.benchHeight, inp.blockSize, inp.slopeLevels, 60),
+      fw: fw < hw ? coneCoverage(hw, { fw, upDipAz: 0 }, inp.benchHeight, inp.blockSize, inp.slopeLevels, 60) : NaN,
+      fwAngle: fw,
+    };
+  }, [hw, inp.fwMaxAngle, inp.benchHeight, inp.blockSize, inp.slopeLevels]);
+  const pc = (x: number) => `${(100 * x).toFixed(0)}%`;
+  const low = cov.hw < 0.985 || cov.fw < 0.985;
+  return (
+    <p className="muted">
+      Highwall inter-ramp angle = atan(h / (h / tan(face) + bench)) = <b>{hw.toFixed(1)}°</b>. FW = min(local bedding dip, {inp.fwMaxAngle}°) on walls that face down-dip, where bedding dips at least {inp.fwMinAngle}°.
+      <br />Cone coverage 60 benches (900 m at 15 m benches) up at {inp.blockSize} m blocks, {inp.slopeLevels}-bench pattern: highwall <b style={{ color: cov.hw < 0.985 ? 'var(--bad)' : undefined }}>{pc(cov.hw)}</b>{Number.isFinite(cov.fw) && <>, footwall {cov.fwAngle}° <b style={{ color: cov.fw < 0.985 ? 'var(--bad)' : undefined }}>{pc(cov.fw)}</b></>} of the target cone{low ? ' — the walls come out steeper than set; raise the slope pattern depth.' : '.'}
+    </p>
   );
 }

@@ -215,7 +215,7 @@ export function fields(ctx: UncContext, k: number): { Z: Float32Array; E: (Float
 /**
  * Coal BCM per block in one realisation. For each seam interval [FW, HW] (HW clipped to topo), thickness t = HW - FW,
  * depth d = topo - HW:  HW' = HW + sigma_z(d) Z,  t' = max(0, t (1 + sigma_t(d) E_seam)),  FW' = HW' - t',  HW' clipped
- * to topo. Intervals thinner than the min mineable thickness are waste (as in the base model). Z = null gives the
+ * to topo less the oxidised depth. Intervals thinner than the min mineable thickness are waste (as in the base model). Z = null gives the
  * base model. `perCol` (optional) receives, per column, the HW shift of the shallowest seam and the change of the
  * total mineable coal thickness (m).
  */
@@ -225,6 +225,7 @@ export function realCoal(ctx: UncContext, f: { Z: Float32Array; E: (Float32Array
   const g = dep.grid, nz = bm.nz, h = bm.bh, zBase = bm.zBase, area = g.dx * g.dx;
   const coal = new Float64Array(bm.n);
   const minT = inp.minThickness - 0.05;
+  const ox = Math.max(0, inp.oxDepth);
   const topHw = perCol ? new Float64Array(g.nx * g.ny).fill(-Infinity) : null;
   if (perCol) { perCol.shift.fill(NaN); perCol.dThk.fill(0); }
   for (const si of ctx.seamIdx) {
@@ -247,11 +248,13 @@ export function realCoal(ctx: UncContext, f: { Z: Float32Array; E: (Float32Array
           HW = hw0 + dz;
           const T = Math.max(0, t * (1 + sigmaAt(p.st0, p.st1, d, p.depth) * (E ? E[fi] : 0)));
           FW = HW - T;
-          if (HW > topo) HW = topo;
+          if (HW > topo - ox) HW = topo - ox;
           if (perCol && hw0 > topHw![c]) { topHw![c] = hw0; perCol.shift[c] = dz; }
         }
-        const ok0 = hw0 - fw0 >= minT, ok1 = HW - FW >= minT;
-        if (perCol) perCol.dThk[c] += (ok1 ? Math.max(0, HW - FW) : 0) - (ok0 ? hw0 - fw0 : 0);
+        if (!inF && HW > topo - ox) HW = topo - ox;
+        const t0 = Math.min(hw0, topo - ox) - fw0;
+        const ok0 = t0 >= minT, ok1 = HW - FW >= minT;
+        if (perCol) perCol.dThk[c] += (ok1 ? Math.max(0, HW - FW) : 0) - (ok0 ? t0 : 0);
         if (!ok1) continue;
         const k0 = Math.max(0, Math.floor((FW - zBase) / h)), k1 = Math.min(nz - 1, Math.floor((HW - zBase) / h));
         for (let k = k0; k <= k1; k++) {
@@ -315,6 +318,8 @@ export interface UncResult {
   pits: PitRisk[];
   /** nested shells on each realisation: [realisation][shell] */
   shells: { rfs: number[]; base: { cleanT: number[]; value: number[]; best: number[]; worst: number[] }; cleanT: number[][]; value: number[][]; best: number[][]; worst: number[][] } | null;
+  /** clean coal of the whole model (every block), base model and each realisation */
+  modelClean: { base: number; real: number[] };
   /** Stage B pit against the base LG pit (BCM, clean t, base model) */
   stageB: { both: { bcm: number; cleanT: number }; bOnly: { bcm: number; cleanT: number }; lgOnly: { bcm: number; cleanT: number }; meanCoalRatio: number };
   /** Stage C: per column, share of realisations whose own LG pit mines it; per realisation optimal pit */
@@ -409,6 +414,9 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
 
   // Stage A: every realisation, fixed pits; and the mean coal per block for Stage B
   const meanCoal = new Float64Array(bm.n);
+  let baseSum = 0;
+  for (let b = 0; b < bm.n; b++) baseSum += bm.coalBcm[b];
+  const modelClean = { base: baseSum * kc, real: [] as number[] };
   const coals: Float32Array[] = []; // kept for the second pass (Stage B pit) and Stage C
   for (let k = 0; k < p.n; k++) {
     progress?.(`Realisation ${k + 1} of ${p.n}`);
@@ -417,7 +425,9 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
     tm.fields += performance.now() - t; t = performance.now();
     const coal = realCoal(ctx, f);
     tm.coal += performance.now() - t; t = performance.now();
-    for (let b = 0; b < bm.n; b++) meanCoal[b] += coal[b] / p.n;
+    let sum = 0;
+    for (let b = 0; b < bm.n; b++) { meanCoal[b] += coal[b] / p.n; sum += coal[b]; }
+    modelClean.real.push(sum * kc);
     coals.push(Float32Array.from(coal));
     setValues(coal);
     pits.forEach((pt, q) => {
@@ -505,6 +515,6 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
   tm.total = performance.now() - T0;
   return {
     p, strikeAz: ctx.strikeAz, dipR: ctx.dipR, clipped: ctx.gen.clipped, field: { nx: ctx.fx, ny: ctx.fy, m1: ctx.gen.m1, m2: ctx.gen.m2 },
-    pits, shells, stageB, stageC, times: tm,
+    pits, shells, modelClean, stageB, stageC, times: tm,
   };
 }

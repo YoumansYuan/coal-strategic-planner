@@ -267,3 +267,41 @@ export function forbiddenBlocks(bm: BlockModel, sl: SlopeModel, allowed?: Uint8A
     }
   return f;
 }
+
+/**
+ * How much of the target slope cone the chained pattern really reaches, N benches above a block: number of columns
+ * reached at level N (by chaining the pattern from the block) / number of columns whose centre is inside the target
+ * cone at that level. 1 = exact; below 1 = the walls come out steeper than set.
+ */
+export function coneCoverage(hw: number, sc: SlopeCase, bh: number, dx: number, L: number, N = 30): number {
+  const pat = slopePattern(hw, sc, bh, dx, L);
+  const minAngle = sc.fw === null ? hw : Math.min(hw, sc.fw);
+  const R = Math.ceil((N * bh) / Math.tan(Math.max(5, minAngle) * D2R) / dx) + 2;
+  const W = 2 * R + 1;
+  let cur = new Uint8Array((N + 1) * W * W);
+  const at = (l: number, di: number, dj: number) => (l * W + (dj + R)) * W + (di + R);
+  cur[at(0, 0, 0)] = 1;
+  for (let l = 0; l < N; l++)
+    for (let dj = -R; dj <= R; dj++)
+      for (let di = -R; di <= R; di++) {
+        if (!cur[at(l, di, dj)]) continue;
+        for (const o of pat) {
+          const l2 = l + o.dk, i2 = di + o.di, j2 = dj + o.dj;
+          if (l2 > N || Math.abs(i2) > R || Math.abs(j2) > R) continue;
+          cur[at(l2, i2, j2)] = 1;
+        }
+      }
+  let got = 0, ideal = 0;
+  for (let dj = -R; dj <= R; dj++)
+    for (let di = -R; di <= R; di++) {
+      let inside = di === 0 && dj === 0;
+      if (!inside) {
+        let az = Math.atan2(di, dj) / D2R;
+        if (az < 0) az += 360;
+        inside = Math.hypot(di, dj) * dx <= (N * bh) / Math.tan(wallAngle(az, hw, sc) * D2R) + 1e-9;
+      }
+      if (inside) { ideal++; if (cur[at(N, di, dj)]) got++; }
+    }
+  cur = new Uint8Array(0);
+  return ideal ? got / ideal : 1;
+}

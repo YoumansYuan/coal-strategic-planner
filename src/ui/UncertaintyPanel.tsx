@@ -50,7 +50,7 @@ export function UncertaintyPanel({ res, inp, setInp, uInp, stale, run, busy, run
           <thead><tr><th>Input</th><th>Value</th><th style={{ textAlign: 'left' }}>Where it comes from</th></tr></thead>
           <tbody>
             <tr><td>HW elevation σ</td><td>{k.sigmaZ0} m at topo → {k.sigmaZ500} m at {k.sigmaDepth} m depth</td><td style={{ textAlign: 'left' }}><b>Assumption</b>, no geology data yet. Presets Low / Mid / High agreed as a sensitivity range; ask geology for real numbers.</td></tr>
-            <tr><td>Thickness σ</td><td>{n1(k.sigmaT0 * 100, 0)}% at topo → {n1(k.sigmaT500 * 100, 0)}% at {k.sigmaDepth} m</td><td style={{ textAlign: 'left' }}><b>Assumption</b>: GSC Paper 88-21 quantity estimate ±10% (measured) and ±50% (inferred), read as 2σ (my reading, the paper gives no σ).</td></tr>
+            <tr><td>Thickness σ</td><td>{n1(k.sigmaT0 * 100, 0)}% at topo → {n1(k.sigmaT500 * 100, 0)}% at {k.sigmaDepth} m</td><td style={{ textAlign: 'left' }}><b>Assumption</b>, local error per column (no thickness data yet). GSC 88-21's ±10 / 20 / 50% are for whole resource quantities, not local errors; see the check below the results.</td></tr>
             <tr><td>Variogram</td><td>spherical, range {k.rangeStrike} m along strike, {k.rangeDip} m along dip</td><td style={{ textAlign: 'left' }}><b>Assumption</b> from the GSC 88-21 complex geology hole spacing (Table 5: 100 to 400 m along section, 150 to 600 m between sections). Strike {res ? `${n1(res.strikeAz, 0)}°` : '–'} from the mean dip direction of the model{res ? ` (consistency ${n1(res.dipR, 2)}, 1 = all columns dip the same way)` : ''}.</td></tr>
             <tr><td>Conditioning</td><td>none (unconditional), σ grows with depth</td><td style={{ textAlign: 'left' }}>No hole coordinates. Holes are collared on topo, so σ is smallest at topo ("partial conditioning by depth", your suggestion).</td></tr>
             <tr><td>Realisations, seed</td><td>{k.uncReal}, seed {k.uncSeed}</td><td style={{ textAlign: 'left' }}>Same seed = same realisations. With {k.uncReal} realisations P10 / P90 move by a few percent between seeds.</td></tr>
@@ -90,6 +90,8 @@ function Results({ res, k, grid, limit, ask, subscribe, busy }: { res: UncResult
           Run time: realisations {n1((t.fields + t.coal) / 1000, 1)} s, valuing {n1(t.eval / 1000, 1)} s, Stage B LG {n1(t.stageB / 1000, 1)} s{res.stageC ? `, Stage C ${n1(t.stageC / 1000, 0)} s` : ''}.
         </p>
       </div>
+
+      <GscCheck res={res} />
 
       {res.shells && <ShellBands res={res} />}
 
@@ -355,6 +357,34 @@ function ProbCard({ res, grid, limit }: { res: UncResult; grid: Grid; limit: Pit
           <p className="muted">Each of these pits is fitted to its own realisation (perfect information), so on average they are worth more than any one pit fixed in advance. They show how far the best pit moves, not a value to plan on.{c.n < 10 ? ` With only ${c.n} runs these percentiles are rough.` : ''}</p>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Spread of total clean coal over the realisations, next to the GSC 88-21 quantity ranges of the resource categories. */
+function GscCheck({ res }: { res: UncResult }) {
+  const rel = (xs: number[], base: number, q: number) => (100 * (pct(xs, q) - base)) / base;
+  const f = (x: number) => `${x > 0 ? '+' : ''}${n1(x, 1)}%`;
+  const lg = res.pits[0];
+  const rows: [string, number[], number][] = [['Whole model (every block)', res.modelClean.real, res.modelClean.base], ['LG pit (base model outline)', lg.cleanT, lg.base.cleanT]];
+  return (
+    <div className="card">
+      <h2>Check: how big is this uncertainty overall?</h2>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, alignItems: 'start' }}>
+        <table className="t">
+          <thead><tr><th>Clean coal, change from the base model</th><th>P10</th><th>P50</th><th>P90</th></tr></thead>
+          <tbody>{rows.map(([name, xs, base]) => <tr key={name}><td>{name}</td><td>{f(rel(xs, base, 10))}</td><td>{f(rel(xs, base, 50))}</td><td>{f(rel(xs, base, 90))}</td></tr>)}</tbody>
+        </table>
+        <table className="t">
+          <thead><tr><th>GSC 88-21 resource category</th><th>Quantity known within about</th></tr></thead>
+          <tbody><tr><td>Measured</td><td>±10%</td></tr><tr><td>Indicated</td><td>±20%</td></tr><tr><td>Inferred</td><td>±50%</td></tr></tbody>
+        </table>
+      </div>
+      <p className="muted" style={{ marginBottom: 0 }}>
+        GSC Paper 88-21 (p. 9) says that, from experience with Canadian coal deposits, measured resource quantities are known within about 10%, indicated within about 20% and inferred within about 50%.
+        Those are errors of whole resource estimates, not of one column. Local errors that are not correlated over long distances largely cancel over a deposit, so the total spread here is much smaller than the local σ.
+        If the seam model is mostly indicated or inferred, a total spread this small means the σ or the ranges are probably too small (or structure, which is not simulated, carries most of the risk). Ask geology which category the model is.
+      </p>
     </div>
   );
 }

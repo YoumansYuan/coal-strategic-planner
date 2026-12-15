@@ -101,7 +101,7 @@ export function PitPanel({ res, inp, site, ask, subscribe, busy, wasteDensity, l
           Run: {n0(res.counts.blocks)} blocks, {n0(res.counts.positive)} with positive value, {n0(res.counts.solved)} in their slope cones solved with {n0(res.counts.arcs)} precedence arcs;
           {' '}{n0(res.counts.forbidden)} blocks can't be mined because their slope would need ground outside the model.
           {limit ? <>Pit limit boundary: <b>{limit.name}</b> (columns outside it can't be mined). </> : 'No pit limit boundary. '}
-          HW {res.hw.toFixed(1)}°, FW rule on {Math.round((100 * res.fwCols) / res.cols)}% of columns ({res.patterns} slope patterns).
+          Highwall {res.hw.toFixed(1)}°, FW rule on {Math.round((100 * res.fwCols) / res.cols)}% of columns ({res.patterns} slope patterns).
           Time {fmtTime(t.total / 1000)} (blocks {fmtTime(t.blocks / 1000)}, slopes {fmtTime((t.slopes + t.arcs) / 1000)}, min cut {fmtTime(t.solve / 1000)}).
         </p>
       </div>
@@ -434,7 +434,7 @@ function BlockPanel({ info, inp }: { info: BlockInfo | null; inp: Inputs }) {
     ['− Coal haul', `$${n0(v.coalHaulCost)}`, `${n0(minedBcm)} BCM × ${inp.truckCost} × ${n1(v.efhCoalKm, 2)}`],
     ['− Waste haul', `$${n0(v.wasteHaulCost)}`, `${n0(v.wasteBcm)} BCM × ${inp.truckCost} × ${n1(v.efhWasteKm, 2)}`],
     ['= Block value', `$${n0(v.value)}`, ''],
-    ['Slope here', Number.isNaN(info.fw) ? 'HW only' : `FW ${info.fw}°`, `local bedding dip ${n1(info.dip, 1)}° towards ${n0(info.dipAz)}°${Number.isNaN(info.fw) ? ` (< ${inp.fwMinAngle}°, HW angle all round)` : `, FW angle on walls facing ${n0((info.upDip + 180) % 360)}°`} · ${info.arcs} arcs per block`],
+    ['Slope here', Number.isNaN(info.fw) ? 'Highwall only' : `FW ${info.fw}°`, `local bedding dip ${n1(info.dip, 1)}° towards ${n0(info.dipAz)}°${Number.isNaN(info.fw) ? ` (< ${inp.fwMinAngle}°, highwall angle all round)` : `, FW angle on walls facing ${n0((info.upDip + 180) % 360)}°`} · ${info.arcs} arcs per block`],
   ];
   return (
     <div style={{ fontSize: 12.5 }}>

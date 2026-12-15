@@ -60,6 +60,7 @@ export interface Inputs {
   recovery: number; // fraction of in-situ coal mined
   dilution: number; // fraction of ROM tonnes that is waste
   minThickness: number; // m, thinner seam intersections in a column are waste
+  oxDepth: number; // m below topo: coal above topo - oxDepth is waste (oxidised), 0 = off
   yieldFrac: number; // clean t / ROM t
   // --- economics (CAD) ---
   priceUsd: number; // USD per clean t

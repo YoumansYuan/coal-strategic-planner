@@ -4,6 +4,8 @@ import { runLg } from '../src/core/lg';
 import { runShells } from '../src/core/shells';
 import { FieldGen, normals, pct, realCoal, rng, runUncertainty, sigmaAt, spherical, uncContext, valueParts } from '../src/core/stochastic';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
+import { buildBlocks } from '../src/core/blocks';
+import { coneCoverage } from '../src/core/slopes';
 import type { Deposit, Inputs } from '../src/core/types';
 
 /** Synthetic deposit (generic numbers): sloping topo, one seam dipping 20 deg to the east, 3 m thick. */
@@ -67,8 +69,8 @@ describe('random numbers and fields', () => {
 
 describe('seam realisations', () => {
   const dep = testDeposit();
-  it('zero sigma gives the base coal per block', () => {
-    const inp = { ...INP, ...ZERO };
+  it('zero sigma gives the base coal per block (also with an oxidised depth)', () => {
+    const inp = { ...INP, ...ZERO, oxDepth: 12 };
     const r = runLg(dep, inp);
     const ctx = uncContext(r, inp);
     const z = new Float32Array(ctx.fx * ctx.fy).fill(1.7);
@@ -126,5 +128,28 @@ describe('seam realisations', () => {
     expect(pct([1, 2, 3, 4, 5], 50)).toBe(3);
     expect(pct([10, 0], 10)).toBeCloseTo(1, 10);
     expect(pct([0, 10, 20, 30, 40, 50, 60, 70, 80, 90], 90)).toBeCloseTo(81, 10);
+  });
+});
+
+describe('review fixes', () => {
+  it('oxidised depth removes the coal within that depth of topo', () => {
+    const dep = testDeposit();
+    const a = buildBlocks(dep, INP), b = buildBlocks(dep, { ...INP, oxDepth: 12 });
+    const sum = (x: Float64Array) => x.reduce((s, v) => s + v, 0);
+    // the test seam: HW at 990 - i * dx tan20, topo 1000 + 2j: only columns whose HW is within 12 m of topo lose coal
+    let want = 0;
+    const tan = Math.tan((20 * Math.PI) / 180);
+    for (let j = 0; j < 16; j++) for (let i = 0; i < 24; i++) {
+      const hw = 990 - i * 25 * tan, fw = hw - 3, top = 1000 + 2 * j - 12;
+      if (fw > 700) want += Math.max(0, Math.min(hw, top) - fw) >= 0.95 ? Math.max(0, Math.min(hw, top) - fw) * 625 : 0;
+    }
+    expect(sum(b.coalBcm)).toBeCloseTo(want, 3);
+    expect(sum(b.coalBcm)).toBeLessThan(sum(a.coalBcm));
+  });
+  it('cone coverage: a 6-bench pattern on 40 m blocks misses part of a 45 deg cone, 12 benches reach it', () => {
+    // just above 45 deg (45.01) a 12-bench pattern misses part of the cone 60 benches up; 30 benches is close to exact
+    expect(coneCoverage(45.01, { fw: null, upDipAz: 0 }, 15, 40, 12, 60)).toBeLessThan(0.97);
+    expect(coneCoverage(45.01, { fw: null, upDipAz: 0 }, 15, 40, 30, 60)).toBeGreaterThan(0.985);
+    expect(coneCoverage(45, { fw: 30, upDipAz: 90 }, 15, 40, 30, 60)).toBeGreaterThan(0.985);
   });
 });
