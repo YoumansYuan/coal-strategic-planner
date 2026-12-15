@@ -238,7 +238,7 @@ export function clipFwArcs(nx: number, ny: number, patternOf: Int32Array, patter
     const drop: number[] = [];
     patterns[q].forEach((o, n) => {
       const steps = Math.max(Math.abs(o.di), Math.abs(o.dj));
-      for (let t = 1; t <= steps; t++) {
+      for (let t = 1; t < steps; t++) {
         const i = Math.round(i0 + (o.di * t) / steps);
         const j = Math.round(j0 + (o.dj * t) / steps);
         if (i < 0 || j < 0 || i >= nx || j >= ny) break;

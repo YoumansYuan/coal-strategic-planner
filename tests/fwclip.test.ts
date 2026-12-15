@@ -26,7 +26,12 @@ describe('blast footwall arcs follow the beds', () => {
     const c = 30 * nx + 5; // 5 columns west of the steep beds
     const p = patterns[patternOf[c]];
     expect(p.length).toBeLessThan(base.length);
-    expect(Math.max(...p.map((o) => o.di))).toBeLessThan(5);
+    expect(Math.max(...p.map((o) => o.di))).toBeLessThanOrEqual(5); // may land on the first steep column, not jump past it
     expect(cases[patternOf[c]]).toEqual(sc);
+  });
+  it('keeps the arcs into the next (steeper) column, so the wall never goes vertical there', () => {
+    const { nx, patternOf, patterns } = setup(10);
+    const p = patterns[patternOf[30 * nx + 9]];
+    expect(p.some((o) => o.di === 1 && o.dj === 0)).toBe(true);
   });
 });
