@@ -156,7 +156,7 @@ function PitChart({ sh, hover, setHover, bestIdx, kind }: { sh: ShellSummary; ho
           <text x={L - 6} y={Y(v) + 4} textAnchor="end" fill="#666">{fmt(v)}</text>
         </g>
       ))}
-      {sh.rfs.map((rf, s) => (S <= 20 || s % 2 === 0) && <text key={s} x={X(s)} y={H - B + 14} textAnchor="middle" fill="#666">{rf.toFixed(2)}</text>)}
+      {sh.rfs.map((rf, s) => s % Math.max(1, Math.ceil(S / 14)) === 0 && <text key={s} x={X(s)} y={H - B + 14} textAnchor="middle" fill="#666">{rf.toFixed(2)}</text>)}
       <text x={(L + W - R) / 2} y={H - 6} textAnchor="middle" fill="#666">Revenue factor of the final pit</text>
       {hover !== null && <rect x={X(hover) - (W - L - R) / S / 2} y={T} width={(W - L - R) / S} height={H - T - B} fill="#000" opacity={0.05} />}
       {kind === 'coal'
@@ -166,10 +166,10 @@ function PitChart({ sh, hover, setHover, bestIdx, kind }: { sh: ShellSummary; ho
         : series.map((sr) => (
           <g key={sr.name}>
             <polyline points={sr.v.map((v, s) => `${X(s)},${Y(v)}`).join(' ')} fill="none" stroke={sr.color} strokeWidth={2} />
-            {sr.v.map((v, s) => <circle key={s} cx={X(s)} cy={Y(v)} r={s === bestIdx && sr.name === 'Best case' ? 5.5 : 4} fill={sr.color} stroke="#fff" strokeWidth={2} />)}
+            {sr.v.map((v, s) => <circle key={s} cx={X(s)} cy={Y(v)} r={(s === bestIdx && sr.name === 'Best case' ? 5.5 : 4) * (S > 40 ? 0.6 : 1)} fill={sr.color} stroke="#fff" strokeWidth={S > 40 ? 1 : 2} />)}
           </g>
         ))}
-      {kind === 'npv' && bestIdx >= 0 && <text x={X(bestIdx)} y={Y(series[0].v[bestIdx]) - 10} textAnchor="middle" fill="#222" fontWeight={650}>best {fmt(series[0].v[bestIdx])}</text>}
+      {kind === 'npv' && bestIdx >= 0 && <text x={X(bestIdx)} y={Y(series[0].v[bestIdx]) - 10} textAnchor={bestIdx > S * 0.85 ? 'end' : bestIdx < S * 0.15 ? 'start' : 'middle'} fill="#222" fontWeight={650}>best {fmt(series[0].v[bestIdx])}</text>}
       {sh.rfs.map((_, s) => <rect key={s} x={X(s) - (W - L - R) / S / 2} y={T} width={(W - L - R) / S} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(s)} />)}
       {hover !== null && (() => {
         const lines = [`Shell ${hover + 1} · RF ${sh.rfs[hover].toFixed(2)}`, ...series.map((s) => `${s.name}: ${fmt(s.v[hover])} ${unit}`), `${n1(sh.life[hover], 1)} years`];

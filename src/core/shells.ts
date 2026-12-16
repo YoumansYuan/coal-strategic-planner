@@ -2,10 +2,10 @@ import type { Inputs } from './types';
 import { blockValue, plantDistance } from './blocks';
 import { add, emptyStats, finish, solvePit, type LgResult, type PitStats } from './lg';
 
-/** Revenue factors from min to max in equal steps (rounded so 0.3 + 14 x 0.05 is exactly 1.0). At most 60. */
+/** Revenue factors from min to max in equal steps (rounded so 0.3 + 14 x 0.05 is exactly 1.0). At most 250 (shellOf is a byte, 255 = no shell). */
 export function revenueFactors(min: number, max: number, step: number): number[] {
   if (!(step > 0) || !(max >= min)) return [Math.max(0, min)];
-  const n = Math.min(59, Math.floor((max - min) / step + 1e-9));
+  const n = Math.min(249, Math.floor((max - min) / step + 1e-9));
   return Array.from({ length: n + 1 }, (_, i) => Math.round((min + i * step) * 1e6) / 1e6);
 }
 

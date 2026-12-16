@@ -175,7 +175,7 @@ function Band({ title, d, rfs, hover, setHover, fmt }: { title: string; d: { p10
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', font: '11px system-ui' }} onMouseLeave={() => setHover(null)}>
       <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>{title}</text>
       {ticks.map((v, i) => <g key={i}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke={Math.abs(v) < step / 1e6 ? '#999' : '#e6e2da'} /><text x={L - 6} y={Y(v) + 4} textAnchor="end" fill="#666">{fmt(v)}</text></g>)}
-      {rfs.map((rf, s) => (S <= 20 || s % 2 === 0) && <text key={s} x={X(s)} y={H - B + 14} textAnchor="middle" fill="#666">{rf.toFixed(2)}</text>)}
+      {rfs.map((rf, s) => s % Math.max(1, Math.ceil(S / 14)) === 0 && <text key={s} x={X(s)} y={H - B + 14} textAnchor="middle" fill="#666">{rf.toFixed(2)}</text>)}
       <text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" fill="#666">Revenue factor of the final pit</text>
       <polygon points={`${line(d.p90)} ${d.p10.map((y, s) => `${X(s)},${Y(y)}`).reverse().join(' ')}`} fill="#257de0" opacity={0.22} />
       <polyline points={line(d.base)} fill="none" stroke="#f47230" strokeWidth={2} />

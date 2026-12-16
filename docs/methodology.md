@@ -691,7 +691,7 @@ $$RF_s = RF_{min} + s\,\Delta_{RF},\qquad s = 0, 1, \dots, S-1,\qquad S = \Big\l
 | $RF_{min}, RF_{max}$ | smallest and largest revenue factor | × price | Inputs: Revenue factor, smallest / largest |
 | $\Delta_{RF}$ | step between shells | × price | Inputs: Revenue factor step |
 | $s$ | shell number (0 = smallest; the app shows $s + 1$) | – | |
-| $S$ | number of shells (at most 60) | – | |
+| $S$ | number of shells (at most 250) | – | |
 :::
 
 ## Block value at a revenue factor {#rfvalue}
