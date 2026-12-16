@@ -1042,6 +1042,7 @@ $$F_1(b) = P(0, b),\qquad F_k(b) = \max_{k-1 \le a < b} \big[F_{k-1}(a) + P(a, b
 | $F_k(b)$ | best NPV of units $1..b$ cut into $k$ pushbacks | CAD | |
 | $n$ | number of pushbacks (fewer if there are fewer units) | – | Inputs: Number of pushbacks |
 Following the maximising $a$ back from $F_n(U)$ gives the $n - 1$ boundaries. The search is exact for the given units and order.
+The NPV shown for a plan (and the best and worst case on the Pushbacks tab) is $\text{NPV}^* - PV_{fixed}$ ({{eq:Discounted fixed cost}}) over the life of the final pit. Every plan mines the same pit, so the fixed cost does not change which boundaries win.
 :::
 
 :::eq Equal clean coal boundaries

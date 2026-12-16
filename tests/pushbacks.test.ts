@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { runLg } from '../src/core/lg';
 import { fineFactors, phasesValid, runPushbacks } from '../src/core/pushbacks';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
+import { fixedCostPv } from '../src/core/shells';
 import type { Deposit, Inputs } from '../src/core/types';
 
 /** Synthetic deposit: sloping topo, one seam dipping to the east (default 20 deg, 3 m thick). */
@@ -69,6 +70,22 @@ describe('pushbacks', () => {
     const pb = runPushbacks(runLg(dep, inp), inp);
     for (const p of pb.plans) { expect(p.phases.every((x) => x.blocks > 0)).toBe(true); expect(p.npv).toBeCloseTo(p.npvChosen, 0); }
   });
+  it('takes off the discounted fixed cost over the life of the final pit, as the shells do', () => {
+    const dep = testDeposit(30, 24, 25, 10, 12);
+    const inp: Inputs = { ...INP, rfMin: 0.4, pbRfStep: 0.05, nPushbacks: 3, pbMinWidth: 0, plantCapacity: 0.05 };
+    const r = runLg(dep, inp);
+    const a = runPushbacks(r, inp);
+    const b = runPushbacks(r, { ...inp, fixedCost: 5 });
+    const L = a.plans[0].years.reduce((x, y) => x + y, 0);
+    const pv = fixedCostPv(5e6, L, inp.discountRate);
+    expect(pv).toBeGreaterThan(0);
+    expect(a.best - b.best).toBeCloseTo(pv, 0);
+    expect(a.worst - b.worst).toBeCloseTo(pv, 0);
+    a.plans.forEach((p, k) => expect(p.npv - b.plans[k].npv).toBeCloseTo(pv, 0));
+    const dcf = b.plans[0].yearly.reduce((x, y) => x + y.dcf, 0);
+    expect(dcf).toBeCloseTo(b.plans[0].npv, -1);
+  });
+
   it('never makes an empty phase, even when one block holds more coal than a phase should', () => {
     const dep = testDeposit(30, 24, 25); // a tiny LG pit
     const inp: Inputs = { ...INP, rfMin: 0.4, pbRfStep: 0.05, nPushbacks: 3, pbMinWidth: 0, plantCapacity: 0.05 };

@@ -2,7 +2,7 @@ import type { Inputs } from './types';
 import { blockValue, plantDistance } from './blocks';
 import { add, emptyStats, finish, solvePit, type LgResult, type PitStats } from './lg';
 import { forEachNeed } from './slopes';
-import { orderNpv, yearTable, type BlockArrays, type YearRow } from './shells';
+import { fixedCostPv, orderNpv, yearTable, type BlockArrays, type YearRow } from './shells';
 
 /** One step of the mining order the phases are cut from: a fine shell increment, or one strike slice of a big one. */
 export interface PbUnit {
@@ -256,8 +256,13 @@ export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) 
   const t2 = performance.now();
 
   progress?.('Minimum pushback width');
-  const best = orderNpv(all.slice().sort((a, b) => fineOf[a] - fineOf[b]), base, clean, capT, inp.discountRate).npv;
-  const worst = orderNpv(all, base, clean, capT, inp.discountRate).npv;
+  // fixed cost per year over the life of the final pit (same for every plan: same pit, same clean coal)
+  const F = inp.fixedCost * 1e6;
+  let totalClean = 0;
+  for (const b of all) totalClean += clean[b];
+  const fixedPv = fixedCostPv(F, totalClean / capT, inp.discountRate);
+  const best = orderNpv(all.slice().sort((a, b) => fineOf[a] - fineOf[b]), base, clean, capT, inp.discountRate).npv - fixedPv;
+  const worst = orderNpv(all, base, clean, capT, inp.discountRate).npv - fixedPv;
   const plans: PbPlan[] = raw.map((x) => {
     const { phaseOf, units, bounds } = x;
     const moved = applyMinWidth(r, phaseOf, bounds.length, inp.pbMinWidth, all, arr.bcm);
@@ -266,8 +271,8 @@ export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) 
     for (const b of all) add(phases[phaseOf[b]], blockValue(bm, b, dep, inp, plantKm));
     phases.forEach(finish);
     const ord = all.slice().sort((a, b) => phaseOf[a] - phaseOf[b]); // stable: top bench down inside a phase
-    const npv = orderNpv(ord, base, clean, capT, inp.discountRate).npv;
-    const yearly = yearTable(ord, arr, capT, inp.discountRate, 0);
+    const npv = orderNpv(ord, base, clean, capT, inp.discountRate).npv - fixedPv;
+    const yearly = yearTable(ord, arr, capT, inp.discountRate, F);
     const years = phases.map((st) => st.cleanT / capT);
     const start: number[] = [];
     years.reduce((acc, y) => { start.push(acc); return acc + y; }, 0);
@@ -287,7 +292,7 @@ export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) 
     }
     return {
       rule: x.rule, dir: x.dir, dirLabel: lowNames(x.dir), units: units.length, slicedShells: [...new Set(units.filter((u) => u.slices > 1).map((u) => rfs[u.shell]))],
-      phaseOf, phases, phaseRf, phaseSlices, years, start, npvChosen: x.npvChosen, npv, yearly, moved, planFirst, planFloor,
+      phaseOf, phases, phaseRf, phaseSlices, years, start, npvChosen: x.npvChosen - fixedPv, npv, yearly, moved, planFirst, planFloor,
     };
   });
   const t3 = performance.now();
