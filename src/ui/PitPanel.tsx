@@ -371,11 +371,12 @@ export function SectionCanvas({ sec, colour, picked, onPick, shells, rfs, unit =
     line((p) => sec.topo[p], '#4caf50', 2);
     line((p) => (Number.isNaN(sec.design[p]) || sec.design[p] >= sec.topo[p] - 0.5 ? NaN : sec.design[p]), colour === 'shell' ? '#222' : '#3a7bd5', 2, [6, 4]);
     line((p) => (Number.isNaN(sec.lgFloor[p]) ? sec.topo[p] : sec.lgFloor[p]), '#e0663a', 2.5, [], true);
-    if (sec.auto) {
-      // bench design: thin line at its own 5 m spacing, only where it is dug
-      const { u, z } = sec.auto;
-      ctx.strokeStyle = '#6a3d9a';
-      ctx.lineWidth = 1.6;
+    const surf = sec.finalSurf ?? sec.auto;
+    if (surf) {
+      // bench design (of the LG pit, or of the final pit shell on the shells tab): line at its own 5 m spacing, only where it is dug
+      const { u, z } = surf;
+      ctx.strokeStyle = sec.finalSurf ? '#d81b60' : '#6a3d9a';
+      ctx.lineWidth = sec.finalSurf ? 2.4 : 1.6;
       ctx.beginPath();
       let on = false;
       for (let q = 0; q < u.length; q++) {

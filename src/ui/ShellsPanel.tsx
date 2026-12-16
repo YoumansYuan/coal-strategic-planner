@@ -112,7 +112,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
             </p>
           </div>
           <YearlyCard sh={sh} bestIdx={bestIdx} />
-          {lg && <ShellSection lg={lg} sh={sh} limit={limit} ask={ask} subscribe={subscribe} busy={!!busy} />}
+          {lg && <ShellSection lg={lg} sh={sh} limit={limit} ask={ask} subscribe={subscribe} busy={!!busy} finalRf={inp.pbFinalRf} />}
         </>
       )}
     </div>
@@ -185,7 +185,7 @@ function PitChart({ sh, hover, setHover, bestIdx, kind }: { sh: ShellSummary; ho
   );
 }
 
-function ShellSection({ lg, sh, limit, ask, subscribe, busy }: { lg: LgSummary; sh: ShellSummary; limit: PitLimit | null; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean }) {
+function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf }: { finalRf: number; lg: LgSummary; sh: ShellSummary; limit: PitLimit | null; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean }) {
   const g = lg.grid;
   const S = sh.rfs.length;
   const bestRow = useMemo(() => {
@@ -202,7 +202,7 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy }: { lg: LgSummary; 
   const [planMode, setPlanMode] = useState<'floor' | 'first'>('floor');
   const [sec, setSec] = useState<SectionData | null>(null);
   useEffect(() => subscribe((m) => { if (m.type === 'section' && m.by !== 'phase') setSec(m.sec as SectionData); }), [subscribe]);
-  useEffect(() => { if (!busy) ask({ type: 'section', axis, index }); }, [axis, index, sh, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!busy) ask({ type: 'section', axis, index, finalRf }); }, [axis, index, sh, busy, finalRf]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="card">
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 }}>
@@ -227,6 +227,9 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy }: { lg: LgSummary; 
         <span><i style={{ background: '#e0663a' }} />LG pit outline (RF 1.0)</span>
         <span><i style={{ background: '#222' }} />design pit shell (dashed)</span>
         <span><i style={{ background: '#4caf50' }} />topo</span>
+        {sh.rfs.some((rf) => Math.abs(rf - Math.min(1, finalRf)) < 1e-6)
+          ? <span><i style={{ background: '#d81b60' }} />final pit RF {Math.min(1, finalRf).toFixed(2)}: bench design surface (same wall rules as the LG bench design)</span>
+          : <span className="muted">final pit RF {finalRf} is not one of these shells: no surface drawn</span>}
       </div>
     </div>
   );

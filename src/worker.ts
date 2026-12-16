@@ -18,6 +18,8 @@ let dep: Deposit | null = null;
 let depName = '';
 let last: { r: LgResult; inp: Inputs; key: string; limit: PitLimit | null } | null = null;
 let shells: ShellResult | null = null;
+/** bench design surface of the chosen final pit shell (cached per shells run and shell index) */
+let finalAuto: { shells: ShellResult; idx: number; a: AutoDesign } | null = null;
 let shellsKey = '';
 let unc: { ctx: UncContext; key: string } | null = null;
 let auto: AutoDesign | null = null;
@@ -69,7 +71,28 @@ function runAuto() {
 }
 
 /** Bench design surface along a section (same orientation and units as SectionData positions). */
-function autoSection(axis: 'ew' | 'ns', index: number): { u: Float32Array; z: Float32Array; kind: Uint8Array } | undefined {
+/** Bench design surface of the final pit shell: the same rules as the LG bench design, from that shell's column floors. */
+function finalSurface(rf: number): AutoDesign | null {
+  if (!last || !dep || !shells || !(rf > 0)) return null;
+  const idx = shells.rfs.findIndex((x) => Math.abs(x - Math.min(1, rf)) < 1e-6);
+  if (idx < 0) return null;
+  if (finalAuto && finalAuto.shells === shells && finalAuto.idx === idx) return finalAuto.a;
+  const { r } = last;
+  const g = r.dep.grid;
+  const floor = new Float64Array(g.nx * g.ny).fill(NaN);
+  const sOf = shells.shellOf;
+  for (let b = 0; b < r.bm.n; b++) {
+    if (sOf[b] > idx) continue;
+    const c = r.bm.col[b], z = r.bm.zBase + r.bm.k[b] * r.bm.bh;
+    if (!(floor[c] <= z)) floor[c] = z;
+  }
+  const a = autoDesign({ ...r, lgFloor: floor }, last.inp, dep, 5, last.limit);
+  finalAuto = { shells, idx, a };
+  return a;
+}
+
+function autoSection(axis: 'ew' | 'ns', index: number, src: AutoDesign | null = auto): { u: Float32Array; z: Float32Array; kind: Uint8Array } | undefined {
+  const auto = src;
   if (!auto || !last || !auto.grid.nx) return undefined;
   const g = last.r.dep.grid, f = auto.grid;
   const sub = Math.round(g.dx / f.dx);
@@ -140,7 +163,8 @@ self.onmessage = (e: MessageEvent) => {
     } else if (m.type === 'section') {
       if (!last) return;
       const by = m.by === 'phase' && pb ? pb.plans[m.plan as number]?.phaseOf : shells?.shellOf;
-      postMessage({ type: 'section', by: m.by ?? 'shell', sec: { ...section(last.r, m.axis, m.index, by), auto: autoSection(m.axis, m.index) } });
+      const fin = m.by !== 'phase' && m.finalRf ? finalSurface(m.finalRf as number) : null;
+      postMessage({ type: 'section', by: m.by ?? 'shell', sec: { ...section(last.r, m.axis, m.index, by), auto: autoSection(m.axis, m.index), finalSurf: fin ? autoSection(m.axis, m.index, fin) : undefined } });
     } else if (m.type === 'block') {
       if (!last) return;
       const { r, inp } = last;

@@ -777,6 +777,8 @@ vert \,\}$$
 The rows between $s_{worst}$ and $s_{flat}$ are shaded as the suggested range. A real schedule lands between the two curves; beyond the range a bigger pit adds little value but more waste and life, and $RF_s$ itself is the price drop the last increment can take ($RF = 0.8$ still pays 20% below today's price). The 1% is a display threshold, not a rule. The choice also weighs the uncertainty of that shell ({{sec:uncwhy}}), the pit limit, dumps and infrastructure. The chosen factor is the Inputs field "Final pit (revenue factor)", used by the pushbacks.
 :::
 
+The shells section draws the chosen shell as a smooth pit surface: the bench design of {{sec:benchwhy}} to {{sec:benchlimit}}, run with the shell's column floors (lowest mined block of the shell in each column) in place of the LG pit's, so it has the same floor, blast footwall, benched highwall and pit limit rules.
+
 ## Year by year {#yearly}
 kw: yearly table cost per year cash flow annual revenue mining haul processing selling
 
