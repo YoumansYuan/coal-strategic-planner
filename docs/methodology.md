@@ -802,6 +802,111 @@ $$P_{BE,NPV}(s) = \frac{\sum_q k_{b_q} / (1+i)^{y_q} + PV_{fixed}(s)}{F \sum_q C
 The price at which that case's NPV is zero. The years are kept fixed when the price changes (the clock is clean coal, not money), which is why it is a single division. The pit itself is also kept: these are the break-evens of **this** pit, not of the pit that the break-even price would give.
 :::
 
+# Pushbacks
+:: Step 4: the LG pit cut into a set number of pushbacks (phases) that can be mined one after the other, from finer nested shells.
+
+## What a pushback is {#pbwhat}
+kw: pushback phase cutback stage pit-by-pit nested pits equal size
+
+Code: `src/core/pushbacks.ts` (`fineFactors`, `runPushbacks`, `applyMinWidth`, `phasesValid`), `src/ui/PushbacksPanel.tsx` · phases from nested pits, minimum pushback width [@M419, L4] [@GD12]
+
+A pushback (phase, cutback) is a part of the final pit that is mined as one unit, in a set order, so that the most valuable, least stripped rock comes first [@M419, L4]. The nested shells ({{sec:nested}}) are the guide, but they cannot be used as phases directly: neighbouring shells can differ a lot in size, so they are grouped into fewer, workable pushbacks with a minimum width [@M419, L4]. Grouping nested pits by their discounted value is the approach that [@GD12] describes for the conventional design.
+
+:::steps
+1. Fine shells :: Nested shells from $RF_{min}$ to 1.0 in small steps, inside the LG pit.
+2. Units :: Each shell increment is one unit; an increment with more coal than one pushback should hold is cut into slices along strike.
+3. Boundaries :: The units, in order, are grouped into $n$ pushbacks, either for the highest NPV or for about the same clean coal each.
+4. Minimum width :: Narrow parts of each pushback go to the pushback before it.
+5. Direction :: Steps 2 to 4 run with the strike slices mined both ways; the app keeps the way with the higher NPV.
+:::
+
+## Fine nested shells {#pbfine}
+kw: fine shells revenue factor step pushback
+
+:::eq Fine revenue factors
+$$RF_s = RF_{min} + s\,\Delta_{pb},\quad s = 0, 1, \dots \text{ while } RF_s < 1,\qquad \text{then a last factor } RF = 1$$
+| $RF_{min}$ | smallest revenue factor | × price | Inputs: Revenue factor, smallest |
+| $\Delta_{pb}$ | step between the fine shells (at most 200 shells) | × price | Inputs: Revenue factor step for the phase boundaries |
+:::
+
+Each fine pit is solved exactly as in {{sec:nested}} (maximum closure of $v_b(RF_s)$ from {{eq:Block value at a revenue factor}}, divide and conquer), but only inside the LG pit, and the last one is the LG pit itself. $\text{shell}(b)$ is defined as in {{eq:Shell of a block}}. The finer step matters because one step in RF can add a large amount of coal at once.
+
+## Strike slices {#pbslice}
+kw: strike slice long axis principal axis big increment along strike
+
+An increment that holds more clean coal than an even share of the pit cannot be split by price: all its blocks become worth mining at the same RF. It is cut along strike instead.
+
+:::eq Strike axis of the pit
+$$\theta = \tfrac12 \operatorname{atan2}\Big(2\sum_b \Delta x_b \Delta y_b,\ \sum_b \Delta x_b^2 - \sum_b \Delta y_b^2\Big),\qquad \mathbf{a} = (\cos\theta, \sin\theta),\qquad p_b = (\Delta x_b, \Delta y_b)\cdot\mathbf{a}$$
+| $\Delta x_b, \Delta y_b$ | column of block $b$ minus the mean column of all LG pit blocks (east, north) | columns | |
+| $\theta$ | long axis of the LG pit in plan (principal axis, every block counts once) | rad from east | |
+| $p_b$ | position of block $b$ along that axis | columns | |
+:::
+
+:::eq Slices of an increment
+$$m_s = \begin{cases} \lceil C_{inc,s} / C_{cut} \rceil & C_{inc,s} > C_{cut} \\ 1 & \text{otherwise} \end{cases},\qquad C_{cut} = \frac{C_{LG}}{n},\qquad q_b = \min\Big(m_s - 1,\ \Big\lfloor \frac{\sum_{b' \prec b} C_{b'} + \frac12 C_b}{C_{inc,s} / m_s} \Big\rfloor\Big)$$
+| $C_{inc,s}$ | clean coal of the increment of shell $s$ | t | {{eq:Coal tonnes}} |
+| $C_{LG}$ | clean coal of the LG pit | t | |
+| $n$ | number of pushbacks | – | Inputs: Number of pushbacks |
+| $m_s$ | number of strike slices of increment $s$ | – | |
+| $b' \prec b$ | blocks of the same increment that come before $b$ along the axis, in the mining direction ($p$ rising or falling) | – | |
+| $q_b$ | slice of block $b$ (0 = mined first): equal clean coal per slice | – | |
+:::
+
+A slice must be mineable after the slices before it. Blocks are visited from the top bench down; if block $b$ needs (by {{sec:arcs}}) a block $u$ of the same increment that is in a later slice, $b$ moves to that slice: $q_b \leftarrow \max(q_b, q_u)$. The needed blocks are always on higher benches, so one top-down pass is enough.
+
+## Choosing the boundaries {#pbdp}
+kw: dynamic programming boundaries NPV phase order clock offset equal clean coal
+
+The units in order are $1, 2, \dots, U$: increment by increment from the smallest shell, and the slices of a cut increment in the mining direction. A pushback is a run of consecutive units. Inside a pushback the blocks are mined top bench first (then by column), on the clean coal clock of {{eq:Discounted value on the clean coal clock}}, starting where the pushbacks before it stopped.
+
+:::eq Value of one pushback
+$$P(a, b) = \sum_{q} \frac{v_{x_q}}{(1+i)^{y_q}},\qquad y_q = \Big\lfloor \frac{\sum_{u \le a} C_u + \sum_{p<q} C_{x_p} + \frac12 C_{x_q}}{K} \Big\rfloor + 1$$
+| $a, b$ | the pushback holds units $a+1$ to $b$ | – | |
+| $x_1, x_2, \dots$ | its blocks, top bench first | – | |
+| $C_u$ | clean coal of unit $u$ (the units before start the clock) | t | |
+| $v_x, K, i$ | block value, plant capacity, discount rate | | {{eq:Discounted value on the clean coal clock}} |
+:::
+
+:::eq! Highest NPV boundaries (dynamic programming)
+$$F_1(b) = P(0, b),\qquad F_k(b) = \max_{k-1 \le a < b} \big[F_{k-1}(a) + P(a, b)\big],\qquad \text{NPV}^* = F_n(U)$$
+| $F_k(b)$ | best NPV of units $1..b$ cut into $k$ pushbacks | CAD | |
+| $n$ | number of pushbacks (fewer if there are fewer units) | – | Inputs: Number of pushbacks |
+Following the maximising $a$ back from $F_n(U)$ gives the $n - 1$ boundaries. The search is exact for the given units and order.
+:::
+
+:::eq Equal clean coal boundaries
+$$b_j = \arg\min_{u} \Big|\, \sum_{u' \le u} C_{u'} - \frac{j}{n}\,C_{LG} \Big|,\qquad j = 1, \dots, n-1,\qquad b_{j-1} < u < U$$
+Each boundary is the unit end closest to an even share of the clean coal, so the pushbacks run for similar numbers of years. The app shows both rules; the NPV rule is never lower before the width rule, since it searches every set of boundaries.
+:::
+
+## Minimum pushback width {#pbwidth}
+kw: minimum mining width shovel heading narrow pushback bench
+
+A pushback must leave room for the shovel and trucks on every bench [@M419, L4]. Each block is checked on its own bench.
+
+:::eq Narrow block
+$$d_{in}(b) + d_{out}(b) - \Delta x < W$$
+| $d_{in}(b)$ | plan distance from block $b$ to the nearest column on the same bench that is already open: a block of an earlier pushback | m | |
+| $d_{out}(b)$ | plan distance to the nearest column on the same bench still standing after this pushback: a later pushback or outside the LG pit | m | |
+| $\Delta x$ | block size; the distances are centre to centre, so $d_{in} + d_{out} - \Delta x$ is the width of rock this pushback takes at $b$ | m | Inputs: Block size (plan) |
+| $W$ | minimum pushback width | m | Inputs: Minimum pushback width |
+A position above topo (air) counts on neither side: a bench that daylights on the hillside is not a narrow cut.
+:::
+
+For pushbacks 2 to $n$, every narrow block moves to the pushback before it, together with every block of its pushback above it that it needs (so the earlier pushback can still be mined on its own). This runs **once** per pushback, from the first: repeating it peels whole pushbacks away one strip at a time. The narrow blocks that are left after the pass are counted and shown, so the result is honest about the parts that still need a designer.
+
+After the width rule the app checks that every block's needs are in the same or an earlier pushback, and recomputes the NPV of the final pushbacks in order.
+
+## What the table shows {#pbtable}
+kw: pushback table years start NPV best worst direction
+
+For each pushback: the RF of its outer shell and the strike slices it holds, quantities and value ({{eq:Pit totals}}), years at the plant capacity $= C / K$ and the year it starts. The NPV table lists the four plans (two rules × two directions), with the best and worst case of the LG pit ({{sec:bestworst}}) for comparison. The yearly BCM chart uses {{eq:Cash flow of a year}} in pushback order; there is still no BCM limit, so its peaks and troughs show what scheduling will have to even out.
+
+:::warn
+Not in the pushbacks yet: ramps and pit exits, a BCM limit per year, bench lag between pushbacks, and the width rule only looks at the same bench. Treat the pushbacks as a guide for a designer, not a design.
+:::
+
 # Geological uncertainty
 :: Step 3: seam realisations, and what they do to the LG pit, the design pit and the nested shells (413 risk analysis).
 
@@ -1016,7 +1121,8 @@ kw: references sources courses papers
 M413: McGill University, MIME 413 *Strategic Mine Planning under Uncertainty* (Fall 2025): lecture 3 (pit optimisation, nested pits, pit-by-pit, best and worst case), lecture 4 (geological uncertainty and risk in traditional design, notes chapter 10.2), lecture 7 (expected block value example; risk analysis of a traditional design, P10 / P50 / P90) and course notes Appendix C (block economic value, Lerchs-Grossmann, arc chaining).
 GSC88: Hughes, J. D., Klatzel-Mudry, L. & Nikols, D. J. (1989). *A standardized coal resource/reserve reporting system for Canada*. Geological Survey of Canada, Paper 88-21.
 M329: McGill University, MIME 329 *Mining Geology* (Fall 2024): coal resources, block-and-strip estimation after GSC Paper 88-21.
-M419: McGill University, MIME 419 *Surface Mining* (Summer 2025): bench geometry and slope angles, pit limits by maximum flow.
+M419: McGill University, MIME 419 *Surface Mining* (Summer 2025): bench geometry and slope angles, pit limits by maximum flow; lecture 4 (pit optimisation): phases from nested pits, minimum pushback width.
+GD12: Goodfellow, R. & Dimitrakopoulos, R. (2012). Algorithmic integration of geological uncertainty in pushback designs for complex multiprocess open pit mines. *Mining Technology* (IMM). doi:10.1179/1743286312Y.0000000020 (MIME413 lecture 9 reading).
 M330: McGill University, MIME 330 *Mining Geotechnics* (Fall 2024): slope stability, planar sliding on bedding.
 PICARD76: Picard, J.-C. (1976). Maximal closure of a graph and applications to combinatorial problems. *Management Science*, 22(11), 1268–1272.
 LG65: Lerchs, H. & Grossmann, I. F. (1965). Optimum design of open-pit mines. *Transactions, Canadian Institute of Mining and Metallurgy*, 68, 17–24.

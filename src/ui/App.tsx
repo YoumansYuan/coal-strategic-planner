@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Inputs } from '../core/types';
-import { DEFAULT_INPUTS, NOT_LG_KEYS, SHELL_KEYS, UNC_KEYS } from '../core/inputs';
+import { DEFAULT_INPUTS, NOT_LG_KEYS, PB_KEYS, SHELL_KEYS, UNC_KEYS } from '../core/inputs';
+import { PushbacksPanel, type PbSummary } from './PushbacksPanel';
 import type { UncResult } from '../core/stochastic';
 import { UncertaintyPanel } from './UncertaintyPanel';
 import { countBlocks } from '../core/blocks';
@@ -27,6 +28,7 @@ const TAB_GROUPS: Partial<Record<Tab, string[]>> = {
 };
 const lgPart = (i: Inputs) => JSON.stringify(Object.fromEntries(Object.entries(i).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))));
 const shellPart = (i: Inputs) => lgPart(i) + JSON.stringify(SHELL_KEYS.map((k) => i[k]));
+const pbPart = (i: Inputs) => lgPart(i) + JSON.stringify(PB_KEYS.map((k) => i[k]));
 const uncPart = (i: Inputs) => shellPart(i) + JSON.stringify(UNC_KEYS.map((k) => i[k]));
 const KEY = 'csp.inputs.v2';
 const SCALE_KEY = 'csp.timeScale';
@@ -70,6 +72,10 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [shRes, setShRes] = useState<ShellSummary | null>(null);
   const [shInp, setShInp] = useState<Inputs | null>(null);
   const [shLimit, setShLimit] = useState<PitLimit | null>(null);
+  const [pbRes, setPbRes] = useState<PbSummary | null>(null);
+  const [pbInp, setPbInp] = useState<Inputs | null>(null);
+  const [pbLimit, setPbLimit] = useState<PitLimit | null>(null);
+  const [pbFactor, setPbFactor] = useState(() => Number(localStorage.getItem('csp.pbFactor')) || 2.5);
   const [uRes, setURes] = useState<UncResult | null>(null);
   const [uInp, setUInp] = useState<Inputs | null>(null);
   const [uLimit, setULimit] = useState<PitLimit | null>(null);
@@ -109,6 +115,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
       setRes(null);
       setAutoRes(null);
       setShRes(null);
+      setPbRes(null);
       setURes(null);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
@@ -147,6 +154,16 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
             setShellFactor(f);
             try { localStorage.setItem('csp.shellFactor', String(f)); } catch { /* ignore */ }
           }
+        } else if (m.type === 'pushbacks') {
+          setPbRes(m.res);
+          setBusy(null);
+          const t = m.res.times as { shells: number; choose: number; width: number };
+          const secs = (t.shells + t.choose + t.width) / 1000;
+          if (estRef.current > 0 && secs > 3) {
+            const f = Math.min(20, Math.max(0.3, secs / estRef.current));
+            setPbFactor(f);
+            try { localStorage.setItem('csp.pbFactor', String(f)); } catch { /* ignore */ }
+          }
         } else if (m.type === 'error') { setError(m.text); setBusy(null); }
         listeners.current.forEach((fn) => fn(m));
       };
@@ -181,6 +198,19 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     setShLimit(limit);
     getWorker().postMessage({ type: 'shells', model: site.model, inp, limit });
   };
+  const runPb = () => {
+    if (!site) return;
+    setError(null);
+    setBusy('Starting');
+    if (!res || !runInp || lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit)) {
+      setRunInp(inp);
+      setRunLimit(limit);
+    }
+    estRef.current = est;
+    setPbInp(inp);
+    setPbLimit(limit);
+    getWorker().postMessage({ type: 'pushbacks', model: site.model, inp, limit });
+  };
   const runUnc = () => {
     if (!site) return;
     setError(null);
@@ -209,9 +239,10 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const uStale = !!uRes && !!uInp && (uncPart(uInp) !== uncPart(inp) || JSON.stringify(uLimit) !== JSON.stringify(limit));
   // uncertainty run time: per realisation (learned, per 889k blocks, about 0.45 s in a browser) + one LG solve (Stage B) + one per map run
   const uncPer = (Number(localStorage.getItem('csp.uncPer')) || 0.45) * ((count?.blocks ?? 0) / 889e3);
+  const pbStale = !!pbRes && !!pbInp && (pbPart(pbInp) !== pbPart(inp) || JSON.stringify(pbLimit) !== JSON.stringify(limit));
   const shStale = !!shRes && !!shInp && (shellPart(shInp) !== shellPart(inp) || JSON.stringify(shLimit) !== JSON.stringify(limit));
 
-  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['unc', 'Uncertainty'], ['example', 'Check example'], ['method', 'Methodology']];
+  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['push', 'Pushbacks'], ['unc', 'Uncertainty'], ['example', 'Check example'], ['method', 'Methodology']];
   return (
     <>
       <header className="top">
@@ -255,6 +286,10 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         )}
         {tab === 'shells' && (site
           ? <ShellsPanel sh={shStale && busy ? null : shRes} lg={res} inp={inp} shInp={shInp} stale={shStale} limit={shLimit ?? limit} wasteDensity={inp.wasteDensity} run={runShells} busy={busy} runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * shellFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} ask={ask} subscribe={subscribe} />
+          : <div className="card">Load a site model on the Data tab first.</div>)}
+        {tab === 'push' && (site
+          ? <PushbacksPanel pb={pbStale && busy ? null : pbRes} lg={res} inp={inp} pbInp={pbInp} stale={pbStale} limit={pbLimit ?? limit} wasteDensity={inp.wasteDensity} run={runPb} busy={busy} ask={ask} subscribe={subscribe}
+              runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * pbFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'unc' && (site
           ? (() => {

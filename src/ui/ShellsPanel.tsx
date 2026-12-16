@@ -168,7 +168,7 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy }: { lg: LgSummary; 
   const [index, setIndex] = useState(bestRow);
   const [planMode, setPlanMode] = useState<'floor' | 'first'>('floor');
   const [sec, setSec] = useState<SectionData | null>(null);
-  useEffect(() => subscribe((m) => { if (m.type === 'section') setSec(m.sec as SectionData); }), [subscribe]);
+  useEffect(() => subscribe((m) => { if (m.type === 'section' && m.by !== 'phase') setSec(m.sec as SectionData); }), [subscribe]);
   useEffect(() => { if (!busy) ask({ type: 'section', axis, index }); }, [axis, index, sh, busy]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="card">
@@ -200,7 +200,7 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy }: { lg: LgSummary; 
 }
 
 /** Plan: each column coloured by the smallest shell that mines it (so the shells show as rings), shell edges drawn. North up. */
-function ShellPlan({ grid: g, plan, mode, setMode, S, rfs, limit, axis, index, onPick }: { grid: Grid; plan: Uint8Array; mode: 'floor' | 'first'; setMode: (m: 'floor' | 'first') => void; S: number; rfs: number[]; limit: PitLimit | null; axis: 'ew' | 'ns'; index: number; onPick: (i: number, j: number) => void }) {
+export function ShellPlan({ grid: g, plan, mode, setMode, S, rfs, limit, axis, index, onPick, unit = 'Shell' }: { grid: Grid; plan: Uint8Array; mode: 'floor' | 'first'; setMode: (m: 'floor' | 'first') => void; S: number; rfs: number[]; limit: PitLimit | null; axis: 'ew' | 'ns'; index: number; onPick: (i: number, j: number) => void; unit?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const W = 360, s = W / g.nx, H = Math.round(g.ny * s);
@@ -259,8 +259,8 @@ function ShellPlan({ grid: g, plan, mode, setMode, S, rfs, limit, axis, index, o
   return (
     <div style={{ position: 'relative' }}>
       <div className="seg" style={{ marginBottom: 6 }}>
-        <button className={mode === 'floor' ? 'on' : ''} onClick={() => setMode('floor')} title="Largest shell in each column: the shell that took the pit floor down there">Pit floor shell</button>
-        <button className={mode === 'first' ? 'on' : ''} onClick={() => setMode('first')} title="Smallest shell in each column: where each shell's outline reaches at surface">First mined shell</button>
+        <button className={mode === 'floor' ? 'on' : ''} onClick={() => setMode('floor')} title="Largest shell in each column: the shell that took the pit floor down there">Pit floor {unit.toLowerCase()}</button>
+        <button className={mode === 'first' ? 'on' : ''} onClick={() => setMode('first')} title="Smallest shell in each column: where each shell's outline reaches at surface">First mined {unit.toLowerCase()}</button>
       </div>
       <canvas ref={ref} width={W} height={H} style={{ width: W, height: H, cursor: 'crosshair', border: '1px solid var(--line)' }}
         onClick={(e) => { const c = cell(e); onPick(c.i, c.j); }}
@@ -268,11 +268,11 @@ function ShellPlan({ grid: g, plan, mode, setMode, S, rfs, limit, axis, index, o
           const c = cell(e);
           if (c.i < 0 || c.j < 0 || c.i >= g.nx || c.j >= g.ny) { setTip(null); return; }
           const v = plan[c.j * g.nx + c.i];
-          setTip({ x: c.x, y: c.y, text: v === 255 ? 'Not in any shell' : `Shell ${v + 1} · RF ${rfs[v].toFixed(2)}` });
+          setTip({ x: c.x, y: c.y, text: v === 255 ? `Not in any ${unit.toLowerCase()}` : `${unit} ${v + 1} · RF ${rfs[v].toFixed(2)}` });
         }}
         onMouseLeave={() => setTip(null)} />
       {tip && <div className="map-tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
-      <p className="muted" style={{ fontSize: 11 }}>North up. Pit floor shell = the last shell that deepens the pit in that column; first mined shell = the first shell that touches the column (its outline at surface). Hover to read the shell, click to move the section.</p>
+      <p className="muted" style={{ fontSize: 11 }}>North up. Pit floor {unit.toLowerCase()} = the last {unit.toLowerCase()} that deepens the pit in that column; first mined {unit.toLowerCase()} = the first one that touches the column (its outline at surface). Hover to read it, click to move the section.</p>
     </div>
   );
 }
@@ -335,7 +335,7 @@ function YearlyCard({ sh, bestIdx }: { sh: ShellSummary; bestIdx: number }) {
 }
 
 /** Revenue and total cost per year (CAD M, one axis), grouped bars. */
-function YearChart({ rows, hover, setHover }: { rows: YearRow[]; hover: number | null; setHover: (y: number | null) => void }) {
+export function YearChart({ rows, hover, setHover }: { rows: YearRow[]; hover: number | null; setHover: (y: number | null) => void }) {
   const W = 1100, H = 240, L = 60, R = 12, T = 30, B = 34;
   const N = Math.max(1, rows.length);
   const series = [{ name: 'Revenue', color: '#257de0', v: rows.map((r) => r.revenue / 1e6) }, { name: 'Total cost', color: '#f47230', v: rows.map((r) => r.cost / 1e6) }];

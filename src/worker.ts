@@ -8,6 +8,7 @@ import { NOT_LG_KEYS, SHELL_KEYS } from './core/inputs';
 import { fields, realCoal, runUncertainty, uncContext, type UncContext } from './core/stochastic';
 import type { PitLimit } from './core/limit';
 import { autoDesign, type AutoDesign } from './core/autoDesign';
+import { runPushbacks, type PushbackResult } from './core/pushbacks';
 
 /** What the LG pit depends on: inputs except the shell / display ones, and the boundary. */
 const lgKey = (inp: Inputs, limit: PitLimit | null) => JSON.stringify([Object.fromEntries(Object.entries(inp).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))), limit]);
@@ -20,6 +21,7 @@ let shells: ShellResult | null = null;
 let shellsKey = '';
 let unc: { ctx: UncContext; key: string } | null = null;
 let auto: AutoDesign | null = null;
+let pb: PushbackResult | null = null;
 const shKey = (inp: Inputs, limit: PitLimit | null) => lgKey(inp, limit) + JSON.stringify(SHELL_KEYS.map((k) => inp[k]));
 
 function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
@@ -36,6 +38,7 @@ function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
   last = { r, inp, key: lgKey(inp, m.limit ?? null), limit: m.limit ?? null };
   shells = null;
   unc = null;
+  pb = null;
   const g = r.dep.grid;
   const ncol = g.nx * g.ny;
   // plan map: 0 none, 1 design only, 2 LG only, 3 both (per column, any block)
@@ -107,6 +110,13 @@ self.onmessage = (e: MessageEvent) => {
       shellsKey = shKey(inp, m.limit ?? null);
       const { shellOf: _s, ...rest } = sr;
       postMessage({ type: 'shells', res: rest });
+    } else if (m.type === 'pushbacks') {
+      const inp = m.inp as Inputs;
+      if (!last || last.key !== lgKey(inp, m.limit ?? null)) lgRun(m);
+      pb = null;
+      const res = runPushbacks(last!.r, inp, (text) => postMessage({ type: 'progress', text }));
+      pb = res;
+      postMessage({ type: 'pushbacks', res: { ...res, plans: res.plans.map(({ phaseOf: _p, ...rest }) => rest) } });
     } else if (m.type === 'unc') {
       const inp = m.inp as Inputs;
       const lim = m.limit ?? null;
@@ -129,7 +139,8 @@ self.onmessage = (e: MessageEvent) => {
       postMessage({ type: 'uncMap', k: m.k, ...per });
     } else if (m.type === 'section') {
       if (!last) return;
-      postMessage({ type: 'section', sec: { ...section(last.r, m.axis, m.index, shells?.shellOf), auto: autoSection(m.axis, m.index) } });
+      const by = m.by === 'phase' && pb ? pb.plans[m.plan as number]?.phaseOf : shells?.shellOf;
+      postMessage({ type: 'section', by: m.by ?? 'shell', sec: { ...section(last.r, m.axis, m.index, by), auto: autoSection(m.axis, m.index) } });
     } else if (m.type === 'block') {
       if (!last) return;
       const { r, inp } = last;

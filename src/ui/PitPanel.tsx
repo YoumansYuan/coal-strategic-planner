@@ -255,7 +255,7 @@ export function shellColor(s: number, S: number): string {
   return `rgb(${shellRgb(s, S).join(',')})`;
 }
 
-export function SectionCanvas({ sec, colour, picked, onPick, shells, rfs }: { sec: SectionData; colour: 'value' | 'coal' | 'shell'; picked: number; onPick: (b: number) => void; shells?: number; rfs?: number[] }) {
+export function SectionCanvas({ sec, colour, picked, onPick, shells, rfs, unit = 'Shell' }: { sec: SectionData; colour: 'value' | 'coal' | 'shell'; picked: number; onPick: (b: number) => void; shells?: number; rfs?: number[]; unit?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const W = 900, H = 460, PAD = 40;
@@ -437,7 +437,7 @@ export function SectionCanvas({ sec, colour, picked, onPick, shells, rfs }: { se
           const h = blockAt(e);
           if (!h) { setTip(null); return; }
           const v = sec.shell[h.q];
-          setTip({ x: h.x, y: h.y, text: v === 255 ? (sec.coalFrac[h.q] > 0 ? 'Coal outside every shell' : 'Not in any shell') : `Shell ${v + 1}${rfs ? ` · RF ${rfs[v].toFixed(2)}` : ''}` });
+          setTip({ x: h.x, y: h.y, text: v === 255 ? (sec.coalFrac[h.q] > 0 ? `Coal outside every ${unit.toLowerCase()}` : `Not in any ${unit.toLowerCase()}`) : `${unit} ${v + 1}${rfs ? ` · RF ${rfs[v].toFixed(2)}` : ''}` });
         }}
         onMouseLeave={() => setTip(null)} />
       {tip && <div className="map-tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}

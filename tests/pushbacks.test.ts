@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { runLg } from '../src/core/lg';
+import { fineFactors, phasesValid, runPushbacks } from '../src/core/pushbacks';
+import { DEFAULT_INPUTS } from '../src/core/inputs';
+import type { Deposit, Inputs } from '../src/core/types';
+
+/** Synthetic deposit: sloping topo, one seam dipping 20 deg to the east, 3 m thick. */
+function testDeposit(nx = 24, ny = 16, dx = 25): Deposit {
+  const n = nx * ny;
+  const topo = new Float64Array(n);
+  const iv: number[][] = [];
+  const tan = Math.tan((20 * Math.PI) / 180);
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const c = j * nx + i;
+      topo[c] = 1000 + 2 * j;
+      const hw = 990 - i * dx * tan;
+      iv[c] = hw - 3 > 1000 - 300 ? [hw - 3, Math.min(hw, topo[c])] : [];
+    }
+  return { name: 'test', grid: { x0: 0, y0: 0, dx, nx, ny }, topo, seams: [{ name: 'A', color: '#000', intervals: iv }] };
+}
+const INP: Inputs = { ...DEFAULT_INPUTS, benchRefElevation: 1000, maxDepth: 300, plantElevation: 1000, plantDistNorth: 4, plantDistSouth: 8 };
+
+
+describe('pushbacks', () => {
+  it('fine revenue factors end at 1.0 exactly', () => {
+    const f = fineFactors(0.3, 0.1);
+    expect(f[0]).toBe(0.3);
+    expect(f[f.length - 1]).toBe(1);
+    expect(f.length).toBe(8);
+  });
+  it('phases cover the LG pit, can be mined in order, and keep the LG value', () => {
+    const dep = testDeposit(30, 24, 25);
+    const inp: Inputs = { ...INP, rfMin: 0.4, pbRfStep: 0.05, nPushbacks: 3, pbMinWidth: 50, plantCapacity: 0.05 };
+    const r = runLg(dep, inp);
+    const pb = runPushbacks(r, inp);
+    expect(pb.plans.length).toBe(4);
+    for (const p of pb.plans) {
+      let inPit = 0, inPhase = 0;
+      for (let b = 0; b < r.bm.n; b++) { if (r.inLg[b]) inPit++; if (p.phaseOf[b] !== 255) inPhase++; if (!r.inLg[b]) expect(p.phaseOf[b]).toBe(255); }
+      expect(inPhase).toBe(inPit);
+      expect(phasesValid(r, p.phaseOf)).toBe(true);
+      const v = p.phases.reduce((a, x) => a + x.value, 0);
+      expect(v).toBeCloseTo(r.lg.value, 0);
+      expect(p.phases.length).toBeLessThanOrEqual(3);
+    }
+    // the highest-NPV rule is at least as good as the equal-coal rule before the width rule
+    const best = (rule: string) => Math.max(...pb.plans.filter((p) => p.rule === rule).map((p) => p.npvChosen));
+    expect(best('npv')).toBeGreaterThanOrEqual(best('equal') - 1e-6);
+  });
+});
