@@ -19,11 +19,13 @@ let depName = '';
 let last: { r: LgResult; inp: Inputs; key: string; limit: PitLimit | null } | null = null;
 let shells: ShellResult | null = null;
 /** bench design surface of the chosen final pit shell (cached per shells run and shell index) */
+let pbAuto: { pb: PushbackResult; msg: object } | null = null;
 let finalAuto: { shells: ShellResult; idx: number; a: AutoDesign; msg: object } | null = null;
 let shellsKey = '';
 let unc: { ctx: UncContext; key: string } | null = null;
 let auto: AutoDesign | null = null;
 let pb: PushbackResult | null = null;
+let pbRf = 1;
 const shKey = (inp: Inputs, limit: PitLimit | null) => lgKey(inp, limit) + JSON.stringify(SHELL_KEYS.map((k) => inp[k]));
 
 function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
@@ -119,6 +121,44 @@ function finalSurface(rf: number): AutoDesign | null {
   return a;
 }
 
+/** Bench design surface of the pushbacks' final pit and its overlap with the design pit shell (Pushbacks tab 3D). */
+function pbCompare() {
+  if (!last || !dep || !pb || !pb.plans.length) { postMessage({ type: 'pbCompare', none: true }); return; }
+  if (pbAuto && pbAuto.pb === pb) { postMessage(pbAuto.msg); return; }
+  const { r, inp } = last;
+  const g = r.dep.grid, ncol = g.nx * g.ny;
+  const ph = pb.plans[0].phaseOf; // every plan covers the same final pit
+  const floor = new Float64Array(ncol).fill(NaN);
+  const colF = new Uint8Array(ncol), colD = new Uint8Array(ncol);
+  const pk = plantDistance(r.dep, inp);
+  const fin = emptyStats(), both = emptyStats(), fOnly = emptyStats(), dOnly = emptyStats();
+  for (let b = 0; b < r.bm.n; b++) {
+    const f = ph[b] !== 255, d = !!r.inDesign[b];
+    if (!f && !d) continue;
+    const c = r.bm.col[b];
+    if (f) { colF[c] = 1; const z = r.bm.zBase + r.bm.k[b] * r.bm.bh; if (!(floor[c] <= z)) floor[c] = z; }
+    if (d) colD[c] = 1;
+    const v = blockValue(r.bm, b, r.dep, inp, pk);
+    if (f) add(fin, v);
+    add(f && d ? both : f ? fOnly : dOnly, v);
+  }
+  // plan area: block columns dug by each pit
+  const area = { both: 0, finalOnly: 0, designOnly: 0 };
+  const ca = g.dx * g.dx;
+  for (let c = 0; c < ncol; c++) {
+    if (colF[c] && colD[c]) area.both += ca; else if (colF[c]) area.finalOnly += ca; else if (colD[c]) area.designOnly += ca;
+  }
+  const a = autoDesign({ ...r, lgFloor: floor }, inp, dep, 5, last.limit);
+  const z = a.z.slice(), kind = a.kind.slice();
+  const msg = {
+    type: 'pbCompare', rf: Math.min(1, pbRf),
+    rows: { pit: finish(fin), design: r.design ?? null, both: finish(both), finalOnly: finish(fOnly), designOnly: finish(dOnly), surface: a.stats },
+    area, surf: { grid: a.grid, z, kind },
+  };
+  pbAuto = { pb, msg };
+  postMessage(msg);
+}
+
 function autoSection(axis: 'ew' | 'ns', index: number, src: AutoDesign | null = auto): { u: Float32Array; z: Float32Array; kind: Uint8Array } | undefined {
   const auto = src;
   if (!auto || !last || !auto.grid.nx) return undefined;
@@ -167,6 +207,7 @@ self.onmessage = (e: MessageEvent) => {
       pb = null;
       const res = runPushbacks(last!.r, inp, (text) => postMessage({ type: 'progress', text }));
       pb = res;
+      pbRf = inp.pbFinalRf;
       postMessage({ type: 'pushbacks', res: { ...res, plans: res.plans.map(({ phaseOf: _p, ...rest }) => rest) } });
     } else if (m.type === 'unc') {
       const inp = m.inp as Inputs;
@@ -182,6 +223,8 @@ self.onmessage = (e: MessageEvent) => {
       const u = runUncertainty(last!.r, shells, inp, inp.uncMapReal, (text) => postMessage({ type: 'progress', text }));
       unc = { ctx: uncContext(last!.r, inp), key: JSON.stringify(inp) };
       postMessage({ type: 'unc', res: u });
+    } else if (m.type === 'pbCompare') {
+      pbCompare();
     } else if (m.type === 'uncMap') {
       if (!unc) return;
       const g = unc.ctx.r.dep.grid;

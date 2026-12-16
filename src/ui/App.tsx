@@ -289,7 +289,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
           ? <ShellsPanel setFinalRf={(rf) => setInp({ ...inp, pbFinalRf: rf })} sh={shStale && busy ? null : shRes} lg={res} inp={inp} shInp={shInp} stale={shStale} limit={shLimit ?? limit} wasteDensity={inp.wasteDensity} run={runShells} busy={busy} runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * shellFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} ask={ask} subscribe={subscribe} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'push' && (site
-          ? <PushbacksPanel pb={pbStale && busy ? null : pbRes} lg={res} inp={inp} pbInp={pbInp} stale={pbStale} limit={pbLimit ?? limit} wasteDensity={inp.wasteDensity} run={runPb} busy={busy} ask={ask} subscribe={subscribe}
+          ? <PushbacksPanel site={site} pb={pbStale && busy ? null : pbRes} lg={res} inp={inp} pbInp={pbInp} stale={pbStale} limit={pbLimit ?? limit} wasteDensity={inp.wasteDensity} run={runPb} busy={busy} ask={ask} subscribe={subscribe}
               runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * pbFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'unc' && (site

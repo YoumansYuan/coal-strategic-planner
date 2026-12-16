@@ -1073,6 +1073,8 @@ kw: pushback table years start NPV best worst direction
 
 For each pushback: the RF of its outer shell and the strike slices it holds, quantities and value ({{eq:Pit totals}}), years at the plant capacity $= C / K$ and the year it starts. The NPV table lists the four plans (two rules × two directions), with the best and worst case of the final pit ({{sec:bestworst}}) for comparison. The yearly BCM chart uses {{eq:Cash flow of a year}} in pushback order; there is still no BCM limit, so its peaks and troughs show what scheduling will have to even out.
 
+The last card compares the final pit with the design pit shell block by block, with the same tally as the LG tab: BCM and clean coal in both pits, only in ours and only in the design, each as a percentage of either pit; plan area counts the block columns with at least one mined block. Its 3D view shows the final pit's bench design surface (same wall rules as {{sec:benchwhy}}) with the design shell.
+
 :::warn
 Not in the pushbacks yet: ramps and pit exits, a BCM limit per year, bench lag between pushbacks, and the width rule only looks at the same bench. Treat the pushbacks as a guide for a designer, not a design.
 :::

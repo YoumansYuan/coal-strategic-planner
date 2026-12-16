@@ -6,6 +6,10 @@ import type { YearRow } from '../core/shells';
 import type { PitLimit } from '../core/limit';
 import { SectionCanvas, shellColor, type LgSummary } from './PitPanel';
 import { ShellPlan } from './ShellsPanel';
+import { SeamViewer } from './SeamViewer';
+import type { LoadedSite } from './site';
+import { sampleSurface } from '../core/grid';
+import type { Grid } from '../core/types';
 import { fmtTime } from './format';
 
 export type PbSummary = Omit<PushbackResult, 'plans'> & { plans: Omit<PbPlan, 'phaseOf'>[] };
@@ -15,8 +19,8 @@ const n0 = (x: number) => Math.round(x).toLocaleString();
 const n1 = (x: number, d = 1) => x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 
-export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity, run, busy, runInfo, ask, subscribe }: {
-  pb: PbSummary | null; lg: LgSummary | null; inp: Inputs; pbInp: Inputs | null; stale: boolean; limit: PitLimit | null; wasteDensity: number;
+export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity, run, busy, runInfo, ask, subscribe, site }: {
+  site: LoadedSite; pb: PbSummary | null; lg: LgSummary | null; inp: Inputs; pbInp: Inputs | null; stale: boolean; limit: PitLimit | null; wasteDensity: number;
   run: () => void; busy: string | null; runInfo: string; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void;
 }) {
   const [rule, setRuleState] = useState<PbRule>(() => (localStorage.getItem('csp.pbRule') as PbRule) || 'npv');
@@ -91,6 +95,7 @@ export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity,
           </div>
           <YearlyBcm rows={plan.yearly} />
           {lg && <PhaseSection lg={lg} plan={plan} idx={idx} limit={limit} ask={ask} subscribe={subscribe} busy={!!busy} />}
+          {lg && <PbVsDesign pb={pb} site={site} limit={limit} ask={ask} subscribe={subscribe} busy={!!busy} />}
         </>
       )}
     </div>
@@ -143,6 +148,71 @@ function YearlyBcm({ rows }: { rows: YearRow[] }) {
         })()}
       </svg>
       <p className="muted" style={{ marginBottom: 0 }}>Each phase strips its own waste when its coal is mined (no pre-stripping, no BCM limit), so the BCM per year jumps where a phase with a high strip ratio starts. Levelling this is the job of the schedule (next step: BCM limit per year, phases overlapping with a bench lag).</p>
+    </div>
+  );
+}
+
+type PbCmp = {
+  rf: number; area: { both: number; finalOnly: number; designOnly: number };
+  rows: { pit: PitStats; design: PitStats | null; both: PitStats; finalOnly: PitStats; designOnly: PitStats; surface: PitStats };
+  surf: { grid: Grid; z: Float32Array; kind: Uint8Array };
+};
+
+/** The pushbacks' final pit against the design pit shell: overlap in BCM, clean coal and plan area, and a 3D view of both. */
+function PbVsDesign({ pb, site, limit, ask, subscribe, busy }: { pb: PbSummary; site: LoadedSite; limit: PitLimit | null; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean }) {
+  const [cmp, setCmp] = useState<PbCmp | null>(null);
+  useEffect(() => subscribe((m) => { if (m.type === 'pbCompare') setCmp(m as unknown as PbCmp); }), [subscribe]);
+  useEffect(() => { setCmp(null); if (!busy) ask({ type: 'pbCompare' }); }, [pb, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  const limitLines = useMemo(() => {
+    if (!limit || !site.topo) return undefined;
+    const topo = Float64Array.from(site.topo);
+    return limit.polys.map((p, i) => ({ name: `Pit limit ${i + 1}`, x: p.x, y: p.y, z: p.x.map((x, q) => { const z = sampleSurface(site.model.grid, topo, x, p.y[q]); return Number.isNaN(z) ? 0 : z; }) }));
+  }, [limit, site]);
+  const autoPit = useMemo(() => (cmp ? cmp.surf : undefined), [cmp]);
+  if (!cmp || !cmp.rows) return <div className="card"><h2>Final pit vs design pit shell</h2><p className="muted">{cmp && !cmp.rows ? 'The LG pit was run again since these pushbacks: press Run pushbacks to see this.' : '⏳ Building the final pit surface…'}</p></div>;
+  const R = cmp.rows, A = cmp.area;
+  const d = R.design;
+  const areaF = A.both + A.finalOnly, areaD = A.both + A.designOnly;
+  const pct = (x: number, of: number) => (of > 0 ? `${n1((100 * x) / of, 1)}%` : '–');
+  const rows: [string, PitStats, number, string][] = [
+    ['In both', R.both, A.both, 'inside the final pit and the design shell'],
+    ['Final pit only', R.finalOnly, A.finalOnly, 'mined by our final pit, not by the design'],
+    ['Design only', R.designOnly, A.designOnly, 'mined by the design, not by our final pit'],
+  ];
+  const pitName = cmp.rf >= 1 ? 'LG pit, RF 1.0' : `RF ${cmp.rf.toFixed(2)} shell`;
+  return (
+    <div className="card">
+      <h2>Final pit ({pitName}) vs design pit shell</h2>
+      {d ? (
+        <>
+          <p style={{ marginTop: 0 }}>
+            <b>{pct(R.both.bcm, d.bcm)}</b> of the design pit's BCM and <b>{pct(R.both.cleanT, d.cleanT)}</b> of its clean coal are inside our final pit;
+            {' '}<b>{pct(R.finalOnly.bcm, R.pit.bcm)}</b> of our pit's BCM and <b>{pct(R.finalOnly.cleanT, R.pit.cleanT)}</b> of its clean coal are outside the design.
+          </p>
+          <div style={{ overflowX: 'auto' }}><table className="t" style={{ fontSize: 12.5 }}>
+            <thead>
+              <tr><th rowSpan={2}>Part</th><th colSpan={3}>Total BCM</th><th colSpan={3}>Clean coal</th><th colSpan={3}>Plan area</th><th rowSpan={2}></th></tr>
+              <tr><th>Mbcm</th><th>% of final pit</th><th>% of design</th><th>Mt</th><th>% of final pit</th><th>% of design</th><th>km²</th><th>% of final pit</th><th>% of design</th></tr>
+            </thead>
+            <tbody>
+              <tr style={{ fontWeight: 650 }}><td>Final pit</td><td>{Mx(R.pit.bcm)}</td><td>100%</td><td>{pct(R.pit.bcm, d.bcm)}</td><td>{Mx(R.pit.cleanT)}</td><td>100%</td><td>{pct(R.pit.cleanT, d.cleanT)}</td><td>{n1(areaF / 1e6, 2)}</td><td>100%</td><td>{pct(areaF, areaD)}</td><td className="muted" style={{ textAlign: 'left' }}>blocks of the pushbacks' final pit</td></tr>
+              <tr style={{ fontWeight: 650 }}><td>Design pit shell</td><td>{Mx(d.bcm)}</td><td>{pct(d.bcm, R.pit.bcm)}</td><td>100%</td><td>{Mx(d.cleanT)}</td><td>{pct(d.cleanT, R.pit.cleanT)}</td><td>100%</td><td>{n1(areaD / 1e6, 2)}</td><td>{pct(areaD, areaF)}</td><td>100%</td><td className="muted" style={{ textAlign: 'left' }}>blocks whose centre is inside the Hexagon design shell</td></tr>
+              {rows.map(([l, st, ar, note], q) => (
+                <tr key={l} style={{ borderTop: q === 0 ? '2px solid #ddd' : undefined }}>
+                  <td>{l}</td><td>{Mx(st.bcm)}</td><td>{pct(st.bcm, R.pit.bcm)}</td><td>{pct(st.bcm, d.bcm)}</td>
+                  <td>{Mx(st.cleanT)}</td><td>{pct(st.cleanT, R.pit.cleanT)}</td><td>{pct(st.cleanT, d.cleanT)}</td>
+                  <td>{n1(ar / 1e6, 2)}</td><td>{pct(ar, areaF)}</td><td>{pct(ar, areaD)}</td>
+                  <td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table></div>
+          <p className="muted" style={{ fontSize: 11 }}>Counted on the run's blocks (same tally as the LG tab: a block belongs to the design if its centre is inside the design shell). Plan area = block columns with at least one mined block. "In both" + "Final pit only" = final pit; "In both" + "Design only" = design pit.</p>
+        </>
+      ) : <p className="muted">This site has no design pit shell to compare with.</p>}
+      <h2 style={{ marginTop: 12 }}>3D: final pit bench design with the design pit shell</h2>
+      <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} dumps={limitLines} autoPit={autoPit} />
+      <p className="muted" style={{ fontSize: 11, marginBottom: 0 }}>Bench design = the final pit's surface on a 5 m grid with the same wall rules as the LG tab (floor on the coal FW, benched highwall, blast footwall, inside the pit limit; no ramps). Turn the design pit shell and the bench design on and off, or change their opacity, in the layer list.</p>
     </div>
   );
 }
