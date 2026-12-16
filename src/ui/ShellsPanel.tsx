@@ -13,7 +13,8 @@ const n0 = (x: number) => Math.round(x).toLocaleString();
 const n1 = (x: number, d = 1) => x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 
-export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, run, busy, ask, subscribe, runInfo }: {
+export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, run, busy, ask, subscribe, runInfo, setFinalRf }: {
+  setFinalRf: (rf: number) => void;
   sh: ShellSummary | null; lg: LgSummary | null; inp: Inputs; shInp: Inputs | null; stale: boolean; limit: PitLimit | null; wasteDensity: number;
   run: () => void; busy: string | null; runInfo: string; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void;
 }) {
@@ -23,6 +24,20 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
   const bestIdx = useMemo(() => (sh ? sh.best.reduce((bi, v, i, a) => (v > a[bi] ? i : bi), 0) : -1), [sh]);
   const [hover, setHover] = useState<number | null>(null);
   const k = shInp ?? inp;
+  // final pit hints (only shells up to RF 1.0 can be a final pit inside the LG pit)
+  const hint = useMemo(() => {
+    if (!sh) return null;
+    const ok = sh.rfs.map((rf) => rf <= 1 + 1e-9);
+    const arg = (v: number[]) => v.reduce((bi, x, i) => (ok[i] && (bi < 0 || x > v[bi]) ? i : bi), -1);
+    const worstIdx = arg(sh.worst), bestOk = arg(sh.best);
+    if (worstIdx < 0 || bestOk < 0) return null;
+    const top = sh.best[bestOk];
+    const flatIdx = sh.best.findIndex((x, i) => ok[i] && x >= top - 0.01 * Math.abs(top));
+    const lo = Math.min(worstIdx, flatIdx), hi = Math.max(worstIdx, flatIdx);
+    const lgIdx = sh.rfs.findIndex((rf) => Math.abs(rf - 1) < 1e-9);
+    return { worstIdx, flatIdx, bestOk, lo, hi, lgIdx, top };
+  }, [sh]);
+  const finalIdx = sh ? sh.rfs.findIndex((rf) => Math.abs(rf - Math.min(1, inp.pbFinalRf)) < 1e-6) : -1;
   const hasFixed = !!sh && sh.fixed.some((x) => x > 0);
 
   return (
@@ -44,6 +59,24 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
 
       {sh && (
         <>
+          {hint && (
+            <div className="card">
+              <h2>Choosing the final pit</h2>
+              <p style={{ margin: '0 0 8px' }}>
+                Worst case (bench by bench) is highest at <b>RF {sh.rfs[hint.worstIdx].toFixed(2)}</b> ({n0(sh.worst[hint.worstIdx] / 1e6)} M ▲). The best case (shell by shell) is within 1% of its highest from <b>RF {sh.rfs[hint.flatIdx].toFixed(2)}</b> ({n0(sh.best[hint.flatIdx] / 1e6)} M ●, highest {n0(hint.top / 1e6)} M at RF {sh.rfs[hint.bestOk].toFixed(2)}).
+                A real schedule lands between the two curves, so a final pit between <b>RF {sh.rfs[hint.lo].toFixed(2)} and {sh.rfs[hint.hi].toFixed(2)}</b> (green rows) gives up little value against a bigger pit, with less waste, a shorter life and room if the price falls (RF 0.8 = the last increment still pays at 20% below today's price).
+                Also check the P10 of that shell on the Uncertainty tab, and the pit limit, dumps and infrastructure.
+              </p>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className="muted">Final pit for the pushbacks: RF {Math.min(1, inp.pbFinalRf).toFixed(2)}</span>
+                {[...new Set([hint.worstIdx, hint.flatIdx, hint.lgIdx].filter((s) => s >= 0))].map((s) => (
+                  <button key={s} className={`btn ghost${s === finalIdx ? ' on' : ''}`} onClick={() => setFinalRf(sh.rfs[s])} disabled={s === finalIdx}>
+                    Use RF {sh.rfs[s].toFixed(2)}{s === hint.worstIdx ? ' (worst-case peak)' : s === hint.flatIdx ? ' (best case flat)' : ' (LG pit)'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="card">
             <h2>Pit by pit</h2>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
@@ -60,11 +93,11 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
                   const sr = (x: PitStats) => { const v = stripRatio(x, srMode, wasteDensity); return Number.isFinite(v) ? v.toFixed(2) : '–'; };
                   return (
                     <tr key={s} onMouseEnter={() => setHover(s)} onMouseLeave={() => setHover(null)}
-                      style={{ fontWeight: s === bestIdx || Math.abs(sh.rfs[s] - 1) < 1e-9 ? 650 : undefined, background: hover === s ? '#f3efe6' : undefined }}>
+                      style={{ fontWeight: s === bestIdx || s === finalIdx || Math.abs(sh.rfs[s] - 1) < 1e-9 ? 650 : undefined, background: hover === s ? '#f3efe6' : hint && s >= hint.lo && s <= hint.hi ? '#eef6ea' : undefined }}>
                       <td><i style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: shellColor(s, S), marginRight: 6 }} />{s + 1}</td>
-                      <td>{sh.rfs[s].toFixed(2)}{Math.abs(sh.rfs[s] - 1) < 1e-9 ? ' (LG)' : ''}</td>
+                      <td>{sh.rfs[s].toFixed(2)}{Math.abs(sh.rfs[s] - 1) < 1e-9 ? ' (LG)' : ''}{s === finalIdx ? ' ◀ final pit' : ''}</td>
                       <td>{n0(p.blocks)}</td><td>{Mx(p.bcm)}</td><td>{Mx(p.wasteBcm)}</td><td>{Mx(p.romT)}</td><td>{Mx(p.cleanT)}</td><td>{sr(p)}</td>
-                      <td>{n0(p.value / 1e6)}</td>{hasFixed && <td>{n0((p.value - sh.fixed[s]) / 1e6)}</td>}<td>{n0(sh.best[s] / 1e6)}{s === bestIdx ? ' ★' : ''}</td><td>{n0(sh.worst[s] / 1e6)}</td><td>{n1(sh.life[s], 1)}</td>
+                      <td>{n0(p.value / 1e6)}</td>{hasFixed && <td>{n0((p.value - sh.fixed[s]) / 1e6)}</td>}<td>{n0(sh.best[s] / 1e6)}{s === bestIdx ? ' ★' : ''}{hint && s === hint.flatIdx && s !== bestIdx ? ' ●' : ''}</td><td>{n0(sh.worst[s] / 1e6)}{hint && s === hint.worstIdx ? ' ▲' : ''}</td><td>{n1(sh.life[s], 1)}</td>
                       <td>{Mx(inc.cleanT)}</td><td>{sr(inc)}</td>
                       {(['shell', 'pit', 'inc', 'best', 'worst'] as const).map((key) => <td key={key}>{Number.isFinite(sh.be[key][s]) ? n0(sh.be[key][s]) : '–'}</td>)}
                     </tr>
@@ -73,7 +106,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
               </tbody>
             </table></div>
             <p className="muted" style={{ marginBottom: 0 }}>
-              Every pit is valued at the base price (RF 1.0). "− Fixed" = undiscounted value minus fixed cost × years; best / worst case already take off the discounted fixed cost. ★ = highest best-case value.
+              Every pit is valued at the base price (RF 1.0). "− Fixed" = undiscounted value minus fixed cost × years; best / worst case already take off the discounted fixed cost. ★ = highest best-case value; ▲ = highest worst-case value; ● = first shell whose best case is within 1% of the highest (up to RF 1.0); green rows = the range between ▲ and ●; ◀ = the final pit set for the pushbacks.
               Break-even prices (B/E) are in USD per clean t at the exchange rate on the Inputs tab (price now {k.priceUsd}): shell price = RF × price (the last increment of that shell just pays); B/E pit = all costs of the pit (and fixed cost × years) / clean t; B/E increment = the same for the increment alone; B/E best / worst NPV = the price at which that case's NPV is zero. "Increment" = the blocks this shell adds to the one before.
               Solve {fmtTime(sh.times.solve / 1000)}, pit-by-pit {fmtTime(sh.times.npv / 1000)}.
             </p>

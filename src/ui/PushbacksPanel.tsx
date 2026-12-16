@@ -37,7 +37,7 @@ export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity,
           <button className="btn" onClick={run} disabled={!!busy}>Run pushbacks</button>
         </div>
         <p className="muted" style={{ marginBottom: 0 }}>
-          The LG pit (RF 1.0) is cut into {inp.nPushbacks} phases, mined inside out, each phase top bench down. Phases come from nested shells from RF {inp.rfMin} to 1.0 in steps of {inp.pbRfStep}; a shell increment with more clean coal than the pit's total / {inp.nPushbacks} is cut into slices along strike, and both strike directions are tried.
+          The final pit ({inp.pbFinalRf >= 1 ? 'RF 1.0 = the LG pit' : `the RF ${inp.pbFinalRf} shell`}) is cut into {inp.nPushbacks} phases, mined inside out, each phase top bench down. Phases come from nested shells from RF {inp.rfMin} to {Math.min(1, inp.pbFinalRf)} in steps of {inp.pbRfStep}; a shell increment with more clean coal than the pit's total / {inp.nPushbacks} is cut into slices along strike, and both strike directions are tried.
           Minimum pushback width {inp.pbMinWidth} m on every bench. Same clock as the shells tab: {k.plantCapacity} Mt clean coal per year, {(k.discountRate * 100).toFixed(1)}% discount, no BCM limit yet (that is the schedule, next step).
           Runs the LG pit first if the inputs changed{lg ? '' : ' (no LG run yet)'}.
         </p>
@@ -69,7 +69,7 @@ export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity,
                 ))}
               </tbody>
             </table></div>
-            <h3 style={{ margin: '14px 0 6px', fontSize: 14 }}>NPV of the LG pit, CAD M</h3>
+            <h3 style={{ margin: '14px 0 6px', fontSize: 14 }}>NPV of the final pit (RF {pb.rfs[pb.rfs.length - 1].toFixed(2)}), CAD M</h3>
             <table className="t" style={{ fontSize: 12.5, width: 'auto' }}>
               <thead><tr><th>Order</th><th>Strike slices mined</th><th>NPV before the width rule</th><th>NPV</th><th>Moved by the width rule</th><th>Narrow blocks left</th></tr></thead>
               <tbody>
@@ -84,7 +84,7 @@ export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity,
               </tbody>
             </table>
             <p className="muted" style={{ marginBottom: 0 }}>
-              {pb.rfs.length} fine shells (RF {pb.rfs[0]} to 1.0). Increments over {Mx(pb.sliceAbove)} Mt clean ({pb.plans[idx].slicedShells.length ? `RF ${pb.plans[idx].slicedShells.map((x) => x.toFixed(2)).join(', ')}` : 'none'}) are cut into strike slices along the pit's long axis (azimuth {n0(pb.strikeAz)}°); the order shown takes the direction with the higher NPV.
+              {pb.rfs.length} fine shells (RF {pb.rfs[0]} to {pb.rfs[pb.rfs.length - 1]}). Increments over {Mx(pb.sliceAbove)} Mt clean ({pb.plans[idx].slicedShells.length ? `RF ${pb.plans[idx].slicedShells.map((x) => x.toFixed(2)).join(', ')}` : 'none'}) are cut into strike slices along the pit's long axis (azimuth {n0(pb.strikeAz)}°); the order shown takes the direction with the higher NPV.
               Minimum width: a block is narrow where its phase is less than {k.pbMinWidth} m wide on its bench (between the phase before and what is still standing after it; a bench that runs out to the hillside does not count). Narrow parts join the phase before, with the blocks above that their slopes need. One pass: repeating it would erode whole phases, so a few narrow blocks are left (listed) for the design to fix.
               Fine shells {fmtTime(pb.times.shells / 1000)}, boundaries {fmtTime(pb.times.choose / 1000)}, width and values {fmtTime(pb.times.width / 1000)}.
             </p>
@@ -182,7 +182,7 @@ function PhaseSection({ lg, plan, idx, limit, ask, subscribe, busy }: { lg: LgSu
       </div>
       <div className="legend">
         {plan.phaseRf.map((rf, q) => <span key={q}><i style={{ background: shellColor(q, P) }} />Phase {q + 1} (to RF {rf.toFixed(2)}{plan.phaseSlices[q] ? ', strike slices' : ''})</span>)}
-        <span><i style={{ background: '#555', opacity: 0.5 }} />coal outside the LG pit</span>
+        <span><i style={{ background: '#555', opacity: 0.5 }} />coal outside the final pit</span>
         <span><i style={{ background: '#e0663a' }} />LG pit outline</span>
         <span><i style={{ background: '#222' }} />design pit shell (dashed)</span>
       </div>

@@ -58,12 +58,12 @@ export function UncertaintyPanel({ res, inp, setInp, uInp, stale, run, busy, run
         </table>
       </div>
 
-      {res && <Results res={res} k={k} grid={grid} limit={limit} ask={ask} subscribe={subscribe} busy={!!busy} />}
+      {res && <Results finalRf={inp.pbFinalRf} res={res} k={k} grid={grid} limit={limit} ask={ask} subscribe={subscribe} busy={!!busy} />}
     </div>
   );
 }
 
-function Results({ res, k, grid, limit, ask, subscribe, busy }: { res: UncResult; k: Inputs; grid: Grid | null; limit: PitLimit | null; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean }) {
+function Results({ res, k, grid, limit, ask, subscribe, busy, finalRf }: { finalRf: number; res: UncResult; k: Inputs; grid: Grid | null; limit: PitLimit | null; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean }) {
   const t = res.times;
   const row = (xs: number[], base: number, f: (x: number) => string) => (
     <><td>{f(base)}</td><td>{f(pct(xs, 10))}</td><td>{f(pct(xs, 50))}</td><td>{f(pct(xs, 90))}</td></>
@@ -93,7 +93,7 @@ function Results({ res, k, grid, limit, ask, subscribe, busy }: { res: UncResult
 
       <GscCheck res={res} />
 
-      {res.shells && <ShellBands res={res} />}
+      {res.shells && <ShellBands res={res} finalRf={finalRf} />}
 
       <div className="card">
         <h2>Stage B: LG on the expected block value</h2>
@@ -117,7 +117,7 @@ function Results({ res, k, grid, limit, ask, subscribe, busy }: { res: UncResult
 }
 
 /** Best case NPV and clean coal per shell: P10-P90 band, P50 line and the base model. One axis per chart. */
-function ShellBands({ res }: { res: UncResult }) {
+function ShellBands({ res, finalRf }: { res: UncResult; finalRf: number }) {
   const sh = res.shells!;
   const S = sh.rfs.length;
   const [hover, setHover] = useState<number | null>(null);
@@ -144,8 +144,8 @@ function ShellBands({ res }: { res: UncResult }) {
       <div style={{ overflowX: 'auto', marginTop: 10 }}><table className="t" style={{ fontSize: 12 }}>
         <thead><tr><th>Shell</th><th>RF</th><th>Clean Mt base</th><th>P10</th><th>P90</th><th>Best case CAD M base</th><th>P10</th><th>P50</th><th>P90</th><th>Worst case CAD M base</th><th>P10</th><th>P90</th></tr></thead>
         <tbody>{sh.rfs.map((rf, s) => (
-          <tr key={s} style={{ background: hover === s ? '#f3efe6' : undefined }} onMouseEnter={() => setHover(s)} onMouseLeave={() => setHover(null)}>
-            <td>{s + 1}</td><td>{rf.toFixed(2)}</td><td>{Mx(sh.base.cleanT[s])}</td><td>{Mx(pct(col(sh.cleanT, s), 10))}</td><td>{Mx(pct(col(sh.cleanT, s), 90))}</td>
+          <tr key={s} style={{ background: hover === s ? '#f3efe6' : undefined, fontWeight: Math.abs(rf - Math.min(1, finalRf)) < 1e-6 ? 650 : undefined }} onMouseEnter={() => setHover(s)} onMouseLeave={() => setHover(null)}>
+            <td>{s + 1}</td><td>{rf.toFixed(2)}{Math.abs(rf - Math.min(1, finalRf)) < 1e-6 ? ' ◀ final pit' : ''}</td><td>{Mx(sh.base.cleanT[s])}</td><td>{Mx(pct(col(sh.cleanT, s), 10))}</td><td>{Mx(pct(col(sh.cleanT, s), 90))}</td>
             <td>{n0(sh.base.best[s] / 1e6)}</td><td>{n0(pct(col(sh.best, s), 10) / 1e6)}</td><td>{n0(pct(col(sh.best, s), 50) / 1e6)}</td><td>{n0(pct(col(sh.best, s), 90) / 1e6)}</td>
             <td>{n0(sh.base.worst[s] / 1e6)}</td><td>{n0(pct(col(sh.worst, s), 10) / 1e6)}</td><td>{n0(pct(col(sh.worst, s), 90) / 1e6)}</td>
           </tr>

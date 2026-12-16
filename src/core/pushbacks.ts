@@ -21,7 +21,7 @@ export interface PbPlan {
   dirLabel: string; // e.g. "south-east to north-west": the order the strike slices are mined in
   units: number; // shell increments and strike slices the boundaries were chosen from
   slicedShells: number[]; // RF of the increments that were cut into strike slices
-  /** per block: phase index, 255 = not in the LG pit */
+  /** per block: phase index, 255 = not in the final pit */
   phaseOf: Uint8Array;
   /** per phase: what it mines (after the minimum width rule), the RF of its outer shell and the slices it takes */
   phases: PitStats[];
@@ -42,7 +42,7 @@ export interface PbPlan {
 }
 
 export interface PushbackResult {
-  /** revenue factors of the fine nested shells; the last one is 1.0 (the LG pit) */
+  /** revenue factors of the fine nested shells; the last one is the final pit (pbFinalRf, 1.0 = the LG pit) */
   rfs: number[];
   /** cumulative clean t of each fine shell pit */
   fineClean: number[];
@@ -52,22 +52,23 @@ export interface PushbackResult {
   /** 2 rules x 2 directions; chosen = per rule, the direction with the higher NPV */
   plans: PbPlan[];
   chosen: Record<PbRule, number>;
-  /** best case (fine shell by shell) and worst case (bench by bench) NPV of the LG pit, for comparison */
+  /** best case (fine shell by shell) and worst case (bench by bench) NPV of the final pit, for comparison */
   best: number;
   worst: number;
   times: { shells: number; choose: number; width: number };
 }
 
-/** Revenue factors from min to 1.0 (exclusive) in equal steps, then 1.0. At most 200. */
-export function fineFactors(min: number, step: number): number[] {
+/** Revenue factors from min to the final factor (exclusive) in equal steps, then the final factor (at most 1). At most 200. */
+export function fineFactors(min: number, step: number, final = 1): number[] {
   const s = Math.max(0.001, step);
+  const top = Math.min(1, Math.max(0.001, final));
   const out: number[] = [];
   for (let i = 0; i < 200; i++) {
-    const rf = Math.round((Math.min(min, 1) + i * s) * 1e6) / 1e6;
-    if (rf >= 1 - 1e-9) break;
+    const rf = Math.round((Math.min(min, top) + i * s) * 1e6) / 1e6;
+    if (rf >= top - 1e-9) break;
     out.push(rf);
   }
-  out.push(1);
+  out.push(top);
   return out;
 }
 
@@ -76,7 +77,7 @@ const azName = (az: number) => AZ_NAMES[Math.round((((az % 360) + 360) % 360) / 
 
 /**
  * Pushbacks (phases) from nested shells (413 / 419: pushback design from the pit-by-pit graph).
- * 1. Fine nested shells from RF min to 1.0 (the LG pit) in steps of pbRfStep (divide and conquer, as the shells tab).
+ * 1. Fine nested shells from RF min to the final pit (pbFinalRf; 1.0 = the LG pit) in steps of pbRfStep (divide and conquer, as the shells tab).
  * 2. An increment with more clean coal than (LG pit clean coal) / n is cut into slices along the strike axis (the long
  *    axis of the LG pit in plan), with equal clean coal by position; a block whose slope needs a block of a later
  *    slice moves to that slice, so every slice can be mined after the ones before it.
@@ -101,17 +102,17 @@ export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) 
   }
 
   // 1. fine nested shells inside the LG pit
-  const rfs = fineFactors(inp.rfMin, inp.pbRfStep);
+  const rfs = fineFactors(inp.rfMin, inp.pbRfStep, inp.pbFinalRf);
   const S = rfs.length;
-  const lgPit = Uint8Array.from(r.inLg);
+  let lgPit = Uint8Array.from(r.inLg); // the final pit: the LG pit, or the shell at pbFinalRf inside it
   const pitAt: (Uint8Array | undefined)[] = new Array(S);
-  pitAt[S - 1] = lgPit;
   let done = 0;
   const solveAt = (s: number, within?: Uint8Array, fixed?: Uint8Array) => {
-    progress?.(`Fine shell ${++done} of ${S - 1} (RF ${rfs[s]})`);
+    progress?.(`Fine shell ${++done} of ${rfs[S - 1] < 1 - 1e-9 ? S : S - 1} (RF ${rfs[s]})`);
     const val = Float64Array.from(rev, (x, b) => rfs[s] * x - cost[b]);
     pitAt[s] = solvePit(bm, slopes, val, forbidden, within, fixed).inPit;
   };
+  if (rfs[S - 1] < 1 - 1e-9) { solveAt(S - 1, lgPit); lgPit = pitAt[S - 1]!; } else pitAt[S - 1] = lgPit;
   if (S > 1) solveAt(0, lgPit);
   const split = (lo: number, hi: number) => {
     if (hi - lo < 2) return;
@@ -128,7 +129,7 @@ export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) 
   }
   const t1 = performance.now();
 
-  // every LG pit block, top bench first (then by column): the order inside a phase
+  // every final pit block, top bench first (then by column): the order inside a phase
   const all: number[] = [];
   for (let b = 0; b < N; b++) if (lgPit[b]) all.push(b);
   all.sort((a, b) => bm.k[b] - bm.k[a] || bm.col[a] - bm.col[b]);

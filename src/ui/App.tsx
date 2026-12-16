@@ -23,7 +23,7 @@ type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'push' | 'unc' | 'example' | '
 /** Inputs shown on each tab: the groups whose values change that tab's result (LG inputs only on the LG tab); [title, keys] keeps only those fields. */
 const TAB_GROUPS: Partial<Record<Tab, (string | [string, (keyof Inputs)[]])[]>> = {
   pit: ['Blocks', 'Wall slopes', 'Coal', 'Price and costs', 'Haul (EFH)'],
-  shells: ['Nested pit shells (step 2)'],
+  shells: ['Nested pit shells (step 2)', ['Pushbacks (step 4)', ['pbFinalRf']]],
   unc: ['Nested pit shells (step 2)', 'Geological uncertainty (step 3)'],
   push: [['Nested pit shells (step 2)', ['rfMin', 'discountRate', 'plantCapacity']], 'Pushbacks (step 4)'],
 };
@@ -286,7 +286,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
             : <div className="card">{busy ? `Running: ${busy}` : site ? <>Check the <b>Inputs</b> tab, then press <b>Run LG pit limit</b> (about {fmtTime(est)}).</> : 'Load a site model on the Data tab first.'}</div>
         )}
         {tab === 'shells' && (site
-          ? <ShellsPanel sh={shStale && busy ? null : shRes} lg={res} inp={inp} shInp={shInp} stale={shStale} limit={shLimit ?? limit} wasteDensity={inp.wasteDensity} run={runShells} busy={busy} runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * shellFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} ask={ask} subscribe={subscribe} />
+          ? <ShellsPanel setFinalRf={(rf) => setInp({ ...inp, pbFinalRf: rf })} sh={shStale && busy ? null : shRes} lg={res} inp={inp} shInp={shInp} stale={shStale} limit={shLimit ?? limit} wasteDensity={inp.wasteDensity} run={runShells} busy={busy} runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * shellFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} ask={ask} subscribe={subscribe} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'push' && (site
           ? <PushbacksPanel pb={pbStale && busy ? null : pbRes} lg={res} inp={inp} pbInp={pbInp} stale={pbStale} limit={pbLimit ?? limit} wasteDensity={inp.wasteDensity} run={runPb} busy={busy} ask={ask} subscribe={subscribe}

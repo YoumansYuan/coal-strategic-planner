@@ -100,6 +100,7 @@ export interface Inputs {
   // --- pushbacks (step 4) ---
   nPushbacks: number; // number of phases the final (RF 1.0) pit is split into
   pbMinWidth: number; // m, minimum pushback width (plan distance between a phase's inner and outer wall on a bench)
+  pbFinalRf: number; // revenue factor of the final pit the pushbacks are cut from (1 = the LG pit)
   pbRfStep: number; // revenue factor step of the fine shells the phase boundaries are chosen from
 }
 

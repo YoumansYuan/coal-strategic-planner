@@ -23,7 +23,8 @@ const INP: Inputs = { ...DEFAULT_INPUTS, benchRefElevation: 1000, maxDepth: 300,
 
 
 describe('pushbacks', () => {
-  it('fine revenue factors end at 1.0 exactly', () => {
+  it('fine revenue factors end at the final factor exactly', () => {
+    expect(fineFactors(0.3, 0.1, 0.65)).toEqual([0.3, 0.4, 0.5, 0.6, 0.65]);
     const f = fineFactors(0.3, 0.1);
     expect(f[0]).toBe(0.3);
     expect(f[f.length - 1]).toBe(1);
@@ -47,5 +48,19 @@ describe('pushbacks', () => {
     // the highest-NPV rule is at least as good as the equal-coal rule before the width rule
     const best = (rule: string) => Math.max(...pb.plans.filter((p) => p.rule === rule).map((p) => p.npvChosen));
     expect(best('npv')).toBeGreaterThanOrEqual(best('equal') - 1e-6);
+  });
+  it('a final pit below RF 1 is a smaller shell inside the LG pit, and the phases cover exactly it', () => {
+    const dep = testDeposit(30, 24, 25);
+    const inp: Inputs = { ...INP, rfMin: 0.4, pbRfStep: 0.05, nPushbacks: 3, pbMinWidth: 0, plantCapacity: 0.05, pbFinalRf: 0.7 };
+    const r = runLg(dep, inp);
+    const pb = runPushbacks(r, inp);
+    expect(pb.rfs[pb.rfs.length - 1]).toBe(0.7);
+    for (const p of pb.plans) {
+      let n = 0;
+      for (let b = 0; b < r.bm.n; b++) if (p.phaseOf[b] !== 255) { n++; expect(r.inLg[b]).toBe(1); }
+      expect(n).toBeGreaterThan(0);
+      expect(n).toBeLessThanOrEqual(r.inLg.reduce((a: number, x: number) => a + x, 0));
+      expect(phasesValid(r, p.phaseOf)).toBe(true);
+    }
   });
 });

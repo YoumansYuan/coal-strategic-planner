@@ -762,6 +762,21 @@ kw: best case worst case order shell by shell bench by bench schedule bracket
 
 Both use the clock of {{eq:Discounted value on the clean coal clock}}, sorted by bench from the top (then by column), and both take off $PV_{fixed}(s)$ (the life is the same in both cases). A real schedule sits between the two: pushbacks ({{sec:pbwhat}}) are the way to get close to the best case while keeping enough working room. The ★ in the table marks the shell with the highest best-case value. Mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
 
+## Choosing the final pit {#finalpit}
+kw: final pit selection worst case peak best case flat robust shell
+
+The pit-by-pit graph is used to pick the final pit before the pushbacks are cut [@M413, L3] [@M419, L4]. Up to $RF = 1$ (a final pit inside the LG pit), the shells table marks:
+
+:::eq Final pit hints
+$$s_{worst} = \arg\max_{s:\,RF_s \le 1} NPV_{worst}(s),\qquad s_{flat} = \min\{\, s : RF_s \le 1,\ NPV_{best}(s) \ge NPV_{best}^{max} - 0.01\,\lvert NPV_{best}^{max}
+vert \,\}$$
+| $NPV_{best}, NPV_{worst}$ | best and worst case value of shell $s$ as the final pit | CAD | {{sec:bestworst}} |
+| $NPV_{best}^{max}$ | highest best-case value up to $RF = 1$ | CAD | |
+| $s_{worst}$ | ▲: the shell where mining bench by bench is worth the most | – | |
+| $s_{flat}$ | ●: the first shell whose best case is within 1% of the highest | – | |
+The rows between $s_{worst}$ and $s_{flat}$ are shaded as the suggested range. A real schedule lands between the two curves; beyond the range a bigger pit adds little value but more waste and life, and $RF_s$ itself is the price drop the last increment can take ($RF = 0.8$ still pays 20% below today's price). The 1% is a display threshold, not a rule. The choice also weighs the uncertainty of that shell ({{sec:uncwhy}}), the pit limit, dumps and infrastructure. The chosen factor is the Inputs field "Final pit (revenue factor)", used by the pushbacks.
+:::
+
 ## Year by year {#yearly}
 kw: yearly table cost per year cash flow annual revenue mining haul processing selling
 
@@ -954,7 +969,7 @@ kw: run time uncertainty speed
 One realisation (fields, coal per block, valuing every pit and shell) takes well under a second; Stage B is one LG solve and Stage C one LG solve per map run. The estimate next to the button adds: the LG and shells if they are out of date, $N \times$ the time per realisation (learned in this browser, scaled by the block count) and $(1 + N_C)$ LG run-time estimates ({{eq:Run-time estimate}}).
 
 # Pushbacks
-:: Step 4: the LG pit cut into a set number of pushbacks (phases) that can be mined one after the other, from finer nested shells.
+:: Step 4: the final pit (a chosen shell, or the LG pit) cut into a set number of pushbacks (phases) that can be mined one after the other, from finer nested shells.
 
 ## What a pushback is {#pbwhat}
 kw: pushback phase cutback stage pit-by-pit nested pits equal size
@@ -964,7 +979,7 @@ Code: `src/core/pushbacks.ts` (`fineFactors`, `runPushbacks`, `applyMinWidth`, `
 A pushback (phase, cutback) is a part of the final pit that is mined as one unit, in a set order, so that the most valuable, least stripped rock comes first [@M419, L4]. The nested shells ({{sec:nested}}) are the guide, but they cannot be used as phases directly: neighbouring shells can differ a lot in size, so they are grouped into fewer, workable pushbacks with a minimum width [@M419, L4]. Grouping nested pits by their discounted value is the approach that [@GD12] describes for the conventional design.
 
 :::steps
-1. Fine shells :: Nested shells from $RF_{min}$ to 1.0 in small steps, inside the LG pit.
+1. Fine shells :: Nested shells from $RF_{min}$ to the final pit's factor in small steps.
 2. Units :: Each shell increment is one unit; an increment with more coal than one pushback should hold is cut into slices along strike.
 3. Boundaries :: The units, in order, are grouped into $n$ pushbacks, either for the highest NPV or for about the same clean coal each.
 4. Minimum width :: Narrow parts of each pushback go to the pushback before it.
@@ -975,12 +990,13 @@ A pushback (phase, cutback) is a part of the final pit that is mined as one unit
 kw: fine shells revenue factor step pushback
 
 :::eq Fine revenue factors
-$$RF_s = RF_{min} + s\,\Delta_{pb},\quad s = 0, 1, \dots \text{ while } RF_s < 1,\qquad \text{then a last factor } RF = 1$$
+$$RF_s = RF_{min} + s\,\Delta_{pb},\quad s = 0, 1, \dots \text{ while } RF_s < RF_{final},\qquad \text{then a last factor } RF_{final}$$
 | $RF_{min}$ | smallest revenue factor | × price | Inputs: Revenue factor, smallest |
+| $RF_{final}$ | revenue factor of the final pit, at most 1 (1 = the LG pit) | × price | Inputs: Final pit (revenue factor), {{sec:finalpit}} |
 | $\Delta_{pb}$ | step between the fine shells (at most 200 shells) | × price | Inputs: Revenue factor step for the phase boundaries |
 :::
 
-Each fine pit is solved exactly as in {{sec:nested}} (maximum closure of $v_b(RF_s)$ from {{eq:Block value at a revenue factor}}, divide and conquer), but only inside the LG pit, and the last one is the LG pit itself. $\text{shell}(b)$ is defined as in {{eq:Shell of a block}}. The finer step matters because one step in RF can add a large amount of coal at once.
+The final pit is the shell at $RF_{final}$, solved inside the LG pit (the LG pit itself when $RF_{final} = 1$). Each fine pit is then solved exactly as in {{sec:nested}} (maximum closure of $v_b(RF_s)$ from {{eq:Block value at a revenue factor}}, divide and conquer) inside the final pit. In the rest of this part, "the pit" means the final pit. $\text{shell}(b)$ is defined as in {{eq:Shell of a block}}. The finer step matters because one step in RF can add a large amount of coal at once.
 
 ## Strike slices {#pbslice}
 kw: strike slice long axis principal axis big increment along strike
@@ -989,15 +1005,15 @@ An increment that holds more clean coal than an even share of the pit cannot be 
 
 :::eq Strike axis of the pit
 $$\theta = \tfrac12 \operatorname{atan2}\Big(2\sum_b \Delta x_b \Delta y_b,\ \sum_b \Delta x_b^2 - \sum_b \Delta y_b^2\Big),\qquad \mathbf{a} = (\cos\theta, \sin\theta),\qquad p_b = (\Delta x_b, \Delta y_b)\cdot\mathbf{a}$$
-| $\Delta x_b, \Delta y_b$ | column of block $b$ minus the mean column of all LG pit blocks (east, north) | columns | |
-| $\theta$ | long axis of the LG pit in plan (principal axis, every block counts once) | rad from east | |
+| $\Delta x_b, \Delta y_b$ | column of block $b$ minus the mean column of all final pit blocks (east, north) | columns | |
+| $\theta$ | long axis of the final pit in plan (principal axis, every block counts once) | rad from east | |
 | $p_b$ | position of block $b$ along that axis | columns | |
 :::
 
 :::eq Slices of an increment
 $$m_s = \begin{cases} \lceil C_{inc,s} / C_{cut} \rceil & C_{inc,s} > C_{cut} \\ 1 & \text{otherwise} \end{cases},\qquad C_{cut} = \frac{C_{LG}}{n},\qquad q_b = \min\Big(m_s - 1,\ \Big\lfloor \frac{\sum_{b' \prec b} C_{b'} + \frac12 C_b}{C_{inc,s} / m_s} \Big\rfloor\Big)$$
 | $C_{inc,s}$ | clean coal of the increment of shell $s$ | t | {{eq:Coal tonnes}} |
-| $C_{LG}$ | clean coal of the LG pit | t | |
+| $C_{LG}$ | clean coal of the final pit | t | |
 | $n$ | number of pushbacks | – | Inputs: Number of pushbacks |
 | $m_s$ | number of strike slices of increment $s$ | – | |
 | $b' \prec b$ | blocks of the same increment that come before $b$ along the axis, in the mining direction ($p$ rising or falling) | – | |
@@ -1039,7 +1055,7 @@ A pushback must leave room for the shovel and trucks on every bench [@M419, L4].
 :::eq Narrow block
 $$d_{in}(b) + d_{out}(b) - \Delta x < W$$
 | $d_{in}(b)$ | plan distance from block $b$ to the nearest column on the same bench that is already open: a block of an earlier pushback | m | |
-| $d_{out}(b)$ | plan distance to the nearest column on the same bench still standing after this pushback: a later pushback or outside the LG pit | m | |
+| $d_{out}(b)$ | plan distance to the nearest column on the same bench still standing after this pushback: a later pushback or outside the final pit | m | |
 | $\Delta x$ | block size; the distances are centre to centre, so $d_{in} + d_{out} - \Delta x$ is the width of rock this pushback takes at $b$ | m | Inputs: Block size (plan) |
 | $W$ | minimum pushback width | m | Inputs: Minimum pushback width |
 A position above topo (air) counts on neither side: a bench that daylights on the hillside is not a narrow cut.
@@ -1052,7 +1068,7 @@ After the width rule the app checks that every block's needs are in the same or 
 ## What the table shows {#pbtable}
 kw: pushback table years start NPV best worst direction
 
-For each pushback: the RF of its outer shell and the strike slices it holds, quantities and value ({{eq:Pit totals}}), years at the plant capacity $= C / K$ and the year it starts. The NPV table lists the four plans (two rules × two directions), with the best and worst case of the LG pit ({{sec:bestworst}}) for comparison. The yearly BCM chart uses {{eq:Cash flow of a year}} in pushback order; there is still no BCM limit, so its peaks and troughs show what scheduling will have to even out.
+For each pushback: the RF of its outer shell and the strike slices it holds, quantities and value ({{eq:Pit totals}}), years at the plant capacity $= C / K$ and the year it starts. The NPV table lists the four plans (two rules × two directions), with the best and worst case of the final pit ({{sec:bestworst}}) for comparison. The yearly BCM chart uses {{eq:Cash flow of a year}} in pushback order; there is still no BCM limit, so its peaks and troughs show what scheduling will have to even out.
 
 :::warn
 Not in the pushbacks yet: ramps and pit exits, a BCM limit per year, bench lag between pushbacks, and the width rule only looks at the same bench. Treat the pushbacks as a guide for a designer, not a design.
