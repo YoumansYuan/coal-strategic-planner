@@ -61,7 +61,7 @@ export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, 
   );
 }
 
-function Row({ label, unit, help, changed, children }: { label: string; unit?: string; help: string; changed: boolean; children: React.ReactNode }) {
+export function Row({ label, unit, help, changed, children }: { label: string; unit?: string; help: string; changed: boolean; children: React.ReactNode }) {
   return (
     <>
       <label title={help}>{label}{unit && <span className="muted"> ({unit})</span>}{changed && <span title="Changed from the preset" style={{ color: 'var(--accent)' }}> ●</span>}<small>{help}</small></label>
@@ -115,7 +115,7 @@ function LimitCard({ limit, setLimit, grid, siteLimit }: { limit: PitLimit | nul
 }
 
 /** Highwall IRA and how well the slope pattern reaches the target cone (30 benches up) at this block size. */
-function SlopeNote({ inp }: { inp: Inputs }) {
+export function SlopeNote({ inp }: { inp: Inputs }) {
   const hw = hwAngle(inp);
   const cov = useMemo(() => {
     const fw = Math.max(2.5, Math.floor(Math.min(inp.fwMaxAngle, hw) / 2.5) * 2.5); // steepest blast footwall
@@ -132,5 +132,46 @@ function SlopeNote({ inp }: { inp: Inputs }) {
       Highwall inter-ramp angle = atan(h / (h / tan(face) + bench)) = <b>{hw.toFixed(1)}°</b>. Walls that face down-dip follow the bedding (blast footwall, FW = local dip) where the beds dip {inp.fwMinAngle}° to {inp.fwMaxAngle}°; flatter or steeper beds get the highwall.
       <br />Cone coverage 60 benches (900 m at 15 m benches) up at {inp.blockSize} m blocks, {inp.slopeLevels}-bench pattern: highwall <b style={{ color: cov.hw < 0.985 ? 'var(--bad)' : undefined }}>{pc(cov.hw)}</b>{Number.isFinite(cov.fw) && <>, footwall {cov.fwAngle}° <b style={{ color: cov.fw < 0.985 ? 'var(--bad)' : undefined }}>{pc(cov.fw)}</b></>} of the target cone{low ? ' — the walls come out steeper than set; raise the slope pattern depth.' : '.'}
     </p>
+  );
+}
+
+/**
+ * The inputs one tab uses, shown on that tab too (same values as the Inputs tab; editing either changes both).
+ * Collapsible; the open / closed state is kept per tab in this browser.
+ */
+export function TabInputs({ id, groups, inp, setInp, base, note }: { id: string; groups: string[]; inp: Inputs; setInp: (i: Inputs) => void; base: Inputs; note?: React.ReactNode }) {
+  const key = `csp.tabInputs.${id}`;
+  const [open, setOpenState] = useState(() => localStorage.getItem(key) !== '0');
+  const setOpen = (o: boolean) => { setOpenState(o); try { localStorage.setItem(key, o ? '1' : '0'); } catch { /* ignore */ } };
+  const gs = INPUT_GROUPS.filter((g) => groups.includes(g.title));
+  const nChanged = gs.reduce((n, g) => n + g.fields.filter((fd) => Math.abs(inp[fd.k] - base[fd.k]) > 1e-12).length, 0);
+  return (
+    <div className="card tab-inputs">
+      <div className="head">
+        <h2>Inputs for this tab</h2>
+        <span className="muted">{gs.map((g) => g.title).join(' · ')}{nChanged ? ` · ${nChanged} changed from the preset` : ''} · same values as the Inputs tab</span>
+        <button className="btn ghost" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
+      </div>
+      {open && (
+        <>
+          <div className="groups">
+            {gs.map((g) => (
+              <div key={g.title}>
+                <h3>{g.title}</h3>
+                <div className="form">
+                  {g.fields.map((fd) => (
+                    <Row key={fd.k} label={fd.label} unit={fd.unit} help={fd.help} changed={Math.abs(inp[fd.k] - base[fd.k]) > 1e-12}>
+                      <input type="number" step={fd.step ?? 1} min={fd.min} value={inp[fd.k]} onChange={(e) => e.target.value !== '' && setInp({ ...inp, [fd.k]: Number(e.target.value) })} />
+                    </Row>
+                  ))}
+                </div>
+                {g.title === 'Wall slopes' && <SlopeNote inp={inp} />}
+              </div>
+            ))}
+          </div>
+          {note}
+        </>
+      )}
+    </div>
   );
 }

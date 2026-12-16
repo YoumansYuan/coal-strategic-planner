@@ -8,7 +8,7 @@ import { estimateSeconds } from '../core/lg';
 import { depositFromSite } from '../core/siteModel';
 import { Methodology } from './Methodology';
 import { SeamViewer } from './SeamViewer';
-import { InputsPanel } from './InputsPanel';
+import { InputsPanel, TabInputs } from './InputsPanel';
 import { PitPanel, type AutoSummary, type LgSummary } from './PitPanel';
 import { ExamplePanel } from './ExamplePanel';
 import { ShellsPanel, type ShellSummary } from './ShellsPanel';
@@ -17,7 +17,14 @@ import { fmtTime } from './format';
 import type { PitLimit } from '../core/limit';
 import PlannerWorker from '../worker.ts?worker&inline';
 
-type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'unc' | 'example' | 'method';
+type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'push' | 'unc' | 'example' | 'method';
+/** Input groups (Inputs tab titles) shown again on each tab that uses them. */
+const TAB_GROUPS: Partial<Record<Tab, string[]>> = {
+  pit: ['Blocks', 'Wall slopes', 'Coal', 'Price and costs', 'Haul (EFH)'],
+  shells: ['Nested pit shells (step 2)'],
+  push: ['Nested pit shells (step 2)', 'Pushbacks (step 4)'],
+  unc: ['Geological uncertainty (step 3)'],
+};
 const lgPart = (i: Inputs) => JSON.stringify(Object.fromEntries(Object.entries(i).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))));
 const shellPart = (i: Inputs) => lgPart(i) + JSON.stringify(SHELL_KEYS.map((k) => i[k]));
 const uncPart = (i: Inputs) => shellPart(i) + JSON.stringify(UNC_KEYS.map((k) => i[k]));
@@ -238,6 +245,9 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
           </div>
         )}
         {tab === 'inputs' && <InputsPanel inp={inp} setInp={setInp} base={baseInputs(site)} preset={!!site?.model.settings} count={count} est={est} modelCell={site?.model.grid.dx} limit={limit} setLimit={setLimit} grid={site?.model.grid} siteLimit={site?.model.limit ?? null} />}
+        {['pit', 'shells', 'unc', 'push'].includes(tab) && site && (
+          <TabInputs key={tab} id={tab} inp={inp} setInp={setInp} base={baseInputs(site)} groups={TAB_GROUPS[tab] ?? []} />
+        )}
         {tab === 'pit' && (
           res && site
             ? <PitPanel res={res} auto={autoRes} autoBusy={autoBusy} inp={runInp ?? inp} limit={runLimit} wasteDensity={inp.wasteDensity} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />

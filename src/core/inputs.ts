@@ -58,6 +58,9 @@ export const DEFAULT_INPUTS: Inputs = {
   sigmaDepth: 500,
   rangeStrike: 400,
   rangeDip: 200,
+  nPushbacks: 5,
+  pbMinWidth: 60,
+  pbRfStep: 0.01,
 };
 
 export const UNC_KEYS: (keyof Inputs)[] = ['uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip'];
@@ -70,8 +73,9 @@ export const SIGMA_PRESETS: { name: string; z0: number; z500: number }[] = [
 ];
 
 /** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
-export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip'];
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep'];
 export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost'];
+export const PB_KEYS: (keyof Inputs)[] = ['rfMin', 'discountRate', 'plantCapacity', 'nPushbacks', 'pbMinWidth', 'pbRfStep'];
 
 export interface Field {
   k: keyof Inputs;
@@ -148,6 +152,14 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
       { k: 'discountRate', label: 'Discount rate', unit: 'per year', step: 0.01, help: 'For the best / worst case discounted value of each shell (0.08 = 8%).' },
       { k: 'plantCapacity', label: 'Plant capacity', unit: 'Mt clean / yr', step: 0.5, help: 'Clean coal per year. Sets how many years each shell takes in the best / worst case. No limit on waste BCM yet.' },
       { k: 'fixedCost', label: 'Fixed cost', unit: 'CAD M / yr', step: 50, help: 'Overheads paid every year the pit is mined, whatever is moved (not already in the unit costs above). Taken off the best / worst case for each year of the pit life; does not change the shells.' },
+    ],
+  },
+  {
+    title: 'Pushbacks (step 4)',
+    fields: [
+      { k: 'nPushbacks', label: 'Number of pushbacks', unit: 'count', min: 1, help: 'The final pit (the RF 1.0 shell = the LG pit) is split into this many phases, mined inside out. Phases can differ in size: the boundaries are chosen for the highest NPV in phase order.' },
+      { k: 'pbMinWidth', label: 'Minimum pushback width', unit: 'm', step: 5, min: 0, help: 'On every bench, a phase must be at least this wide between its inner wall (the phase before) and its outer wall. Narrower parts are mined with the next phase. 0 = off.' },
+      { k: 'pbRfStep', label: 'Revenue factor step for the phase boundaries', unit: '× price', step: 0.01, min: 0.005, help: 'The phase boundaries are chosen from nested shells from the smallest revenue factor (Nested pit shells) up to 1.0 in this step. Finer = more choice where one shell adds a lot of coal, but slower.' },
     ],
   },
   {

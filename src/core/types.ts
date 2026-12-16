@@ -97,6 +97,10 @@ export interface Inputs {
   sigmaDepth: number; // m, reference depth (sigma grows linearly to it, constant below)
   rangeStrike: number; // m, variogram range along strike
   rangeDip: number; // m, variogram range along dip
+  // --- pushbacks (step 4) ---
+  nPushbacks: number; // number of phases the final (RF 1.0) pit is split into
+  pbMinWidth: number; // m, minimum pushback width (plan distance between a phase's inner and outer wall on a bench)
+  pbRfStep: number; // revenue factor step of the fine shells the phase boundaries are chosen from
 }
 
 /** Block = one column x one bench slab, clipped by topography. */
