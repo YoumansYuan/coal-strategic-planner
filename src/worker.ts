@@ -3,7 +3,7 @@ import { depositFromSite, type SiteModel } from './core/siteModel';
 import { runLg, pitSurface, section, add, emptyStats, finish, type LgResult } from './core/lg';
 import { blockValue, plantDistance } from './core/blocks';
 import type { Deposit, Inputs } from './core/types';
-import { runShells, type ShellResult } from './core/shells';
+import { fixedCostPv, orderNpv, runShells, type ShellResult } from './core/shells';
 import { NOT_LG_KEYS, SHELL_KEYS } from './core/inputs';
 import { fields, realCoal, runUncertainty, uncContext, type UncContext } from './core/stochastic';
 import type { PitLimit } from './core/limit';
@@ -90,14 +90,30 @@ function finalSurface(rf: number): AutoDesign | null {
   // final pit (shell blocks) vs the design pit shell, like the LG page table
   const pk = plantDistance(r.dep, last.inp);
   const pit = emptyStats(), both = emptyStats(), fOnly = emptyStats(), dOnly = emptyStats();
+  const val = new Float64Array(r.bm.n), cl = new Float64Array(r.bm.n);
+  const fBlocks: number[] = [], dBlocks: number[] = [];
   for (let b = 0; b < r.bm.n; b++) {
     const f = sOf[b] <= idx, d = !!r.inDesign[b];
     if (!f && !d) continue;
     const v = blockValue(r.bm, b, r.dep, last.inp, pk);
-    if (f) add(pit, v);
+    val[b] = v.value; cl[b] = v.cleanT;
+    if (f) { add(pit, v); fBlocks.push(b); }
+    if (d) dBlocks.push(b);
     add(f && d ? both : f ? fOnly : dOnly, v);
   }
-  const msg = { type: 'finalCompare', rf: shells.rfs[idx], rows: { pit: finish(pit), design: r.design ?? null, both: finish(both), finalOnly: finish(fOnly), designOnly: finish(dOnly), surface: a.stats, sameTally: a.lgFine, area: a.area } };
+  // NPV of each pit on the clean coal clock, minus the discounted fixed cost (as on the shells table):
+  // best case = shell by shell (design blocks in no shell last), worst case = bench by bench
+  const inp = last.inp, capT = Math.max(1e-9, inp.plantCapacity * 1e6), F = inp.fixedCost * 1e6;
+  const npvOf = (blocks: number[]) => {
+    const byBench = blocks.slice().sort((a, b) => r.bm.k[b] - r.bm.k[a] || r.bm.col[a] - r.bm.col[b]);
+    const byShell = byBench.slice().sort((a, b) => sOf[a] - sOf[b]);
+    let c = 0;
+    for (const b of blocks) c += cl[b];
+    const fx = fixedCostPv(F, c / capT, inp.discountRate);
+    return { best: orderNpv(byShell, val, cl, capT, inp.discountRate).npv - fx, worst: orderNpv(byBench, val, cl, capT, inp.discountRate).npv - fx };
+  };
+  const npv = { pit: npvOf(fBlocks), design: dBlocks.length ? npvOf(dBlocks) : null };
+  const msg = { type: 'finalCompare', rf: shells.rfs[idx], npv, rows: { pit: finish(pit), design: r.design ?? null, both: finish(both), finalOnly: finish(fOnly), designOnly: finish(dOnly), surface: a.stats, sameTally: a.lgFine, area: a.area } };
   finalAuto = { shells, idx, a, msg };
   postMessage(msg);
   return a;

@@ -121,7 +121,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
 
 /** Pit-by-pit charts. kind "npv": best and worst case discounted value (one axis, $B). kind "coal": clean coal per pit. */
 function PitChart({ sh, hover, setHover, bestIdx, finalIdx, kind }: { sh: ShellSummary; hover: number | null; setHover: (s: number | null) => void; bestIdx: number; finalIdx: number; kind: 'npv' | 'coal' }) {
-  const W = 560, H = 270, L = 56, R = 12, T = 30, B = 40;
+  const W = 560, H = 280, L = 56, R = 12, T = 42, B = 40;
   const S = sh.rfs.length;
   const series = kind === 'npv'
     ? [{ name: 'Best case', color: '#257de0', v: sh.best.map((x) => x / 1e9) }, { name: 'Worst case', color: '#f47230', v: sh.worst.map((x) => x / 1e9) }]
@@ -170,7 +170,7 @@ function PitChart({ sh, hover, setHover, bestIdx, finalIdx, kind }: { sh: ShellS
           </g>
         ))}
       {kind === 'npv' && bestIdx >= 0 && <text x={X(bestIdx)} y={Y(series[0].v[bestIdx]) - 10} textAnchor={bestIdx > S * 0.85 ? 'end' : bestIdx < S * 0.15 ? 'start' : 'middle'} fill="#222" fontWeight={650}>★ highest best case {fmt(series[0].v[bestIdx])}</text>}
-      {finalIdx >= 0 && <g><line x1={X(finalIdx)} x2={X(finalIdx)} y1={T} y2={H - B} stroke="#d81b60" strokeWidth={1.5} strokeDasharray="4 3" /><text x={X(finalIdx) + (finalIdx > S * 0.7 ? -4 : 4)} y={H - B - 6} textAnchor={finalIdx > S * 0.7 ? 'end' : 'start'} fill="#d81b60" fontWeight={650}>final pit RF {sh.rfs[finalIdx].toFixed(2)}</text></g>}
+      {finalIdx >= 0 && <g><line x1={X(finalIdx)} x2={X(finalIdx)} y1={T - 10} y2={H - B} stroke="#d81b60" strokeWidth={1.5} strokeDasharray="4 3" /><text x={X(finalIdx) + (finalIdx > S * 0.7 ? -5 : 5)} y={T - 4} textAnchor={finalIdx > S * 0.7 ? 'end' : 'start'} fill="#d81b60" fontWeight={650} stroke="#fff" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">final pit RF {sh.rfs[finalIdx].toFixed(2)}</text></g>}
       {sh.rfs.map((_, s) => <rect key={s} x={X(s) - (W - L - R) / S / 2} y={T} width={(W - L - R) / S} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(s)} />)}
       {hover !== null && (() => {
         const lines = [`Shell ${hover + 1} · RF ${sh.rfs[hover].toFixed(2)}`, ...series.map((s) => `${s.name}: ${fmt(s.v[hover])} ${unit}`), `${n1(sh.life[hover], 1)} years`];
@@ -202,11 +202,11 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf, wasteDensi
   const [index, setIndex] = useState(bestRow);
   const [planMode, setPlanMode] = useState<'floor' | 'first'>('floor');
   const [sec, setSec] = useState<SectionData | null>(null);
-  const [cmp, setCmp] = useState<{ rf: number; rows: Record<string, PitStats | null> } | null>(null);
+  const [cmp, setCmp] = useState<{ rf: number; npv?: { pit: { best: number; worst: number }; design: { best: number; worst: number } | null }; rows: Record<string, PitStats | null> } | null>(null);
   const [srMode, setSrMode] = useState<SrMode>(() => (localStorage.getItem('csp.srMode') as SrMode) || 'bcm');
   useEffect(() => subscribe((m) => {
     if (m.type === 'section' && m.by !== 'phase') setSec(m.sec as SectionData);
-    if (m.type === 'finalCompare') setCmp(m as unknown as { rf: number; rows: Record<string, PitStats | null> });
+    if (m.type === 'finalCompare') setCmp(m as unknown as { rf: number; npv?: { pit: { best: number; worst: number }; design: { best: number; worst: number } | null }; rows: Record<string, PitStats | null> });
   }), [subscribe]);
   useEffect(() => { if (!busy) ask({ type: 'section', axis, index, finalRf }); }, [axis, index, sh, busy, finalRf]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -253,13 +253,14 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf, wasteDensi
           <div style={{ marginTop: 12 }}>
             <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Final pit vs design pit shell</h3>
             <table className="t">
-              <thead><tr><th>Pit</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((md) => <option key={md.k} value={md.k}>{md.label}</option>)}</select></th><th>Value CAD M (undiscounted)</th><th></th></tr></thead>
+              <thead><tr><th>Pit</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((md) => <option key={md.k} value={md.k}>{md.label}</option>)}</select></th><th>Value CAD M (undiscounted)</th><th>NPV best case CAD M</th><th>NPV worst case CAD M</th><th></th></tr></thead>
               <tbody>{rows.map(([l, s, note], q) => s && (
                 <tr key={l} style={{ fontWeight: q < 2 || q === 5 ? 650 : undefined, borderTop: q === 5 ? '2px solid #ddd' : undefined }}>
-                  <td>{l}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td><td>{srv(s)}</td><td>{n0(s.value / 1e6)}</td><td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+                  <td>{l}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td><td>{srv(s)}</td><td>{n0(s.value / 1e6)}</td>{(() => { const v = q === 0 ? cmp.npv?.pit : q === 1 ? cmp.npv?.design : null; return v ? <><td>{n0(v.best / 1e6)}</td><td>{n0(v.worst / 1e6)}</td></> : <><td className="muted">–</td><td className="muted">–</td></>; })()}<td className="muted" style={{ textAlign: 'left' }}>{note}</td>
                 </tr>
               ))}</tbody>
             </table>
+            <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>NPV on the clean coal clock at the plant capacity, minus the discounted fixed cost (same as the shells table). Best case = shell by shell (design pit: design blocks in no shell come last); worst case = bench by bench from the top. A real schedule lands between the two.</div>
           </div>
         );
       })()}
