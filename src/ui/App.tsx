@@ -24,13 +24,13 @@ type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'push' | 'unc' | 'example' | '
 const TAB_GROUPS: Partial<Record<Tab, (string | [string, (keyof Inputs)[]])[]>> = {
   pit: ['Blocks', 'Wall slopes', 'Coal', 'Price and costs', 'Haul (EFH)'],
   shells: ['Nested pit shells (step 2)', ['Pushbacks (step 4)', ['pbFinalRf']]],
-  unc: ['Nested pit shells (step 2)', 'Geological uncertainty (step 3)'],
+  unc: ['Nested pit shells (step 2)', ['Pushbacks (step 4)', ['pbFinalRf']], 'Geological uncertainty (step 3)'],
   push: [['Nested pit shells (step 2)', ['rfMin', 'discountRate', 'plantCapacity']], 'Pushbacks (step 4)'],
 };
 const lgPart = (i: Inputs) => JSON.stringify(Object.fromEntries(Object.entries(i).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))));
 const shellPart = (i: Inputs) => lgPart(i) + JSON.stringify(SHELL_KEYS.map((k) => i[k]));
 const pbPart = (i: Inputs) => lgPart(i) + JSON.stringify(PB_KEYS.map((k) => i[k]));
-const uncPart = (i: Inputs) => shellPart(i) + JSON.stringify(UNC_KEYS.map((k) => i[k]));
+const uncPart = (i: Inputs) => shellPart(i) + JSON.stringify([...UNC_KEYS, 'pbFinalRf'].map((k) => i[k as keyof Inputs]));
 const KEY = 'csp.inputs.v2';
 const SCALE_KEY = 'csp.timeScale';
 const limitKey = (site?: LoadedSite | null) => `csp.limit.${site ? site.model.name : 'none'}`;

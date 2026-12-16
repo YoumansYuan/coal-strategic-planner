@@ -85,6 +85,7 @@ function Results({ res, k, grid, limit, ask, subscribe, busy, finalRf }: { final
           </tbody>
         </table></div>
         <p className="muted" style={{ marginBottom: 0 }}>
+          {finalRf < 1 && !res.pits.some((x) => x.name.startsWith('Final pit')) && <><b>The final pit (RF {finalRf}) is not one of the shells of this run</b> (set the shell RF step so it lands on it), so it has no row here. </>}
           The pit outline stays the same; only the coal inside it changes. Base model = the seam model as loaded (the numbers on the other tabs). P10 = 10% of the realisations are below this value, P50 = median, P90 = 90% below
           (linear interpolation between the sorted realisations). NPV on the same clean coal clock as the nested shells ({k.plantCapacity} Mt clean / yr, {(k.discountRate * 100).toFixed(1)}%).
           Run time: realisations {n1((t.fields + t.coal) / 1000, 1)} s, valuing {n1(t.eval / 1000, 1)} s, Stage B LG {n1(t.stageB / 1000, 1)} s{res.stageC ? `, Stage C ${n1(t.stageC / 1000, 0)} s` : ''}.

@@ -359,6 +359,10 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
   };
   const lgOrder = benchOrder((b) => !!r.inLg[b]);
   const designOrder = r.design ? benchOrder((b) => !!r.inDesign[b]) : null;
+  // the final pit chosen for the pushbacks (a shell below RF 1; at RF 1 it is the LG pit row)
+  const fRf = Math.min(1, inp.pbFinalRf);
+  const fIdx = sh && fRf < 1 - 1e-9 ? sh.rfs.findIndex((rf) => Math.abs(rf - fRf) < 1e-6) : -1;
+  const finalOrder = fIdx >= 0 ? benchOrder((b) => sh!.shellOf[b] <= fIdx) : null;
   const S = sh ? sh.rfs.length : 0;
   let byBench: Int32Array | null = null, byShell: Int32Array | null = null;
   if (sh) {
@@ -408,8 +412,10 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
   setValues(bm.coalBcm);
   const baseLg = evalPit(lgOrder), baseDesign = designOrder ? evalPit(designOrder) : null;
   const baseShells = sh ? evalShells() : null;
-  const pits: PitRisk[] = [{ name: 'LG pit (base model)', base: { ...baseLg, bcm: bcmOf(lgOrder) }, cleanT: [], value: [], npv: [] }];
-  if (designOrder && baseDesign) pits.push({ name: 'Design pit shell', base: { ...baseDesign, bcm: bcmOf(designOrder) }, cleanT: [], value: [], npv: [] });
+  const pits: PitRisk[] = [{ name: fRf >= 1 - 1e-9 ? 'LG pit (base model) = final pit' : 'LG pit (base model)', base: { ...baseLg, bcm: bcmOf(lgOrder) }, cleanT: [], value: [], npv: [] }];
+  const orders: Int32Array[] = [lgOrder];
+  if (finalOrder) { const e = evalPit(finalOrder); pits.push({ name: `Final pit (RF ${fRf.toFixed(2)} shell)`, base: { ...e, bcm: bcmOf(finalOrder) }, cleanT: [], value: [], npv: [] }); orders.push(finalOrder); }
+  if (designOrder && baseDesign) { pits.push({ name: 'Design pit shell', base: { ...baseDesign, bcm: bcmOf(designOrder) }, cleanT: [], value: [], npv: [] }); orders.push(designOrder); }
   const shells = sh && baseShells ? { rfs: sh.rfs, base: baseShells, cleanT: [] as number[][], value: [] as number[][], best: [] as number[][], worst: [] as number[][] } : null;
 
   // Stage A: every realisation, fixed pits; and the mean coal per block for Stage B
@@ -431,7 +437,7 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
     coals.push(Float32Array.from(coal));
     setValues(coal);
     pits.forEach((pt, q) => {
-      const e = evalPit(q === 0 ? lgOrder : designOrder!);
+      const e = evalPit(orders[q]);
       pt.cleanT.push(e.cleanT); pt.value.push(e.value); pt.npv.push(e.npv);
     });
     if (shells) {

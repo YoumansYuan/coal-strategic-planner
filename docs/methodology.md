@@ -828,7 +828,7 @@ Code: `src/core/stochastic.ts` (`FieldGen`, `fields`, `realCoal`, `valueParts`, 
 The seam model comes from exploration holes only, so it is uncertain, more so at depth. A **realisation** is one possible version of the seams: every seam interval is moved up or down and made thicker or thinner by random errors with a set size and spatial continuity. Many equally likely realisations show how much the pit numbers can move.
 
 :::steps
-Stage A :: Keep each pit as it is (LG pit, design pit, every nested shell) and value it on every realisation: P10 / P50 / P90 of clean coal, value and NPV. This is the risk analysis of a traditional design [@M413, L7].
+Stage A :: Keep each pit as it is (LG pit, the final pit chosen on the shells tab ({{sec:finalpit}}), design pit, every nested shell) and value it on every realisation: P10 / P50 / P90 of clean coal, value and NPV. This is the risk analysis of a traditional design [@M413, L7].
 Stage B :: One LG run on the expected block value (average over the realisations), compared with the base LG pit.
 Stage C (optional) :: One LG run on each of the first $N_C$ realisations: the share of realisations in which each column is mined.
 :::
