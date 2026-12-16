@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { runLg } from '../src/core/lg';
+import { runPushbacks } from '../src/core/pushbacks';
+import { parseRamp, runSchedule } from '../src/core/schedule';
+import { DEFAULT_INPUTS } from '../src/core/inputs';
+import type { Deposit, Inputs } from '../src/core/types';
+
+/** Synthetic deposit: sloping topo, one seam dipping to the east (default 20 deg, 3 m thick). */
+function testDeposit(nx = 24, ny = 16, dx = 25, dip = 20, thick = 3): Deposit {
+  const n = nx * ny;
+  const topo = new Float64Array(n);
+  const iv: number[][] = [];
+  const tan = Math.tan((dip * Math.PI) / 180);
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const c = j * nx + i;
+      topo[c] = 1000 + 2 * j;
+      const hw = 990 - i * dx * tan;
+      iv[c] = hw - thick > 1000 - 300 ? [hw - thick, Math.min(hw, topo[c])] : [];
+    }
+  return { name: 'test', grid: { x0: 0, y0: 0, dx, nx, ny }, topo, seams: [{ name: 'A', color: '#000', intervals: iv }] };
+}
+const INP: Inputs = { ...DEFAULT_INPUTS, benchRefElevation: 1000, maxDepth: 300, plantElevation: 1000, plantDistNorth: 4, plantDistSouth: 8 };
+
+describe('yearly schedule', () => {
+  it('parses the ramp-up list', () => {
+    expect(parseRamp('40, 60, 80')).toEqual([0.4, 0.6, 0.8]);
+    expect(parseRamp('')).toEqual([]);
+    expect(parseRamp('50;75')).toEqual([0.5, 0.75]);
+  });
+  const dep = testDeposit(30, 24, 25, 10, 12);
+  const inp: Inputs = { ...INP, rfMin: 0.4, pbRfStep: 0.05, nPushbacks: 3, pbMinWidth: 0, plantCapacity: 0.05, schedRamp: '50', schedLag: 2, schedSink: 2, schedMaxStock: 0.01 };
+  const r = runLg(dep, inp);
+  const pb = runPushbacks(r, inp);
+  const plan = pb.plans[pb.chosen.npv];
+  const P = plan.phases.length;
+  const tot = plan.phases.reduce((a, s) => ({ bcm: a.bcm + s.bcm, clean: a.clean + s.cleanT }), { bcm: 0, clean: 0 });
+  for (const cap of [1.5, 0.4]) {
+    it(`mines the whole final pit within the rules (cap ${cap} Mbcm/yr)`, () => {
+      const s = runSchedule(r, { ...inp, schedBcmCap: cap }, plan.phaseOf, P);
+      const bcm = s.years.reduce((a, y) => a + y.bcm, 0), mined = s.years.reduce((a, y) => a + y.minedClean, 0), plant = s.years.reduce((a, y) => a + y.cleanT, 0);
+      expect(bcm / tot.bcm).toBeCloseTo(1, 6);
+      expect(mined / tot.clean).toBeCloseTo(1, 6);
+      expect(plant / tot.clean).toBeCloseTo(1, 6);
+      const bh = r.bm.bh;
+      s.years.forEach((y, i) => {
+        expect(y.bcm).toBeLessThanOrEqual(cap * 1e6 + 1);
+        expect(y.cleanT).toBeLessThanOrEqual(y.target + 1);
+        expect(y.target).toBeCloseTo((i === 0 ? 0.5 : 1) * inp.plantCapacity * 1e6, 0);
+        expect(y.bcmByPhase.reduce((a, v) => a + v, 0)).toBeCloseTo(y.bcm, 0);
+        for (let p = 0; p < P; p++) {
+          const prev = i ? s.years[i - 1].floorByPhase[p] : NaN;
+          // sinking rate: the floor drops by at most schedSink benches in a year
+          if (!Number.isNaN(prev)) expect(prev - y.floorByPhase[p]).toBeLessThanOrEqual(inp.schedSink * bh + 1e-6);
+          // bench lag: the phase before has mined at least lag benches deeper, unless it has finished
+          if (p > 0 && !Number.isNaN(y.floorByPhase[p]) && s.phaseEnd[p - 1] > y.year)
+            expect(y.floorByPhase[p] - y.floorByPhase[p - 1]).toBeGreaterThanOrEqual(inp.schedLag * bh - 1e-6);
+        }
+      });
+      expect(s.maxSink).toBeLessThanOrEqual(inp.schedSink);
+      if (!Number.isNaN(s.minLag)) expect(s.minLag).toBeGreaterThanOrEqual(inp.schedLag);
+      expect(s.level).toBeLessThanOrEqual(cap * 1e6 + 1);
+      const dcf = s.years.reduce((a, y) => a + y.dcf, 0);
+      expect(dcf).toBeCloseTo(s.npv, 0);
+    });
+  }
+});

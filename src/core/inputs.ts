@@ -59,6 +59,11 @@ export const DEFAULT_INPUTS: Inputs = {
   rangeStrike: 400,
   rangeDip: 200,
   nPushbacks: 5,
+  schedRamp: '40, 60, 80',
+  schedBcmCap: 100,
+  schedLag: 3,
+  schedSink: 3,
+  schedMaxStock: 2,
   pbMinWidth: 60,
   pbFinalRf: 1,
   pbRfStep: 0.01,
@@ -74,9 +79,11 @@ export const SIGMA_PRESETS: { name: string; z0: number; z500: number }[] = [
 ];
 
 /** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
-export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf'];
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock'];
 export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost'];
 export const PB_KEYS: (keyof Inputs)[] = ['rfMin', 'discountRate', 'plantCapacity', 'pbFinalRf', 'nPushbacks', 'pbMinWidth', 'pbRfStep'];
+/** inputs of the schedule only (changing them reruns the schedule, not the pushbacks) */
+export const SCHED_KEYS: (keyof Inputs)[] = ['schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'plantCapacity', 'discountRate', 'fixedCost'];
 
 export interface Field {
   k: keyof Inputs;
@@ -85,6 +92,8 @@ export interface Field {
   step?: number;
   min?: number;
   help: string;
+  /** a text field (default: number) */
+  text?: boolean;
 }
 
 export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
@@ -177,6 +186,16 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
       { k: 'nPushbacks', label: 'Number of pushbacks', unit: 'count', min: 1, help: 'The final pit (the RF 1.0 shell = the LG pit) is split into this many phases, mined inside out. Phases can differ in size. A shell increment with more coal than 1/n of the pit is cut into slices along strike; the boundaries are chosen for the highest NPV in phase order (or for equal clean coal), both strike directions tried.' },
       { k: 'pbMinWidth', label: 'Minimum pushback width', unit: 'm', step: 5, min: 0, help: 'On every bench, a phase must be at least this wide between its inner wall (the phase before) and its outer wall. Narrower parts are mined with the phase before (one pass; narrow parts left are counted). 0 = off.' },
       { k: 'pbRfStep', label: 'Revenue factor step for the phase boundaries', unit: '× price', step: 0.01, min: 0.005, help: 'The phase boundaries are chosen from nested shells from the smallest revenue factor (Nested pit shells) up to the final pit in this step. Finer = more choice where one shell adds a lot of coal, but slower.' },
+    ],
+  },
+  {
+    title: 'Schedule (step 5)',
+    fields: [
+      { k: 'schedRamp', text: true, label: 'Ramp-up (% of plant capacity, year 1, 2, …)', unit: '%', help: 'Clean coal target of the first years as a percent of the plant capacity, separated by commas, e.g. "40, 60, 80" = 40% in year 1, 60% in year 2, 80% in year 3, then 100%. Empty = 100% from year 1.' },
+      { k: 'schedBcmCap', label: 'Mining capacity (BCM per year)', unit: 'Mbcm/yr', step: 5, min: 1, help: 'Most BCM (coal + waste) mined in a year. If the coal target cannot be met under it, the coal comes later and the life gets longer.' },
+      { k: 'schedLag', label: 'Bench lag between phases', unit: 'benches', min: 0, help: 'A phase mines a bench only when the phase before has finished every bench down to this many benches below it (or is finished).' },
+      { k: 'schedSink', label: 'Sinking rate per phase', unit: 'benches/yr', min: 1, help: 'Most new benches a phase may start in one year.' },
+      { k: 'schedMaxStock', label: 'ROM stockpile limit', unit: 'Mt clean', step: 0.5, min: 0, help: 'Most clean coal left in the stockpile at the end of a year when the schedule mines ahead of the plant (pre-stripping). Coal mined to meet the target is never held back by it.' },
     ],
   },
 ];

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Inputs } from '../core/types';
 import { DEFAULT_INPUTS, NOT_LG_KEYS, PB_KEYS, SHELL_KEYS, UNC_KEYS } from '../core/inputs';
 import { PushbacksPanel, type PbSummary } from './PushbacksPanel';
+import { SchedulePanel } from './SchedulePanel';
 import type { UncResult } from '../core/stochastic';
 import { UncertaintyPanel } from './UncertaintyPanel';
 import { countBlocks } from '../core/blocks';
@@ -18,7 +19,7 @@ import { fmtTime } from './format';
 import type { PitLimit } from '../core/limit';
 import PlannerWorker from '../worker.ts?worker&inline';
 
-type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'push' | 'unc' | 'example' | 'method';
+type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'push' | 'sched' | 'unc' | 'example' | 'method';
 /** Input groups (Inputs tab titles) shown again on each tab that uses them. */
 /** Inputs shown on each tab: the groups whose values change that tab's result (LG inputs only on the LG tab); [title, keys] keeps only those fields. */
 const TAB_GROUPS: Partial<Record<Tab, (string | [string, (keyof Inputs)[]])[]>> = {
@@ -26,6 +27,7 @@ const TAB_GROUPS: Partial<Record<Tab, (string | [string, (keyof Inputs)[]])[]>> 
   shells: ['Nested pit shells (step 2)', ['Pushbacks (step 4)', ['pbFinalRf']]],
   unc: ['Nested pit shells (step 2)', ['Pushbacks (step 4)', ['pbFinalRf']], 'Geological uncertainty (step 3)'],
   push: [['Nested pit shells (step 2)', ['rfMin', 'discountRate', 'plantCapacity']], 'Pushbacks (step 4)'],
+  sched: [['Nested pit shells (step 2)', ['discountRate', 'plantCapacity', 'fixedCost']], 'Schedule (step 5)'],
 };
 const lgPart = (i: Inputs) => JSON.stringify(Object.fromEntries(Object.entries(i).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))));
 const shellPart = (i: Inputs) => lgPart(i) + JSON.stringify(SHELL_KEYS.map((k) => i[k]));
@@ -44,7 +46,7 @@ const inputsKey = (site?: LoadedSite | null) => (site ? `${KEY}.site.${site.mode
 /** Only keys that exist in Inputs (old presets carry other keys). */
 function clean(p: Record<string, unknown> | undefined): Partial<Inputs> {
   const out: Partial<Inputs> = {};
-  for (const k of Object.keys(DEFAULT_INPUTS) as (keyof Inputs)[]) if (p && typeof p[k] === 'number') out[k] = p[k] as number;
+  for (const k of Object.keys(DEFAULT_INPUTS) as (keyof Inputs)[]) if (p && typeof p[k] === typeof DEFAULT_INPUTS[k]) (out as Record<string, unknown>)[k] = p[k];
   return out;
 }
 /** Starting values: generic defaults, then the site's private preset (encrypted inside the site build). */
@@ -243,7 +245,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const pbStale = !!pbRes && !!pbInp && (pbPart(pbInp) !== pbPart(inp) || JSON.stringify(pbLimit) !== JSON.stringify(limit));
   const shStale = !!shRes && !!shInp && (shellPart(shInp) !== shellPart(inp) || JSON.stringify(shLimit) !== JSON.stringify(limit));
 
-  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['unc', 'Uncertainty'], ['push', 'Pushbacks'], ['example', 'Check example'], ['method', 'Methodology']];
+  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['unc', 'Uncertainty'], ['push', 'Pushbacks'], ['sched', 'Schedule'], ['example', 'Check example'], ['method', 'Methodology']];
   return (
     <>
       <header className="top">
@@ -277,7 +279,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
           </div>
         )}
         {tab === 'inputs' && <InputsPanel inp={inp} setInp={setInp} base={baseInputs(site)} preset={!!site?.model.settings} count={count} est={est} modelCell={site?.model.grid.dx} limit={limit} setLimit={setLimit} grid={site?.model.grid} siteLimit={site?.model.limit ?? null} />}
-        {['pit', 'shells', 'unc', 'push'].includes(tab) && site && (
+        {['pit', 'shells', 'unc', 'push', 'sched'].includes(tab) && site && (
           <TabInputs key={tab} id={tab} inp={inp} setInp={setInp} base={baseInputs(site)} groups={TAB_GROUPS[tab] ?? []} />
         )}
         {tab === 'pit' && (
@@ -291,6 +293,9 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         {tab === 'push' && (site
           ? <PushbacksPanel site={site} pb={pbStale && busy ? null : pbRes} lg={res} inp={inp} pbInp={pbInp} stale={pbStale} limit={pbLimit ?? limit} wasteDensity={inp.wasteDensity} run={runPb} busy={busy} ask={ask} subscribe={subscribe}
               runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * pbFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} />
+          : <div className="card">Load a site model on the Data tab first.</div>)}
+        {tab === 'sched' && (site
+          ? <SchedulePanel pb={pbStale && busy ? null : pbRes} pbStale={pbStale} inp={inp} ask={ask} subscribe={subscribe} busy={busy} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'unc' && (site
           ? (() => {

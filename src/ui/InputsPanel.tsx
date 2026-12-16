@@ -2,10 +2,19 @@ import { useMemo, useState } from 'react';
 import type { Grid, Inputs } from '../core/types';
 import { parseDxf } from '../core/dxf';
 import { chainOutlines, limitMask, polyArea, type PitLimit } from '../core/limit';
-import { INPUT_GROUPS } from '../core/inputs';
+import { INPUT_GROUPS, type Field } from '../core/inputs';
 import { coneCoverage, hwAngle } from '../core/slopes';
 import { estimateSeconds } from '../core/lg';
 import { fmtTime } from './format';
+
+const differs = (a: Inputs, b: Inputs, k: keyof Inputs) => (typeof a[k] === 'number' ? Math.abs((a[k] as number) - (b[k] as number)) > 1e-12 : String(a[k]) !== String(b[k]));
+
+/** One input box: number, or text for text fields. */
+function FieldInput({ fd, inp, setInp }: { fd: Field; inp: Inputs; setInp: (i: Inputs) => void }) {
+  return fd.text
+    ? <input type="text" value={String(inp[fd.k])} onChange={(e) => setInp({ ...inp, [fd.k]: e.target.value })} />
+    : <input type="number" step={fd.step ?? 1} min={fd.min} value={inp[fd.k] as number} onChange={(e) => e.target.value !== '' && setInp({ ...inp, [fd.k]: Number(e.target.value) })} />;
+}
 
 /** Every number the LG run uses, grouped, with the block count and estimated run time. */
 export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, limit, setLimit, grid, siteLimit }: {
@@ -13,8 +22,7 @@ export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, 
   limit: PitLimit | null; setLimit: (l: PitLimit | null) => void; grid?: Grid; siteLimit?: PitLimit | null;
   count: { blocks: number; columns: number; benches: number; bottom: number } | null; est: number; modelCell?: number;
 }) {
-  const set = (k: keyof Inputs, v: number) => setInp({ ...inp, [k]: v });
-  const changed = (k: keyof Inputs) => Math.abs(inp[k] - base[k]) > 1e-12;
+  const changed = (k: keyof Inputs) => differs(inp, base, k);
   const cadPerClean = inp.priceUsd * inp.fx;
   const sizes = [20, 25, 30, 40, 50];
   return (
@@ -49,7 +57,7 @@ export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, 
           <div className="form">
             {g.fields.map((fd) => (
               <Row key={fd.k} label={fd.label} unit={fd.unit} help={fd.help} changed={changed(fd.k)}>
-                <input type="number" step={fd.step ?? 1} min={fd.min} value={inp[fd.k]} onChange={(e) => e.target.value !== '' && set(fd.k, Number(e.target.value))} />
+                <FieldInput fd={fd} inp={inp} setInp={setInp} />
               </Row>
             ))}
           </div>
@@ -148,7 +156,7 @@ export function TabInputs({ id, groups, inp, setInp, base, note }: { id: string;
     const g = INPUT_GROUPS.find((x) => x.title === title);
     return g ? [{ ...g, fields: keys ? g.fields.filter((fd) => keys.includes(fd.k)) : g.fields }] : [];
   });
-  const nChanged = gs.reduce((n, g) => n + g.fields.filter((fd) => Math.abs(inp[fd.k] - base[fd.k]) > 1e-12).length, 0);
+  const nChanged = gs.reduce((n, g) => n + g.fields.filter((fd) => differs(inp, base, fd.k)).length, 0);
   return (
     <div className="card tab-inputs">
       <div className="head">
@@ -164,8 +172,8 @@ export function TabInputs({ id, groups, inp, setInp, base, note }: { id: string;
                 <h3>{g.title}</h3>
                 <div className="form">
                   {g.fields.map((fd) => (
-                    <Row key={fd.k} label={fd.label} unit={fd.unit} help={fd.help} changed={Math.abs(inp[fd.k] - base[fd.k]) > 1e-12}>
-                      <input type="number" step={fd.step ?? 1} min={fd.min} value={inp[fd.k]} onChange={(e) => e.target.value !== '' && setInp({ ...inp, [fd.k]: Number(e.target.value) })} />
+                    <Row key={fd.k} label={fd.label} unit={fd.unit} help={fd.help} changed={differs(inp, base, fd.k)}>
+                      <FieldInput fd={fd} inp={inp} setInp={setInp} />
                     </Row>
                   ))}
                 </div>

@@ -102,6 +102,12 @@ export interface Inputs {
   pbMinWidth: number; // m, minimum pushback width (plan distance between a phase's inner and outer wall on a bench)
   pbFinalRf: number; // revenue factor of the final pit the pushbacks are cut from (1 = the LG pit)
   pbRfStep: number; // revenue factor step of the fine shells the phase boundaries are chosen from
+  // --- schedule (step 5) ---
+  schedRamp: string; // ramp-up: percent of the plant capacity in years 1, 2, ... (100% after), e.g. "40, 60, 80"
+  schedBcmCap: number; // Mbcm per year, mining capacity
+  schedLag: number; // benches a phase must stay behind the phase before
+  schedSink: number; // new benches a phase may start per year
+  schedMaxStock: number; // Mt clean coal, most coal kept in the ROM stockpile at year end beyond what the plant takes (pre-stripping limit)
 }
 
 /** Block = one column x one bench slab, clipped by topography. */

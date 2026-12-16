@@ -1,0 +1,189 @@
+import type { Inputs } from './types';
+import { blockValue, plantDistance } from './blocks';
+import type { LgResult } from './lg';
+
+/**
+ * Yearly schedule of a pushback plan (step 5).
+ *
+ * Units are phase benches: phase p, bench e (all blocks of the phase on that bench). A unit is mined top bench first
+ * inside its phase, and can be mined part by part (a fraction f of a unit mines the fraction f of each of its blocks).
+ * Rules:
+ *  - inside a phase, a bench starts only when the bench above is finished;
+ *  - bench lag: phase p mines bench e only when phase p - 1 has finished every bench down to e - lag (or is finished);
+ *  - sinking rate: a phase starts at most `sink` new benches per year;
+ *  - BCM per year at most `bcmCap`;
+ *  - clean coal goes to a ROM stockpile; the plant takes min(target of the year, stockpile) each year.
+ * Each year mines in phase order (lowest phase first, whatever the rules allow) until the year's coal target is
+ * covered AND the year has mined at least the level B, or the BCM cap is reached, or nothing more is allowed.
+ * B is the smallest level (found by bisection) that keeps the coal shortfall as small as at B = cap: the flattest
+ * BCM that still feeds the plant. Mining above the coal need is pre-stripping (its coal waits in the stockpile).
+ */
+
+export interface SchedYear {
+  year: number;
+  bcm: number; wasteBcm: number;
+  /** clean coal mined (to the stockpile) and processed (from it), t */
+  minedClean: number; cleanT: number; romT: number;
+  /** clean coal target of the year (plant capacity x ramp-up) and the stockpile at year end, t */
+  target: number; stock: number;
+  /** BCM mined per phase */
+  bcmByPhase: number[];
+  /** deepest bench elevation (m, toe) reached per phase at year end, NaN = not started */
+  floorByPhase: number[];
+  revenue: number; mining: number; haul: number; processing: number; selling: number; fixed: number;
+  cost: number; cash: number; dcf: number;
+}
+
+export interface ScheduleResult {
+  years: SchedYear[];
+  /** the BCM level B (smallest that keeps the coal shortfall at its minimum) and the cap, BCM / yr */
+  level: number; cap: number;
+  npv: number;
+  /** total clean coal short of the targets in years when mining was still going on (t), and those years */
+  shortfall: number; shortYears: number[];
+  /** first and last year each phase mines */
+  phaseStart: number[]; phaseEnd: number[];
+  /** checks on the result: largest benches started by a phase in a year, smallest lag kept (benches) */
+  maxSink: number; minLag: number;
+  times: { ms: number };
+}
+
+interface Unit { e: number; bcm: number; waste: number; rom: number; clean: number; rev: number; mining: number; haul: number; proc: number; sell: number }
+
+/** Parse a ramp-up list like "40, 60, 80" (percent of the target in years 1, 2, 3; 100% after). */
+export function parseRamp(s: string): number[] {
+  return String(s ?? '').split(/[\s,;/]+/).filter(Boolean).map(Number).filter((x) => Number.isFinite(x) && x >= 0).map((x) => x / 100);
+}
+
+/** Phase bench units of a plan (phaseOf per block, 255 = not in the final pit). */
+export function phaseUnits(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: number): Unit[][] {
+  const { bm, dep } = r;
+  const pk = plantDistance(dep, inp);
+  const maps = Array.from({ length: nP }, () => new Map<number, Unit>());
+  for (let b = 0; b < bm.n; b++) {
+    const p = phaseOf[b];
+    if (p === 255) continue;
+    const e = bm.k[b];
+    let u = maps[p].get(e);
+    if (!u) { u = { e, bcm: 0, waste: 0, rom: 0, clean: 0, rev: 0, mining: 0, haul: 0, proc: 0, sell: 0 }; maps[p].set(e, u); }
+    const v = blockValue(bm, b, dep, inp, pk);
+    u.bcm += v.bcm; u.waste += v.wasteBcm; u.rom += v.romT; u.clean += v.cleanT; u.rev += v.revenue;
+    u.mining += v.miningCost; u.haul += v.coalHaulCost + v.wasteHaulCost; u.proc += v.processingCost; u.sell += v.sellingCost;
+  }
+  return maps.map((m) => [...m.values()].sort((a, b) => b.e - a.e)); // top bench first
+}
+
+interface SimOpts { target: (y: number) => number; cap: number; level: number; lag: number; sink: number; maxStock: number; rate: number; F: number; zBase: number; bh: number }
+
+function simulate(units: Unit[][], o: SimOpts, full: boolean) {
+  const P = units.length;
+  const idx = new Array(P).fill(0), frac = new Array(P).fill(0);
+  const left = units.map((us) => us.length);
+  const stock = { clean: 0, rom: 0, rev: 0, proc: 0, sell: 0 };
+  const years: SchedYear[] = [];
+  let shortfall = 0;
+  const shortYears: number[] = [];
+  const phaseStart = new Array(P).fill(0), phaseEnd = new Array(P).fill(0);
+  let maxSink = 0, minLag = Infinity;
+  const eps = 1e-9;
+  const done = (p: number) => idx[p] >= units[p].length;
+  // current (unfinished) bench elevation index of phase p; -Infinity when finished
+  const curE = (p: number) => (done(p) ? -Infinity : units[p][idx[p]].e);
+  let lastFloor = new Array(P).fill(NaN);
+  for (let y = 1; y <= 400; y++) {
+    const allMined = left.every((n) => n === 0);
+    if (allMined && stock.clean <= 1e-6) break;
+    const T = o.target(y);
+    const yr: SchedYear = {
+      year: y, bcm: 0, wasteBcm: 0, minedClean: 0, cleanT: 0, romT: 0, target: T, stock: 0, bcmByPhase: new Array(P).fill(0),
+      floorByPhase: lastFloor.slice(), revenue: 0, mining: 0, haul: 0, processing: 0, selling: 0, fixed: 0, cost: 0, cash: 0, dcf: 0,
+    };
+    const started = new Array(P).fill(0);
+    for (let guard = 0; guard < 100000; guard++) {
+      const coalMet = stock.clean + yr.minedClean >= T - 1e-6;
+      if ((coalMet && yr.bcm >= o.level - 1e-6) || yr.bcm >= o.cap - 1e-6) break;
+      // allowed phases: next bench free of the bench lag and the sinking rate
+      const ok: number[] = [];
+      for (let q = 0; q < P; q++) {
+        if (done(q)) continue;
+        if (frac[q] === 0 && started[q] >= o.sink) continue;
+        const e = units[q][idx[q]].e;
+        if (q > 0 && !(curE(q - 1) < e - o.lag)) continue;
+        ok.push(q);
+      }
+      if (!ok.length) break;
+      // coal still needed: lowest phase first. Coal covered, BCM below the level: pre-strip, most waste per coal first,
+      // keeping the stockpile at most maxStock above what the plant takes this year
+      if (coalMet) ok.sort((a, b) => units[a][idx[a]].clean / units[a][idx[a]].bcm - units[b][idx[b]].clean / units[b][idx[b]].bcm);
+      let p = -1, g = 0;
+      for (const q of ok) {
+        const u = units[q][idx[q]];
+        const rem = 1 - frac[q];
+        const gCap = (o.cap - yr.bcm) / u.bcm;
+        const gCoal = coalMet ? 0 : u.clean > 0 ? (T - stock.clean - yr.minedClean) / u.clean : Infinity;
+        const gLev = yr.bcm >= o.level ? 0 : (o.level - yr.bcm) / u.bcm;
+        const room = T + o.maxStock - stock.clean - yr.minedClean;
+        const gStock = coalMet ? (u.clean > 0 ? Math.max(0, room) / u.clean : Infinity) : Infinity;
+        const gq = Math.max(0, Math.min(rem, gCap, gStock, Math.max(gCoal, gLev)));
+        if (gq > eps) { p = q; g = gq; break; }
+        if (!coalMet) break; // the lowest allowed phase is always taken while coal is needed
+      }
+      if (p < 0) break;
+      const u = units[p][idx[p]];
+      if (frac[p] === 0) {
+        started[p]++;
+        if (!phaseStart[p]) phaseStart[p] = y;
+        if (full && p > 0 && !done(p - 1)) minLag = Math.min(minLag, u.e - curE(p - 1) - 1);
+      }
+      frac[p] += g;
+      yr.bcm += g * u.bcm; yr.wasteBcm += g * u.waste; yr.minedClean += g * u.clean; yr.bcmByPhase[p] += g * u.bcm;
+      yr.mining += g * u.mining; yr.haul += g * u.haul;
+      stock.rom += g * u.rom; stock.rev += g * u.rev; stock.proc += g * u.proc; stock.sell += g * u.sell;
+      yr.floorByPhase[p] = o.zBase + u.e * o.bh;
+      if (frac[p] >= 1 - 1e-9) { frac[p] = 0; idx[p]++; left[p]--; if (left[p] === 0) phaseEnd[p] = y; }
+      else phaseEnd[p] = Math.max(phaseEnd[p], y);
+    }
+    for (let p = 0; p < P; p++) { maxSink = Math.max(maxSink, started[p]); if (yr.bcmByPhase[p] > 0) phaseEnd[p] = Math.max(phaseEnd[p], y); }
+    stock.clean += yr.minedClean;
+    // plant: up to the target of the year, from the stockpile (value per clean t = stockpile average)
+    const take = Math.min(T, stock.clean);
+    const f = stock.clean > 0 ? take / stock.clean : 0;
+    yr.cleanT = take; yr.romT = f * stock.rom; yr.revenue = f * stock.rev; yr.processing = f * stock.proc; yr.selling = f * stock.sell;
+    stock.clean -= take; stock.rom -= yr.romT; stock.rev -= yr.revenue; stock.proc -= yr.processing; stock.sell -= yr.selling;
+    yr.stock = stock.clean;
+    if (!left.every((n) => n === 0) && take < T - 1e-3 * Math.max(1, T)) { shortfall += T - take; shortYears.push(y); }
+    yr.fixed = o.F;
+    yr.cost = yr.mining + yr.haul + yr.processing + yr.selling + yr.fixed;
+    yr.cash = yr.revenue - yr.cost;
+    yr.dcf = yr.cash / Math.pow(1 + o.rate, y);
+    lastFloor = yr.floorByPhase;
+    years.push(yr);
+  }
+  const npv = years.reduce((a, r) => a + r.dcf, 0);
+  return { years, shortfall, shortYears, npv, phaseStart, phaseEnd, maxSink, minLag };
+}
+
+export function runSchedule(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: number): ScheduleResult {
+  const t0 = performance.now();
+  const units = phaseUnits(r, inp, phaseOf, nP);
+  const ramp = parseRamp(inp.schedRamp);
+  const capT = Math.max(0, inp.plantCapacity * 1e6);
+  const base: SimOpts = {
+    target: (y) => capT * (y <= ramp.length ? ramp[y - 1] : 1),
+    cap: Math.max(1, inp.schedBcmCap * 1e6), level: 0, maxStock: inp.schedMaxStock >= 0 ? inp.schedMaxStock * 1e6 : Infinity, lag: Math.max(0, Math.round(inp.schedLag)), sink: Math.max(1, Math.round(inp.schedSink)),
+    rate: inp.discountRate, F: inp.fixedCost * 1e6, zBase: r.bm.zBase, bh: r.bm.bh,
+  };
+  const atCap = simulate(units, { ...base, level: base.cap }, false);
+  const tol = Math.max(1, 1e-4 * capT);
+  let lo = 0, hi = base.cap;
+  for (let it = 0; it < 40 && hi - lo > 1e4; it++) {
+    const mid = (lo + hi) / 2;
+    if (simulate(units, { ...base, level: mid }, false).shortfall <= atCap.shortfall + tol) hi = mid; else lo = mid;
+  }
+  const s = simulate(units, { ...base, level: hi }, true);
+  return {
+    years: s.years, level: hi, cap: base.cap, npv: s.npv, shortfall: s.shortfall, shortYears: s.shortYears,
+    phaseStart: s.phaseStart, phaseEnd: s.phaseEnd, maxSink: s.maxSink, minLag: Number.isFinite(s.minLag) ? s.minLag : NaN,
+    times: { ms: performance.now() - t0 },
+  };
+}

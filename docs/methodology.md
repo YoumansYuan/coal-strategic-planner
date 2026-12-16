@@ -4,7 +4,7 @@
 ##- How the app works {#how}
 kw: overview workflow steps procedure flow step 1 step 2
 
-The app finds the most valuable open pit for a coal deposit from the Hexagon seam solids, the topography and the design pit shell, splits it into nested pit shells by revenue factor, tests how much these answers move when the seam model is uncertain, and cuts the pit into pushbacks. It follows the block-value and pit-optimisation method of McGill MIME413 [@M413, L3 and App. C], the coal block-and-strip idea of GSC Paper 88-21 [@GSC88] taught in MIME329 [@M329], bench geometry from MIME419 [@M419] and the footwall rule from planar sliding in MIME330 [@M330]. The ultimate pit is solved as a maximum closure [@PICARD76], which gives the same pit as Lerchs-Grossmann [@LG65].
+The app finds the most valuable open pit for a coal deposit from the Hexagon seam solids, the topography and the design pit shell, splits it into nested pit shells by revenue factor, tests how much these answers move when the seam model is uncertain, cuts the pit into pushbacks and schedules them year by year. It follows the block-value and pit-optimisation method of McGill MIME413 [@M413, L3 and App. C], the coal block-and-strip idea of GSC Paper 88-21 [@GSC88] taught in MIME329 [@M329], bench geometry from MIME419 [@M419] and the footwall rule from planar sliding in MIME330 [@M330]. The ultimate pit is solved as a maximum closure [@PICARD76], which gives the same pit as Lerchs-Grossmann [@LG65].
 
 :::steps
 Geology model :: The DXF triangles are cast onto a grid of vertical columns: topo, design shell and the exact FW / HW of every seam interval in each column.
@@ -15,10 +15,12 @@ Pit limit :: A minimum cut finds the set of blocks with the largest total value 
 Bench design :: The LG pit is redrawn as a pit surface: floor on the coal footwall, benched highwall, smooth blast footwall.
 Nested shells :: The same solve at revenue factors from low to high gives nested pits; each is valued pit by pit with a best and worst case NPV and its break-even prices.
 Geological uncertainty :: Many equally likely versions of the seams (realisations) value the same pits again, to show the spread (P10 / P50 / P90) and the pit that is best on average.
+Pushbacks :: The chosen final pit is cut into a set number of phases from finer nested shells, with a minimum width.
+Schedule :: The phases are mined bench by bench, year by year, under a BCM cap, a coal target with ramp-up, a bench lag and a sinking rate.
 :::
 
 :::note
-**Step by step.** The app is built one step at a time: step 1 = the ultimate pit limit (LG), step 2 = nested pit shells, step 3 = geological uncertainty. Phases (pushbacks) and the yearly schedule come next and will be added to this page when they are built. In the app, click any block in the **Pit limit (LG)** cross-section to see the block value formulas with that block's own numbers.
+**Step by step.** The app is built one step at a time: step 1 = the ultimate pit limit (LG), step 2 = nested pit shells, step 3 = geological uncertainty, step 4 = pushbacks, step 5 = the yearly schedule. In the app, click any block in the **Pit limit (LG)** cross-section to see the block value formulas with that block's own numbers.
 :::
 
 ##- Reading this page {#reading}
@@ -1077,6 +1079,87 @@ The last card compares the final pit with the design pit shell block by block, w
 
 :::warn
 Not in the pushbacks yet: ramps and pit exits, a BCM limit per year, bench lag between pushbacks, and the width rule only looks at the same bench. Treat the pushbacks as a guide for a designer, not a design.
+:::
+
+# Schedule
+:: Step 5: the pushbacks mined year by year, bench by bench, under a mining capacity, a coal target with ramp-up, a bench lag between phases and a sinking rate.
+
+## What the schedule does {#schedwhat}
+kw: schedule yearly plan LOA BCM cap ramp-up bench lag sinking rate stockpile pre-stripping
+
+Code: `src/core/schedule.ts` (`phaseUnits`, `runSchedule`, `parseRamp`), `src/ui/SchedulePanel.tsx` · phases mined in order [@M419, L4]
+
+The pushbacks ({{sec:pbwhat}}) give the order; the schedule decides how much of each is mined in each year. It is a rule-based schedule (a fixed priority, the same every year), not an optimiser: it is quick (well under a second), easy to check, and reruns as soon as a schedule input changes. The bench lag, sinking rate, mining capacity, ramp-up and stockpile limit are the user's planning inputs, not values from the course material.
+
+:::steps
+1. Units :: Every phase is split by bench: one unit = all blocks of a phase on one bench.
+2. Each year :: Mine allowed units in phase order until the year's coal target is covered, then pre-strip up to an even BCM level, never above the cap.
+3. Plant :: Coal goes to a ROM stockpile; the plant takes the year's target from it.
+4. Even level :: The level is the lowest one that feeds the plant as well as the cap allows (bisection).
+:::
+
+## Units and rules {#schedrules}
+kw: phase bench unit precedence lag sinking rate top down fraction
+
+:::eq Phase bench unit
+$$U_{p,e} = \{\, b : \text{phase}(b) = p,\ \text{bench}(b) = e \,\},\qquad Q_{p,e} = \sum_{b \in U_{p,e}} q_b$$
+| $p$ | phase (pushback), 1 = mined first | – | {{sec:pbwhat}} |
+| $e$ | bench (toe elevation index), mined from the top bench of the phase down | – | |
+| $q_b$ | any block quantity: BCM, waste BCM, ROM t, clean t, revenue, mining, haul, processing and selling cost | | {{eq:Block value}} |
+A unit can be mined in part: mining the fraction $f$ of a unit mines the fraction $f$ of each of its blocks.
+:::
+
+:::eq Rules for starting a unit
+$$\text{start } U_{p,e} \iff U_{p,e+1} \text{ finished},\quad \big(p = 1 \ \text{or}\ \bar e_{p-1} < e - \ell \ \text{or phase } p-1 \text{ finished}\big),\quad s_{p,y} < S$$
+| $\bar e_{p-1}$ | the first unfinished bench of the phase before | – | |
+| $\ell$ | bench lag | benches | Inputs: Bench lag between phases |
+| $s_{p,y}$ | benches phase $p$ has started in year $y$ so far | – | |
+| $S$ | sinking rate | benches/yr | Inputs: Sinking rate per phase |
+Inside a phase only one bench is open at a time (top bench first). A phase can start before the phase before has started when its bench is more than $\ell$ benches above the top of the phase before (the hilltop benches of an outer phase). The lag also keeps the slope precedence between phases: an outer phase only needs blocks of the inner phase on higher benches.
+:::
+
+## One year {#schedyear}
+kw: year target ramp-up cap level pre-strip stockpile order
+
+:::eq Coal target of a year
+$$T_y = K \cdot r_y,\qquad r_y = \begin{cases} \text{ramp-up value } y & y \le n_r \\ 1 & y > n_r \end{cases}$$
+| $K$ | plant capacity | t clean/yr | Inputs: Plant capacity |
+| $r_y$, $n_r$ | ramp-up fractions and how many there are | – | Inputs: Ramp-up (e.g. 40, 60, 80) |
+:::
+
+:::eq Mining in a year
+$$\text{mine while}\ \ \neg\big(M_y + H_{y-1} \ge T_y \ \text{and}\ V_y \ge \lambda\big)\ \ \text{and}\ \ V_y < V_{cap}$$
+| $V_y$, $M_y$ | BCM and clean coal mined so far in year $y$ | BCM, t | |
+| $H_{y-1}$ | clean coal in the stockpile at the start of the year | t | |
+| $\lambda$ | even BCM level | BCM/yr | {{eq:Even BCM level}} |
+| $V_{cap}$ | mining capacity | BCM/yr | Inputs: Mining capacity |
+While coal is still needed the lowest allowed phase is mined (each unit only as far as needed). Once the coal is covered, the year pre-strips up to $\lambda$: the allowed unit with the least clean coal per BCM first, and only while the stockpile stays at most $H_{max}$ above what the plant takes (Inputs: ROM stockpile limit).
+:::
+
+:::eq Even BCM level
+$$\lambda = \min\big\{\, \lambda' \le V_{cap} : D(\lambda') \le D(V_{cap}) + \varepsilon \,\big\},\qquad D = \sum_{y\,:\ \text{mining not finished}} (T_y - P_y)$$
+| $D(\lambda')$ | clean coal short of the targets when the schedule runs at level $\lambda'$ | t | |
+| $P_y$ | clean coal to the plant in year $y$ | t | {{eq:Plant and stockpile}} |
+| $\varepsilon$ | tolerance, $10^{-4} K$ | t | fixed |
+Found by bisection (40 steps). A higher level only pre-strips more; the lowest level that loses no coal against the cap gives the flattest BCM. Years can still go above $\lambda$ (up to the cap) when the coal target needs it.
+:::
+
+:::eq Plant and stockpile
+$$P_y = \min(T_y,\ H_{y-1} + M_y),\qquad H_y = H_{y-1} + M_y - P_y$$
+| $H_y$ | stockpile at the end of year $y$ | t clean | |
+Revenue, processing and selling go with the coal to the plant at the stockpile's average value per clean tonne; mining and haulage are paid in the year the BCM is mined. A year is short when $P_y < T_y$ while mining is still going on; it is shown in orange.
+:::
+
+:::eq Schedule NPV
+$$\text{NPV}_{sched} = \sum_{y} \frac{R_y - C^{proc}_y - C^{sell}_y - C^{mine}_y - C^{haul}_y - F_{fix}}{(1+i)^{y}}$$
+| $R_y$, $C^{proc}_y$, $C^{sell}_y$ | revenue, processing and selling of the coal to the plant in year $y$ | CAD | {{eq:Block value}} |
+| $C^{mine}_y$, $C^{haul}_y$ | mining and haulage of the BCM mined in year $y$ | CAD | {{eq:Block value}} |
+| $F_{fix}$, $i$ | fixed cost per year, discount rate | | {{eq:Discounted fixed cost}} |
+Unlike the clean coal clock of the shells and pushbacks ({{eq:Discounted value on the clean coal clock}}), the years here come from the schedule, so the NPV includes the ramp-up, the BCM cap, the bench lag and the sinking rate.
+:::
+
+:::warn
+Not in the schedule yet: ramps and pit exits, coal blending and quality, waste dump capacity and haul by destination, and the bench width per year. The phase order is fixed by the pushbacks; the schedule does not change it.
 :::
 
 # Run time and display
