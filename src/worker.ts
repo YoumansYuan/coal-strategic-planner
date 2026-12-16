@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { depositFromSite, type SiteModel } from './core/siteModel';
-import { runLg, pitSurface, section, type LgResult } from './core/lg';
+import { runLg, pitSurface, section, add, emptyStats, finish, type LgResult } from './core/lg';
 import { blockValue, plantDistance } from './core/blocks';
 import type { Deposit, Inputs } from './core/types';
 import { runShells, type ShellResult } from './core/shells';
@@ -19,7 +19,7 @@ let depName = '';
 let last: { r: LgResult; inp: Inputs; key: string; limit: PitLimit | null } | null = null;
 let shells: ShellResult | null = null;
 /** bench design surface of the chosen final pit shell (cached per shells run and shell index) */
-let finalAuto: { shells: ShellResult; idx: number; a: AutoDesign } | null = null;
+let finalAuto: { shells: ShellResult; idx: number; a: AutoDesign; msg: object } | null = null;
 let shellsKey = '';
 let unc: { ctx: UncContext; key: string } | null = null;
 let auto: AutoDesign | null = null;
@@ -76,7 +76,7 @@ function finalSurface(rf: number): AutoDesign | null {
   if (!last || !dep || !shells || !(rf > 0)) return null;
   const idx = shells.rfs.findIndex((x) => Math.abs(x - Math.min(1, rf)) < 1e-6);
   if (idx < 0) return null;
-  if (finalAuto && finalAuto.shells === shells && finalAuto.idx === idx) return finalAuto.a;
+  if (finalAuto && finalAuto.shells === shells && finalAuto.idx === idx) { postMessage(finalAuto.msg); return finalAuto.a; }
   const { r } = last;
   const g = r.dep.grid;
   const floor = new Float64Array(g.nx * g.ny).fill(NaN);
@@ -87,7 +87,19 @@ function finalSurface(rf: number): AutoDesign | null {
     if (!(floor[c] <= z)) floor[c] = z;
   }
   const a = autoDesign({ ...r, lgFloor: floor }, last.inp, dep, 5, last.limit);
-  finalAuto = { shells, idx, a };
+  // final pit (shell blocks) vs the design pit shell, like the LG page table
+  const pk = plantDistance(r.dep, last.inp);
+  const pit = emptyStats(), both = emptyStats(), fOnly = emptyStats(), dOnly = emptyStats();
+  for (let b = 0; b < r.bm.n; b++) {
+    const f = sOf[b] <= idx, d = !!r.inDesign[b];
+    if (!f && !d) continue;
+    const v = blockValue(r.bm, b, r.dep, last.inp, pk);
+    if (f) add(pit, v);
+    add(f && d ? both : f ? fOnly : dOnly, v);
+  }
+  const msg = { type: 'finalCompare', rf: shells.rfs[idx], rows: { pit: finish(pit), design: r.design ?? null, both: finish(both), finalOnly: finish(fOnly), designOnly: finish(dOnly), surface: a.stats, sameTally: a.lgFine, area: a.area } };
+  finalAuto = { shells, idx, a, msg };
+  postMessage(msg);
   return a;
 }
 

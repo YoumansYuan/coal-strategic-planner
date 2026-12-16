@@ -80,8 +80,8 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
           <div className="card">
             <h2>Pit by pit</h2>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-              <PitChart sh={sh} hover={hover} setHover={setHover} bestIdx={bestIdx} kind="npv" />
-              <PitChart sh={sh} hover={hover} setHover={setHover} bestIdx={bestIdx} kind="coal" />
+              <PitChart sh={sh} hover={hover} setHover={setHover} bestIdx={bestIdx} finalIdx={finalIdx} kind="npv" />
+              <PitChart sh={sh} hover={hover} setHover={setHover} bestIdx={bestIdx} finalIdx={finalIdx} kind="coal" />
             </div>
             <div style={{ overflowX: 'auto', marginTop: 12 }}><table className="t" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Shell</th><th>RF</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th>
@@ -111,8 +111,8 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
               Solve {fmtTime(sh.times.solve / 1000)}, pit-by-pit {fmtTime(sh.times.npv / 1000)}.
             </p>
           </div>
-          <YearlyCard sh={sh} bestIdx={bestIdx} />
-          {lg && <ShellSection lg={lg} sh={sh} limit={limit} ask={ask} subscribe={subscribe} busy={!!busy} finalRf={inp.pbFinalRf} />}
+          <YearlyCard key={finalIdx} sh={sh} bestIdx={bestIdx} finalIdx={finalIdx} />
+          {lg && <ShellSection lg={lg} sh={sh} limit={limit} ask={ask} subscribe={subscribe} busy={!!busy} finalRf={inp.pbFinalRf} wasteDensity={wasteDensity} />}
         </>
       )}
     </div>
@@ -120,7 +120,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
 }
 
 /** Pit-by-pit charts. kind "npv": best and worst case discounted value (one axis, $B). kind "coal": clean coal per pit. */
-function PitChart({ sh, hover, setHover, bestIdx, kind }: { sh: ShellSummary; hover: number | null; setHover: (s: number | null) => void; bestIdx: number; kind: 'npv' | 'coal' }) {
+function PitChart({ sh, hover, setHover, bestIdx, finalIdx, kind }: { sh: ShellSummary; hover: number | null; setHover: (s: number | null) => void; bestIdx: number; finalIdx: number; kind: 'npv' | 'coal' }) {
   const W = 560, H = 270, L = 56, R = 12, T = 30, B = 40;
   const S = sh.rfs.length;
   const series = kind === 'npv'
@@ -169,7 +169,8 @@ function PitChart({ sh, hover, setHover, bestIdx, kind }: { sh: ShellSummary; ho
             {sr.v.map((v, s) => <circle key={s} cx={X(s)} cy={Y(v)} r={(s === bestIdx && sr.name === 'Best case' ? 5.5 : 4) * (S > 40 ? 0.6 : 1)} fill={sr.color} stroke="#fff" strokeWidth={S > 40 ? 1 : 2} />)}
           </g>
         ))}
-      {kind === 'npv' && bestIdx >= 0 && <text x={X(bestIdx)} y={Y(series[0].v[bestIdx]) - 10} textAnchor={bestIdx > S * 0.85 ? 'end' : bestIdx < S * 0.15 ? 'start' : 'middle'} fill="#222" fontWeight={650}>best {fmt(series[0].v[bestIdx])}</text>}
+      {kind === 'npv' && bestIdx >= 0 && <text x={X(bestIdx)} y={Y(series[0].v[bestIdx]) - 10} textAnchor={bestIdx > S * 0.85 ? 'end' : bestIdx < S * 0.15 ? 'start' : 'middle'} fill="#222" fontWeight={650}>★ highest best case {fmt(series[0].v[bestIdx])}</text>}
+      {finalIdx >= 0 && <g><line x1={X(finalIdx)} x2={X(finalIdx)} y1={T} y2={H - B} stroke="#d81b60" strokeWidth={1.5} strokeDasharray="4 3" /><text x={X(finalIdx) + (finalIdx > S * 0.7 ? -4 : 4)} y={H - B - 6} textAnchor={finalIdx > S * 0.7 ? 'end' : 'start'} fill="#d81b60" fontWeight={650}>final pit RF {sh.rfs[finalIdx].toFixed(2)}</text></g>}
       {sh.rfs.map((_, s) => <rect key={s} x={X(s) - (W - L - R) / S / 2} y={T} width={(W - L - R) / S} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(s)} />)}
       {hover !== null && (() => {
         const lines = [`Shell ${hover + 1} · RF ${sh.rfs[hover].toFixed(2)}`, ...series.map((s) => `${s.name}: ${fmt(s.v[hover])} ${unit}`), `${n1(sh.life[hover], 1)} years`];
@@ -185,7 +186,7 @@ function PitChart({ sh, hover, setHover, bestIdx, kind }: { sh: ShellSummary; ho
   );
 }
 
-function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf }: { finalRf: number; lg: LgSummary; sh: ShellSummary; limit: PitLimit | null; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean }) {
+function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf, wasteDensity }: { finalRf: number; wasteDensity: number; lg: LgSummary; sh: ShellSummary; limit: PitLimit | null; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: boolean }) {
   const g = lg.grid;
   const S = sh.rfs.length;
   const bestRow = useMemo(() => {
@@ -201,7 +202,12 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf }: { finalR
   const [index, setIndex] = useState(bestRow);
   const [planMode, setPlanMode] = useState<'floor' | 'first'>('floor');
   const [sec, setSec] = useState<SectionData | null>(null);
-  useEffect(() => subscribe((m) => { if (m.type === 'section' && m.by !== 'phase') setSec(m.sec as SectionData); }), [subscribe]);
+  const [cmp, setCmp] = useState<{ rf: number; rows: Record<string, PitStats | null> } | null>(null);
+  const [srMode, setSrMode] = useState<SrMode>(() => (localStorage.getItem('csp.srMode') as SrMode) || 'bcm');
+  useEffect(() => subscribe((m) => {
+    if (m.type === 'section' && m.by !== 'phase') setSec(m.sec as SectionData);
+    if (m.type === 'finalCompare') setCmp(m as unknown as { rf: number; rows: Record<string, PitStats | null> });
+  }), [subscribe]);
   useEffect(() => { if (!busy) ask({ type: 'section', axis, index, finalRf }); }, [axis, index, sh, busy, finalRf]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="card">
@@ -231,6 +237,32 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf }: { finalR
           ? <span><i style={{ background: '#d81b60' }} />final pit RF {Math.min(1, finalRf).toFixed(2)}: bench design surface (same wall rules as the LG bench design)</span>
           : <span className="muted">final pit RF {finalRf} is not one of these shells: no surface drawn</span>}
       </div>
+      {cmp && Math.abs(cmp.rf - Math.min(1, finalRf)) < 1e-6 && (() => {
+        const R = cmp.rows;
+        const rows: [string, PitStats | null, string][] = [
+          [`Final pit (RF ${cmp.rf.toFixed(2)} shell)`, R.pit, 'blocks of the chosen shell'],
+          ['Design pit shell', R.design, 'blocks whose centre is inside the Hexagon design shell'],
+          ['In both', R.both, ''],
+          ['Final pit only', R.finalOnly, 'mined by the chosen shell, not by the design'],
+          ['Design only', R.designOnly, 'mined by the design, not by the chosen shell'],
+          ['Final pit bench design surface', R.surface, 'the magenta surface, 5 m grid'],
+          ['Final pit, same tally', R.sameTally, 'the shell blocks measured like the surface (compare with the row above)'],
+        ];
+        const srv = (x: PitStats) => { const v = stripRatio(x, srMode, wasteDensity); return Number.isFinite(v) ? v.toFixed(2) : '–'; };
+        return (
+          <div style={{ marginTop: 12 }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Final pit vs design pit shell</h3>
+            <table className="t">
+              <thead><tr><th>Pit</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((md) => <option key={md.k} value={md.k}>{md.label}</option>)}</select></th><th>Value CAD M (undiscounted)</th><th></th></tr></thead>
+              <tbody>{rows.map(([l, s, note], q) => s && (
+                <tr key={l} style={{ fontWeight: q < 2 || q === 5 ? 650 : undefined, borderTop: q === 5 ? '2px solid #ddd' : undefined }}>
+                  <td>{l}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td><td>{srv(s)}</td><td>{n0(s.value / 1e6)}</td><td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -314,10 +346,10 @@ export function ShellPlan({ grid: g, plan, mode, setMode, S, rfs, limit, axis, i
 }
 
 /** Year by year for one final pit (best or worst case order): quantities, revenue, each cost and the cash flow. */
-function YearlyCard({ sh, bestIdx }: { sh: ShellSummary; bestIdx: number }) {
+function YearlyCard({ sh, bestIdx, finalIdx }: { sh: ShellSummary; bestIdx: number; finalIdx: number }) {
   const S = sh.rfs.length;
   const lgIdx = sh.rfs.findIndex((rf) => Math.abs(rf - 1) < 1e-9);
-  const [shell, setShell] = useState(Math.max(0, bestIdx));
+  const [shell, setShell] = useState(finalIdx >= 0 ? finalIdx : Math.max(0, bestIdx)); // the chosen final pit first
   const [mode, setMode] = useState<'best' | 'worst'>('best');
   const [hover, setHover] = useState<number | null>(null);
   const s = Math.min(shell, S - 1);
@@ -344,7 +376,7 @@ function YearlyCard({ sh, bestIdx }: { sh: ShellSummary; bestIdx: number }) {
         <h2 style={{ margin: 0 }}>Year by year</h2>
         <label className="muted">Final pit&nbsp;
           <select value={s} onChange={(e) => setShell(Number(e.target.value))} style={{ font: 'inherit' }}>
-            {sh.rfs.map((rf, i) => <option key={i} value={i}>Shell {i + 1} · RF {rf.toFixed(2)}{i === lgIdx ? ' (LG)' : ''}{i === bestIdx ? ' ★' : ''}</option>)}
+            {sh.rfs.map((rf, i) => <option key={i} value={i}>Shell {i + 1} · RF {rf.toFixed(2)}{i === lgIdx ? ' (LG)' : ''}{i === bestIdx ? ' ★' : ''}{i === finalIdx ? ' ◀ final pit' : ''}</option>)}
           </select>
         </label>
         <div className="seg">
