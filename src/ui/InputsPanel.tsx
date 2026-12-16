@@ -139,11 +139,15 @@ export function SlopeNote({ inp }: { inp: Inputs }) {
  * The inputs one tab uses, shown on that tab too (same values as the Inputs tab; editing either changes both).
  * Collapsible; the open / closed state is kept per tab in this browser.
  */
-export function TabInputs({ id, groups, inp, setInp, base, note }: { id: string; groups: string[]; inp: Inputs; setInp: (i: Inputs) => void; base: Inputs; note?: React.ReactNode }) {
-  const key = `csp.tabInputs.${id}`;
-  const [open, setOpenState] = useState(() => localStorage.getItem(key) !== '0');
+export function TabInputs({ id, groups, inp, setInp, base, note }: { id: string; groups: (string | [string, (keyof Inputs)[]])[]; inp: Inputs; setInp: (i: Inputs) => void; base: Inputs; note?: React.ReactNode }) {
+  const key = `csp.tabInputs.v2.${id}`; // hidden unless the user opened it
+  const [open, setOpenState] = useState(() => localStorage.getItem(key) === '1');
   const setOpen = (o: boolean) => { setOpenState(o); try { localStorage.setItem(key, o ? '1' : '0'); } catch { /* ignore */ } };
-  const gs = INPUT_GROUPS.filter((g) => groups.includes(g.title));
+  const gs = groups.flatMap((sel) => {
+    const [title, keys] = typeof sel === 'string' ? [sel, null] : sel;
+    const g = INPUT_GROUPS.find((x) => x.title === title);
+    return g ? [{ ...g, fields: keys ? g.fields.filter((fd) => keys.includes(fd.k)) : g.fields }] : [];
+  });
   const nChanged = gs.reduce((n, g) => n + g.fields.filter((fd) => Math.abs(inp[fd.k] - base[fd.k]) > 1e-12).length, 0);
   return (
     <div className="card tab-inputs">

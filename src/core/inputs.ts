@@ -155,14 +155,6 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
     ],
   },
   {
-    title: 'Pushbacks (step 4)',
-    fields: [
-      { k: 'nPushbacks', label: 'Number of pushbacks', unit: 'count', min: 1, help: 'The final pit (the RF 1.0 shell = the LG pit) is split into this many phases, mined inside out. Phases can differ in size. A shell increment with more coal than 1/n of the pit is cut into slices along strike; the boundaries are chosen for the highest NPV in phase order (or for equal clean coal), both strike directions tried.' },
-      { k: 'pbMinWidth', label: 'Minimum pushback width', unit: 'm', step: 5, min: 0, help: 'On every bench, a phase must be at least this wide between its inner wall (the phase before) and its outer wall. Narrower parts are mined with the phase before (one pass; narrow parts left are counted). 0 = off.' },
-      { k: 'pbRfStep', label: 'Revenue factor step for the phase boundaries', unit: '× price', step: 0.01, min: 0.005, help: 'The phase boundaries are chosen from nested shells from the smallest revenue factor (Nested pit shells) up to 1.0 in this step. Finer = more choice where one shell adds a lot of coal, but slower.' },
-    ],
-  },
-  {
     title: 'Geological uncertainty (step 3)',
     fields: [
       { k: 'uncReal', label: 'Realisations', unit: 'count', min: 1, help: 'Number of seam realisations. More = steadier P10 / P90, slower (each one about 1 s).' },
@@ -175,6 +167,14 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
       { k: 'sigmaDepth', label: 'Reference depth', unit: 'm', step: 50, help: 'σ grows linearly from topo to this depth below topo, and stays constant deeper.' },
       { k: 'rangeStrike', label: 'Variogram range along strike', unit: 'm', step: 50, help: 'Distance along strike over which the errors are correlated (spherical variogram). Assumption from the GSC 88-21 complex geology hole spacing.' },
       { k: 'rangeDip', label: 'Variogram range along dip', unit: 'm', step: 50, help: 'Distance across strike (along dip) over which the errors are correlated. Assumption.' },
+    ],
+  },
+  {
+    title: 'Pushbacks (step 4)',
+    fields: [
+      { k: 'nPushbacks', label: 'Number of pushbacks', unit: 'count', min: 1, help: 'The final pit (the RF 1.0 shell = the LG pit) is split into this many phases, mined inside out. Phases can differ in size. A shell increment with more coal than 1/n of the pit is cut into slices along strike; the boundaries are chosen for the highest NPV in phase order (or for equal clean coal), both strike directions tried.' },
+      { k: 'pbMinWidth', label: 'Minimum pushback width', unit: 'm', step: 5, min: 0, help: 'On every bench, a phase must be at least this wide between its inner wall (the phase before) and its outer wall. Narrower parts are mined with the phase before (one pass; narrow parts left are counted). 0 = off.' },
+      { k: 'pbRfStep', label: 'Revenue factor step for the phase boundaries', unit: '× price', step: 0.01, min: 0.005, help: 'The phase boundaries are chosen from nested shells from the smallest revenue factor (Nested pit shells) up to 1.0 in this step. Finer = more choice where one shell adds a lot of coal, but slower.' },
     ],
   },
 ];

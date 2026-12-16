@@ -20,11 +20,12 @@ import PlannerWorker from '../worker.ts?worker&inline';
 
 type Tab = 'data' | 'inputs' | 'pit' | 'shells' | 'push' | 'unc' | 'example' | 'method';
 /** Input groups (Inputs tab titles) shown again on each tab that uses them. */
-const TAB_GROUPS: Partial<Record<Tab, string[]>> = {
+/** Inputs shown on each tab: the groups whose values change that tab's result (LG inputs only on the LG tab); [title, keys] keeps only those fields. */
+const TAB_GROUPS: Partial<Record<Tab, (string | [string, (keyof Inputs)[]])[]>> = {
   pit: ['Blocks', 'Wall slopes', 'Coal', 'Price and costs', 'Haul (EFH)'],
   shells: ['Nested pit shells (step 2)'],
-  push: ['Nested pit shells (step 2)', 'Pushbacks (step 4)'],
-  unc: ['Geological uncertainty (step 3)'],
+  unc: ['Nested pit shells (step 2)', 'Geological uncertainty (step 3)'],
+  push: [['Nested pit shells (step 2)', ['rfMin', 'discountRate', 'plantCapacity']], 'Pushbacks (step 4)'],
 };
 const lgPart = (i: Inputs) => JSON.stringify(Object.fromEntries(Object.entries(i).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))));
 const shellPart = (i: Inputs) => lgPart(i) + JSON.stringify(SHELL_KEYS.map((k) => i[k]));
@@ -242,7 +243,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const pbStale = !!pbRes && !!pbInp && (pbPart(pbInp) !== pbPart(inp) || JSON.stringify(pbLimit) !== JSON.stringify(limit));
   const shStale = !!shRes && !!shInp && (shellPart(shInp) !== shellPart(inp) || JSON.stringify(shLimit) !== JSON.stringify(limit));
 
-  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['push', 'Pushbacks'], ['unc', 'Uncertainty'], ['example', 'Check example'], ['method', 'Methodology']];
+  const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['unc', 'Uncertainty'], ['push', 'Pushbacks'], ['example', 'Check example'], ['method', 'Methodology']];
   return (
     <>
       <header className="top">
