@@ -184,6 +184,14 @@ export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) 
         unitOf[b] = first + q;
       }
     }
+    // drop slices left empty (a slice whose blocks all wait for a later one, or more slices than blocks)
+    const cnt = new Int32Array(units.length);
+    for (const b of all) cnt[unitOf[b]]++;
+    const remap = new Int32Array(units.length);
+    let kept = 0;
+    units.forEach((_, u) => { remap[u] = kept; if (cnt[u]) units[kept++] = units[u]; });
+    units.length = kept;
+    for (const b of all) unitOf[b] = remap[unitOf[b]];
     for (const b of all) units[unitOf[b]].cleanT += clean[b];
     const U = units.length;
     const cumClean: number[] = [];

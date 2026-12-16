@@ -4,18 +4,18 @@ import { fineFactors, phasesValid, runPushbacks } from '../src/core/pushbacks';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
 import type { Deposit, Inputs } from '../src/core/types';
 
-/** Synthetic deposit: sloping topo, one seam dipping 20 deg to the east, 3 m thick. */
-function testDeposit(nx = 24, ny = 16, dx = 25): Deposit {
+/** Synthetic deposit: sloping topo, one seam dipping to the east (default 20 deg, 3 m thick). */
+function testDeposit(nx = 24, ny = 16, dx = 25, dip = 20, thick = 3): Deposit {
   const n = nx * ny;
   const topo = new Float64Array(n);
   const iv: number[][] = [];
-  const tan = Math.tan((20 * Math.PI) / 180);
+  const tan = Math.tan((dip * Math.PI) / 180);
   for (let j = 0; j < ny; j++)
     for (let i = 0; i < nx; i++) {
       const c = j * nx + i;
       topo[c] = 1000 + 2 * j;
       const hw = 990 - i * dx * tan;
-      iv[c] = hw - 3 > 1000 - 300 ? [hw - 3, Math.min(hw, topo[c])] : [];
+      iv[c] = hw - thick > 1000 - 300 ? [hw - thick, Math.min(hw, topo[c])] : [];
     }
   return { name: 'test', grid: { x0: 0, y0: 0, dx, nx, ny }, topo, seams: [{ name: 'A', color: '#000', intervals: iv }] };
 }
@@ -31,7 +31,7 @@ describe('pushbacks', () => {
     expect(f.length).toBe(8);
   });
   it('phases cover the LG pit, can be mined in order, and keep the LG value', () => {
-    const dep = testDeposit(30, 24, 25);
+    const dep = testDeposit(30, 24, 25, 10, 12);
     const inp: Inputs = { ...INP, rfMin: 0.4, pbRfStep: 0.05, nPushbacks: 3, pbMinWidth: 50, plantCapacity: 0.05 };
     const r = runLg(dep, inp);
     const pb = runPushbacks(r, inp);
@@ -50,7 +50,7 @@ describe('pushbacks', () => {
     expect(best('npv')).toBeGreaterThanOrEqual(best('equal') - 1e-6);
   });
   it('a final pit below RF 1 is a smaller shell inside the LG pit, and the phases cover exactly it', () => {
-    const dep = testDeposit(30, 24, 25);
+    const dep = testDeposit(30, 24, 25, 10, 12);
     const inp: Inputs = { ...INP, rfMin: 0.4, pbRfStep: 0.05, nPushbacks: 3, pbMinWidth: 0, plantCapacity: 0.05, pbFinalRf: 0.7 };
     const r = runLg(dep, inp);
     const pb = runPushbacks(r, inp);
@@ -62,5 +62,17 @@ describe('pushbacks', () => {
       expect(n).toBeLessThanOrEqual(r.inLg.reduce((a: number, x: number) => a + x, 0));
       expect(phasesValid(r, p.phaseOf)).toBe(true);
     }
+  });
+  it('with no width rule, the NPV of the chosen boundaries equals the NPV of mining the phases in order', () => {
+    const dep = testDeposit(30, 24, 25, 10, 12);
+    const inp: Inputs = { ...INP, rfMin: 0.4, pbRfStep: 0.05, nPushbacks: 3, pbMinWidth: 0, plantCapacity: 0.05 };
+    const pb = runPushbacks(runLg(dep, inp), inp);
+    for (const p of pb.plans) { expect(p.phases.every((x) => x.blocks > 0)).toBe(true); expect(p.npv).toBeCloseTo(p.npvChosen, 0); }
+  });
+  it('never makes an empty phase, even when one block holds more coal than a phase should', () => {
+    const dep = testDeposit(30, 24, 25); // a tiny LG pit
+    const inp: Inputs = { ...INP, rfMin: 0.4, pbRfStep: 0.05, nPushbacks: 3, pbMinWidth: 0, plantCapacity: 0.05 };
+    const pb = runPushbacks(runLg(dep, inp), inp);
+    for (const p of pb.plans) { expect(p.phases.every((x) => x.blocks > 0)).toBe(true); expect(Number.isFinite(p.npvChosen)).toBe(true); }
   });
 });

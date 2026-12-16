@@ -1022,7 +1022,7 @@ $$m_s = \begin{cases} \lceil C_{inc,s} / C_{cut} \rceil & C_{inc,s} > C_{cut} \\
 | $q_b$ | slice of block $b$ (0 = mined first): equal clean coal per slice | – | |
 :::
 
-A slice must be mineable after the slices before it. Blocks are visited from the top bench down; if block $b$ needs (by {{sec:arcs}}) a block $u$ of the same increment that is in a later slice, $b$ moves to that slice: $q_b \leftarrow \max(q_b, q_u)$. The needed blocks are always on higher benches, so one top-down pass is enough.
+A slice must be mineable after the slices before it. Blocks are visited from the top bench down; if block $b$ needs (by {{sec:arcs}}) a block $u$ of the same increment that is in a later slice, $b$ moves to that slice: $q_b \leftarrow \max(q_b, q_u)$. The needed blocks are always on higher benches, so one top-down pass is enough. A slice left with no blocks (all of them waited for a later slice, or an increment with fewer blocks than slices) is dropped, so no pushback is ever empty.
 
 ## Choosing the boundaries {#pbdp}
 kw: dynamic programming boundaries NPV phase order clock offset equal clean coal
