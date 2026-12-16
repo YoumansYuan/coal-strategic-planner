@@ -40,5 +40,7 @@ Wall types (user decision 2026-12-15): `floorMaxDip` = pit floor max dip (label 
 
 FW arc clipping (2026-12-15, user): a blast footwall column keeps a slope arc only if its plan path crosses no column with a steeper wall (`clipFwArcs` in slopes.ts); otherwise the flat FW angle was projected as a plane up to 30 benches past steepening beds and forbade wedges of good blocks inside the design shell.
 
+Step 4 (2026-12-16) = pushbacks (`src/core/pushbacks.ts`, tab "Pushbacks"): fine nested shells (RF min..1.0, step pbRfStep, inside the LG pit); increments with more clean coal than LG/n are cut into equal-coal strike slices along the pit's PCA long axis (block waits for a later slice it needs); boundaries by DP for max NPV in phase order (each phase top bench down, clock offset) and an equal-coal rule; both strike directions run, higher NPV shown; min width = one pass, narrow blocks (dIn + dOut - dx < W, air counts on neither side) move to the phase before with the blocks above they need (repeating erodes phases). Inputs nPushbacks / pbMinWidth / pbRfStep (site width only in the private preset). Each analysis tab has a collapsible "Inputs for this tab" panel (`TabInputs`); top bar is sticky. ~54 s in the browser at 40 m.
+
 ## Next steps (to agree with the user one at a time)
-Phases (pushbacks from the shells, min mining width), then the yearly schedule; uncertainty last. Open input questions: plant yield (asked the plant), geotech check of the "FW rule from dip" threshold, real pit exits / waste dump elevations.
+Yearly schedule (BCM limit per year, bench lag between phases) from the pushbacks. Open input questions: plant yield (asked the plant), geotech check of the "FW rule from dip" threshold, real pit exits / waste dump elevations.
