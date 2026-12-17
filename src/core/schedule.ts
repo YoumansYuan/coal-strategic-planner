@@ -267,6 +267,12 @@ export interface SchedViz {
   years: number;
   /** column size, m */
   dx: number;
+  /** bench height, m */
+  bh: number;
+  /** world coordinates of the window's lower-left corner (m) */
+  ex: number; ny0: number;
+  /** topo per window column (m), NaN = none */
+  topo: Float32Array;
 }
 
 export function schedViz(r: LgResult, phaseOf: Uint8Array, res: ScheduleResult): SchedViz {
@@ -280,7 +286,7 @@ export function schedViz(r: LgResult, phaseOf: Uint8Array, res: ScheduleResult):
     const c = bm.col[b], i = c % g.nx, j = (c - i) / g.nx;
     if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j;
   }
-  if (x1 < 0) return { x0: 0, y0: 0, nx: 0, ny: 0, start: new Int32Array(1), phase: new Uint8Array(0), y1: new Uint16Array(0), y2: new Uint16Array(0), z: new Float32Array(0), years: res.years.length, dx: g.dx };
+  if (x1 < 0) return { x0: 0, y0: 0, nx: 0, ny: 0, start: new Int32Array(1), phase: new Uint8Array(0), y1: new Uint16Array(0), y2: new Uint16Array(0), z: new Float32Array(0), years: res.years.length, dx: g.dx, bh: bm.bh, ex: g.x0, ny0: g.y0, topo: new Float32Array(0) };
   const nx = x1 - x0 + 1, ny = y1 - y0 + 1;
   const cnt = new Int32Array(nx * ny + 1);
   const win = (b: number) => { const c = bm.col[b], i = c % g.nx, j = (c - i) / g.nx; return (j - y0) * nx + (i - x0); };
@@ -297,5 +303,13 @@ export function schedViz(r: LgResult, phaseOf: Uint8Array, res: ScheduleResult):
       phase[o] = p; a1[o] = u?.start ?? 0; a2[o] = u?.end ?? 0; z[o] = bm.zBase + bm.k[b] * bm.bh;
     });
   }
-  return { x0, y0, nx, ny, start: cnt, phase, y1: a1, y2: a2, z, years: res.years.length, dx: g.dx };
+  const topo = new Float32Array(nx * ny);
+  const tg = r.dep.grid, tz = r.dep.topo;
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      // the deposit is on the block grid (same origin and size); guard anyway
+      const ti = x0 + i, tj = y0 + j;
+      topo[j * nx + i] = tg.nx === g.nx && tg.ny === g.ny ? tz[tj * g.nx + ti] : NaN;
+    }
+  return { x0, y0, nx, ny, start: cnt, phase, y1: a1, y2: a2, z, years: res.years.length, dx: g.dx, bh: bm.bh, ex: g.x0 + x0 * g.dx, ny0: g.y0 + y0 * g.dx, topo };
 }

@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Inputs } from '../core/types';
 import type { PbRule } from '../core/pushbacks';
 import { SCHED_KEYS } from '../core/inputs';
 import { parseRamp, type SchedViz, type SchedYear, type ScheduleResult } from '../core/schedule';
 import { shellColor, shellRgb } from './PitPanel';
 import type { PbSummary } from './PushbacksPanel';
+import { SeamViewer, type SeqSurface } from './SeamViewer';
+import type { LoadedSite } from './site';
 
 type Msg = { type: string; [k: string]: unknown };
 const n0 = (x: number) => Math.round(x).toLocaleString();
@@ -13,8 +15,8 @@ const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 
 const MODES: [string, string][] = [['coal', 'Meet the coal target'], ['tmm', 'Constant TMM'], ['life', 'Fixed life']];
 
-export function SchedulePanel({ pb, pbStale, inp, ask, subscribe, busy, setMode }: {
-  setMode: (m: string) => void;
+export function SchedulePanel({ pb, pbStale, inp, ask, subscribe, busy, setMode, site }: {
+  setMode: (m: string) => void; site: LoadedSite;
   pb: PbSummary | null; pbStale: boolean; inp: Inputs; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: string | null;
 }) {
   const [rule, setRuleState] = useState<PbRule>(() => (localStorage.getItem('csp.pbRule') as PbRule) || 'npv');
@@ -66,12 +68,12 @@ export function SchedulePanel({ pb, pbStale, inp, ask, subscribe, busy, setMode 
         </p>
       </div>
       {none && <div className="card muted">The LG pit was run again since these pushbacks: press Run pushbacks on the Pushbacks tab, then come back.</div>}
-      {res && <Results res={res} P={P} inp={inp} viz={viz} />}
+      {res && <Results res={res} P={P} inp={inp} viz={viz} site={site} />}
     </div>
   );
 }
 
-function Results({ res, P, inp, viz }: { res: ScheduleResult; P: number; inp: Inputs; viz: SchedViz | null }) {
+function Results({ res, P, inp, viz, site }: { res: ScheduleResult; P: number; inp: Inputs; viz: SchedViz | null; site: LoadedSite }) {
   const Y = res.years;
   const life = Y.length;
   const totBcm = Y.reduce((a, y) => a + y.bcm, 0), totClean = Y.reduce((a, y) => a + y.cleanT, 0);
@@ -98,7 +100,7 @@ function Results({ res, P, inp, viz }: { res: ScheduleResult; P: number; inp: In
       </div>
       <Bars title="Mbcm mined per year, by phase" years={Y} P={P} cap={(res.mode === 'tmm' ? res.cap : res.bcmCap) / 1e6} level={res.level / 1e6} tmm={res.mode === 'tmm'} />
       <CoalBars years={Y} />
-      {viz && <Sequence res={res} viz={viz} P={P} />}
+      {viz && <Sequence res={res} viz={viz} P={P} site={site} />}
       <YearTable years={Y} P={P} />
     </>
   );
@@ -244,12 +246,31 @@ function YearTable({ years, P }: { years: SchedYear[]; P: number }) {
 }
 
 /** Mining sequence: plan view of the pit at the end of a chosen year, with a year slider and play button. */
-function Sequence({ res, viz: v, P }: { res: ScheduleResult; viz: SchedViz; P: number }) {
+/** Per column at the end of year t: the block being mined (first listed with y1 <= t <= y2) and the deepest finished one. */
+function yearState(v: SchedViz, t: number) {
+  const N = v.nx * v.ny, active = new Int32Array(N).fill(-1), deep = new Int32Array(N).fill(-1), mined = new Int32Array(N);
+  for (let c = 0; c < N; c++)
+    for (let o = v.start[c]; o < v.start[c + 1]; o++) {
+      if (v.y2[o] && v.y2[o] <= t) { mined[c]++; deep[c] = o; }
+      if (active[c] < 0 && v.y1[o] && v.y1[o] <= t && v.y2[o] >= t) active[c] = o;
+    }
+  return { active, deep, mined };
+}
+const PALE = 0.62;
+const pale = (q: number[]) => q.map((x) => Math.round(x + (255 - x) * PALE));
+const UNMINED = [214, 211, 204];
+
+function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz; P: number; site: LoadedSite }) {
   const Y = res.years;
   const [t, setT] = useState(1);
   const [play, setPlay] = useState(false);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [stip, setStip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [view, setView] = useState<'plan' | 'section'>('plan');
+  const [axis, setAxis] = useState<'ew' | 'ns'>('ns');
+  const [pos, setPos] = useState<{ i: number; j: number }>({ i: -1, j: -1 });
   const ref = useRef<HTMLCanvasElement>(null);
+  const sref = useRef<HTMLCanvasElement>(null);
   const yr = Math.min(Math.max(1, t), Y.length);
   useEffect(() => { if (t > Y.length) setT(Y.length); }, [Y.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -257,76 +278,211 @@ function Sequence({ res, viz: v, P }: { res: ScheduleResult; viz: SchedViz; P: n
     const h = setInterval(() => setT((x) => { if (x >= Y.length) { setPlay(false); return x; } return x + 1; }), 700);
     return () => clearInterval(h);
   }, [play, Y.length]);
-  const W = 760, s = Math.min(W / Math.max(1, v.nx), 640 / Math.max(1, v.ny)), CW = Math.round(v.nx * s), CH = Math.round(v.ny * s);
-  // per column: state at the end of year yr
-  const col = (c: number) => {
+  // section position: keep it inside the window, default through the middle
+  const si = pos.i >= 0 && pos.i < v.nx ? pos.i : Math.floor(v.nx / 2);
+  const sj = pos.j >= 0 && pos.j < v.ny ? pos.j : Math.floor(v.ny / 2);
+  const rgb = useMemo(() => Array.from({ length: P }, (_, p) => shellRgb(p, P)), [P]);
+  const st = useMemo(() => yearState(v, yr), [v, yr]);
+  const W = 760, s = Math.min(W / Math.max(1, v.nx), 560 / Math.max(1, v.ny)), CW = Math.round(v.nx * s), CH = Math.round(v.ny * s);
+  const colInfo = (c: number) => {
     const a = v.start[c], b = v.start[c + 1];
-    if (a === b) return null;
-    let mined = 0, active = -1, deep = -1;
-    for (let o = a; o < b; o++) {
-      if (v.y2[o] && v.y2[o] <= yr) { mined++; deep = o; }
-      if (v.y1[o] && v.y1[o] <= yr && v.y2[o] >= yr && active < 0) active = o;
-    }
-    return { n: b - a, mined, active, deep, a };
+    return a === b ? null : { n: b - a, mined: st.mined[c], active: st.active[c], deep: st.deep[c], a, last: b - 1 };
   };
+  // plan
   useEffect(() => {
+    if (view !== 'plan') return;
     const ctx = ref.current?.getContext('2d');
     if (!ctx || !v.nx) return;
     const img = ctx.createImageData(v.nx, v.ny);
-    const rgb = Array.from({ length: P }, (_, p) => shellRgb(p, P));
     for (let j = 0; j < v.ny; j++)
       for (let i = 0; i < v.nx; i++) {
-        const c = col(j * v.nx + i);
+        const c = j * v.nx + i;
         let px: number[];
-        if (!c) px = [250, 249, 246];
-        else if (c.active >= 0) px = rgb[v.phase[c.active]];
-        else if (c.mined > 0) { const q = rgb[v.phase[c.deep]]; px = q.map((x) => Math.round(x + (255 - x) * 0.62)); }
-        else px = [214, 211, 204];
-        img.data.set([...px, 255], ((v.ny - 1 - j) * v.nx + i) * 4);
+        if (v.start[c] === v.start[c + 1]) px = [250, 249, 246];
+        else if (st.active[c] >= 0) px = rgb[v.phase[st.active[c]]];
+        else if (st.mined[c] > 0) px = pale(rgb[v.phase[st.deep[c]]]);
+        else px = UNMINED;
+        img.data.set([px[0], px[1], px[2], 255], ((v.ny - 1 - j) * v.nx + i) * 4);
       }
     const off = new OffscreenCanvas(v.nx, v.ny);
     off.getContext('2d')!.putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, CW, CH);
     ctx.drawImage(off, 0, 0, CW, CH);
-  }, [v, yr, P, CW, CH]); // eslint-disable-line react-hooks/exhaustive-deps
+    // section line
+    ctx.strokeStyle = '#c0392b';
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    if (axis === 'ew') { const yy = (v.ny - 1 - sj + 0.5) * s; ctx.moveTo(0, yy); ctx.lineTo(CW, yy); }
+    else { const xx = (si + 0.5) * s; ctx.moveTo(xx, 0); ctx.lineTo(xx, CH); }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }, [v, st, rgb, CW, CH, s, view, axis, si, sj]);
+
+  // elevation range of the window (for the section)
+  const zr = useMemo(() => {
+    let lo = Infinity, hi = -Infinity;
+    for (let o = 0; o < v.z.length; o++) { lo = Math.min(lo, v.z[o]); hi = Math.max(hi, v.z[o] + v.bh); }
+    for (let c = 0; c < v.topo.length; c++) if (Number.isFinite(v.topo[c])) hi = Math.max(hi, v.topo[c]);
+    return { lo: lo - 20, hi: hi + 20 };
+  }, [v]);
+  // section: columns along the chosen line; W left for W–E, N left for N–S (as on the other tabs)
+  const line = useMemo(() => {
+    const cols: number[] = [];
+    if (axis === 'ew') for (let i = 0; i < v.nx; i++) cols.push(sj * v.nx + i);
+    else for (let j = v.ny - 1; j >= 0; j--) cols.push(j * v.nx + si);
+    return cols;
+  }, [v, axis, si, sj]);
+  const SW = 760, SH = 380, PADL = 46, PADB = 22;
+  const sx = (SW - PADL - 8) / Math.max(1, line.length);
+  const hm = line.length * v.dx, vm = zr.hi - zr.lo;
+  const sy = (SH - PADB - 8) / Math.max(1, vm);
+  const ve = sy / Math.max(1e-9, sx / v.dx);
+  const Xs = (k: number) => PADL + k * sx, Ys = (z: number) => 8 + (zr.hi - z) * sy;
+  useEffect(() => {
+    if (view !== 'section') return;
+    const ctx = sref.current?.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, SW, SH);
+    ctx.fillStyle = '#fbfaf8';
+    ctx.fillRect(PADL, 8, SW - PADL - 8, SH - PADB - 8);
+    // grid lines every 100 m
+    ctx.strokeStyle = '#e4e1da'; ctx.fillStyle = '#777'; ctx.font = '11px system-ui'; ctx.lineWidth = 1;
+    for (let z = Math.ceil(zr.lo / 100) * 100; z <= zr.hi; z += 100) {
+      const y = Math.round(Ys(z)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(PADL, y); ctx.lineTo(SW - 8, y); ctx.stroke();
+      ctx.fillText(String(z), 4, y + 4);
+    }
+    const end: number[] = [];
+    line.forEach((c, k) => {
+      const a = v.start[c], b = v.start[c + 1];
+      const x0 = Xs(k), w = Math.max(1, sx - (sx > 4 ? 0.6 : 0));
+      for (let o = a; o < b; o++) {
+        const done = v.y2[o] && v.y2[o] < yr, now = v.y1[o] && v.y1[o] <= yr && v.y2[o] >= yr;
+        if (done) continue;
+        const q = now ? rgb[v.phase[o]] : pale(rgb[v.phase[o]]);
+        ctx.fillStyle = `rgb(${q[0]},${q[1]},${q[2]})`;
+        const top = o === a && Number.isFinite(v.topo[c]) ? Math.min(v.topo[c], v.z[o] + v.bh) : v.z[o] + v.bh;
+        ctx.fillRect(x0, Ys(top), w, Math.max(1, Ys(v.z[o]) - Ys(top)));
+      }
+      end.push(a === b ? v.topo[c] : st.deep[c] >= 0 ? v.z[st.deep[c]] : Number.isFinite(v.topo[c]) ? v.topo[c] : v.z[a] + v.bh);
+    });
+    const step = (zs: (k: number) => number, colr: string, wdt: number, dash: number[] = []) => {
+      ctx.strokeStyle = colr; ctx.lineWidth = wdt; ctx.setLineDash(dash); ctx.beginPath();
+      let pen = false;
+      line.forEach((_, k) => {
+        const z = zs(k);
+        if (!Number.isFinite(z)) { pen = false; return; }
+        if (!pen) { ctx.moveTo(Xs(k), Ys(z)); pen = true; } else ctx.lineTo(Xs(k), Ys(z));
+        ctx.lineTo(Xs(k + 1), Ys(z));
+      });
+      ctx.stroke(); ctx.setLineDash([]);
+    };
+    // final pit bottom (bench floor of the deepest block), topo, and the surface at the end of the year
+    step((k) => { const c = line[k]; return v.start[c] === v.start[c + 1] ? NaN : v.z[v.start[c + 1] - 1]; }, '#8a8579', 1.2, [4, 3]);
+    step((k) => v.topo[line[k]], '#7a5a2c', 1.2);
+    step((k) => end[k], '#1d2126', 2);
+    ctx.fillStyle = '#444'; ctx.font = '12px system-ui';
+    ctx.fillText(axis === 'ew' ? 'W' : 'N', PADL + 4, SH - 6);
+    const r2 = axis === 'ew' ? 'E' : 'S';
+    ctx.fillText(r2, SW - 8 - ctx.measureText(r2).width - 2, SH - 6);
+  }, [view, line, v, st, yr, rgb, zr, sx, sy]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 3D: one block-top per in-pit column, the surface at the end of the year
+  const g3 = useMemo(() => ({ x0: v.ex, y0: v.ny0, dx: v.dx, nx: v.nx, ny: v.ny }), [v]);
+  const mask = useMemo(() => { const m = new Uint8Array(v.nx * v.ny); for (let c = 0; c < m.length; c++) m[c] = v.start[c + 1] > v.start[c] ? 1 : 0; return m; }, [v]);
+  const seq = useMemo<SeqSurface>(() => {
+    const N = v.nx * v.ny, z = new Float32Array(N), col = new Float32Array(N * 3), edge = new Float32Array(N);
+    for (let c = 0; c < N; c++) {
+      const a = v.start[c];
+      if (a === v.start[c + 1]) continue;
+      const top = Number.isFinite(v.topo[c]) ? Math.min(v.topo[c], v.z[a] + v.bh) : v.z[a] + v.bh;
+      edge[c] = Number.isFinite(v.topo[c]) ? v.topo[c] : top;
+      let q: number[];
+      if (st.deep[c] >= 0) { z[c] = v.z[st.deep[c]]; q = st.active[c] >= 0 ? rgb[v.phase[st.active[c]]] : pale(rgb[v.phase[st.deep[c]]]); }
+      else { z[c] = top; q = st.active[c] >= 0 ? rgb[v.phase[st.active[c]]] : UNMINED; }
+      col[3 * c] = q[0] / 255; col[3 * c + 1] = q[1] / 255; col[3 * c + 2] = q[2] / 255;
+    }
+    return { grid: g3, mask, z, rgb: col, edge, label: `Pit at the end of year ${yr}`, sub: 'strong colour = mined this year, pale = mined before, grey = not mined yet' };
+  }, [v, st, rgb, g3, mask, yr]);
+
   const y = Y[yr - 1];
   const act = y ? y.bcmByPhase.map((b, p) => ({ p, b })).filter((x) => x.b > 0) : [];
   let cum = 0, cumC = 0;
   for (let q = 0; q < yr; q++) { cum += Y[q].bcm; cumC += Y[q].minedClean; }
   const tot = Y.reduce((a, r) => a + r.bcm, 0), totC = Y.reduce((a, r) => a + r.minedClean, 0);
+  const planHit = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const i = Math.floor((e.clientX - r.left) / s), j = v.ny - 1 - Math.floor((e.clientY - r.top) / s);
+    return i >= 0 && j >= 0 && i < v.nx && j < v.ny ? { i, j, x: e.clientX - r.left, y: e.clientY - r.top } : null;
+  };
+  const nSec = axis === 'ew' ? v.ny : v.nx, kSec = axis === 'ew' ? sj : si;
   return (
     <div className="card">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
         <h2 style={{ margin: 0 }}>Mining sequence</h2>
         <button onClick={() => { if (!play && yr >= Y.length) setT(1); setPlay(!play); }}>{play ? 'Pause' : 'Play'}</button>
-        <input type="range" min={1} max={Y.length} value={yr} onChange={(e) => { setPlay(false); setT(+e.target.value); }} style={{ flex: 1 }} />
+        <input type="range" min={1} max={Y.length} value={yr} onChange={(e) => { setPlay(false); setT(+e.target.value); }} style={{ flex: 1 }} aria-label="Year" />
         <b style={{ minWidth: 70 }}>Year {yr}</b>
       </div>
       <p className="muted" style={{ marginTop: 0 }}>
-        Plan view at the end of each year ({n0(v.dx)} m columns). Strong colour = columns mined in that year, by phase; pale = mined in earlier years (colour of the deepest bench mined);
-        grey = in the final pit, not mined yet. A bench counts as mined in every year from its first to its last year. Updates with the schedule.
+        The pit at the end of each year ({n0(v.dx)} m columns, {n0(v.bh)} m benches); the year bar drives both views. Strong colour = mined in that year, by phase;
+        pale = mined in earlier years (plan, 3D) or still to mine (section); grey = in the final pit, not mined yet. A bench counts as mined in every year from its first to its last year. Updates with the schedule.
       </p>
       <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
         <div style={{ position: 'relative' }}>
-          <canvas ref={ref} width={CW} height={CH} style={{ width: CW, height: CH, border: '1px solid var(--line)' }}
-            onMouseMove={(e) => {
-              const r = e.currentTarget.getBoundingClientRect();
-              const i = Math.floor((e.clientX - r.left) / s), j = v.ny - 1 - Math.floor((e.clientY - r.top) / s);
-              const c = i >= 0 && j >= 0 && i < v.nx && j < v.ny ? col(j * v.nx + i) : null;
-              if (!c) { setTip(null); return; }
-              const parts: string[] = [];
-              if (c.active >= 0) parts.push(`mining phase ${v.phase[c.active] + 1} at ${n0(v.z[c.active])} m this year`);
-              parts.push(c.mined ? `${c.mined} of ${c.n} benches mined, floor ${n0(v.z[c.deep])} m` : `${c.n} benches, none mined yet`);
-              const last = v.start[j * v.nx + i + 1] - 1;
-              parts.push(`pit bottom ${n0(v.z[last])} m, done in year ${v.y2[last]}`);
-              setTip({ x: e.clientX - r.left, y: e.clientY - r.top, text: parts.join(' · ') });
-            }}
-            onMouseLeave={() => setTip(null)} />
-          {tip && <div className="map-tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
-          <div style={{ fontSize: 11, color: '#666', marginTop: 4 }}>N up</div>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
+            <div className="seg">
+              <button className={view === 'plan' ? 'on' : ''} onClick={() => setView('plan')}>Plan</button>
+              <button className={view === 'section' ? 'on' : ''} onClick={() => setView('section')}>Section</button>
+            </div>
+            <div className="seg">
+              <button className={axis === 'ns' ? 'on' : ''} onClick={() => setAxis('ns')} title="Section running north–south">N–S</button>
+              <button className={axis === 'ew' ? 'on' : ''} onClick={() => setAxis('ew')} title="Section running west–east">W–E</button>
+            </div>
+            <input type="range" min={0} max={nSec - 1} value={kSec} style={{ width: 160 }} aria-label="Section position"
+              onChange={(e) => { const k = +e.target.value; setPos(axis === 'ew' ? { i: si, j: k } : { i: k, j: sj }); }} />
+            <span className="muted">section {kSec + 1} of {nSec}{view === 'plan' ? ' · click the plan to move it' : ''}</span>
+          </div>
+          {view === 'plan' ? <>
+            <canvas ref={ref} width={CW} height={CH} style={{ width: CW, height: CH, border: '1px solid var(--line)', cursor: 'crosshair' }}
+              onClick={(e) => { const h = planHit(e); if (h) setPos({ i: h.i, j: h.j }); }}
+              onMouseMove={(e) => {
+                const h = planHit(e);
+                const c = h ? colInfo(h.j * v.nx + h.i) : null;
+                if (!h || !c) { setTip(null); return; }
+                const parts: string[] = [];
+                if (c.active >= 0) parts.push(`mining phase ${v.phase[c.active] + 1} at ${n0(v.z[c.active])} m this year`);
+                parts.push(c.mined ? `${c.mined} of ${c.n} benches mined, floor ${n0(v.z[c.deep])} m` : `${c.n} benches, none mined yet`);
+                parts.push(`pit bottom ${n0(v.z[c.last])} m, done in year ${v.y2[c.last]}`);
+                setTip({ x: h.x, y: h.y, text: parts.join(' · ') });
+              }}
+              onMouseLeave={() => setTip(null)} />
+            {tip && <div className="map-tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
+            <div style={{ fontSize: 11, color: '#666', marginTop: 4 }}>N up · red dashed line = section</div>
+          </> : <>
+            <canvas ref={sref} width={SW} height={SH} style={{ width: SW, height: SH, border: '1px solid var(--line)' }}
+              onMouseMove={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const k = Math.floor((e.clientX - r.left - PADL) / sx), z = zr.hi - (e.clientY - r.top - 8) / sy;
+                if (k < 0 || k >= line.length) { setStip(null); return; }
+                const c = line[k], a = v.start[c], b = v.start[c + 1];
+                let text = `elev ${n0(z)} m`;
+                for (let o = a; o < b; o++) if (z >= v.z[o] && z < v.z[o] + v.bh) {
+                  text = `phase ${v.phase[o] + 1}, bench ${n0(v.z[o])}–${n0(v.z[o] + v.bh)} m, mined ${v.y1[o] === v.y2[o] ? `in year ${v.y1[o]}` : `years ${v.y1[o]}–${v.y2[o]}`}`;
+                  break;
+                }
+                setStip({ x: e.clientX - r.left, y: e.clientY - r.top, text });
+              }}
+              onMouseLeave={() => setStip(null)} />
+            {stip && <div className="map-tip" style={{ left: stip.x + 12, top: stip.y + 12 }}>{stip.text}</div>}
+            <div style={{ fontSize: 11, color: '#666', marginTop: 4 }}>
+              {n1(hm / 1000)} km long · vertical ×{n1(ve)} · black = surface at the end of year {yr} · brown = topo · dashed = final pit bottom · white below the topo = mined already
+            </div>
+          </>}
         </div>
-        <table className="t" style={{ fontSize: 13, minWidth: 260 }}>
+        <table className="t" style={{ fontSize: 13, minWidth: 260, marginTop: 34 }}>
           <tbody>
             <tr><td>Mined this year</td><td style={{ textAlign: 'right' }}><b>{y ? Mx(y.bcm) : '–'}</b> Mbcm</td></tr>
             <tr><td>Clean coal mined</td><td style={{ textAlign: 'right' }}>{y ? Mx(y.minedClean, 2) : '–'} Mt</td></tr>
@@ -339,9 +495,15 @@ function Sequence({ res, viz: v, P }: { res: ScheduleResult; viz: SchedViz; P: n
                 <td style={{ textAlign: 'right' }}>{Mx(b)} Mbcm, floor {n0(y!.floorByPhase[p])} m</td></tr>
             )) : <tr><td colSpan={2} className="muted">none (plant runs on the stockpile)</td></tr>}
             {res.shortYears.includes(yr) && <tr style={{ color: 'var(--bad)' }}><td colSpan={2}>Coal short of the target this year</td></tr>}
+            <tr><td colSpan={2} style={{ paddingTop: 8 }}>
+              {Array.from({ length: P }, (_, p) => <span key={p} style={{ marginRight: 10, whiteSpace: 'nowrap' }}><i style={{ display: 'inline-block', width: 10, height: 10, background: shellColor(p, P), marginRight: 4, borderRadius: 2 }} />{p + 1}</span>)}
+            </td></tr>
           </tbody>
         </table>
       </div>
+      <h3 style={{ margin: '18px 0 8px' }}>3D, end of year {yr}</h3>
+      <p className="muted" style={{ marginTop: 0 }}>Same colours as the plan; each {n0(v.dx)} m column is drawn as a flat block top at its year-end floor (topo where not mined yet). Seams and the design shell start hidden: switch them on in the list.</p>
+      <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} seq={seq} seamsOn={false} pitOn={false} />
     </div>
   );
 }

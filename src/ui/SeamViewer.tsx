@@ -38,20 +38,41 @@ function ramp(t: number, c: THREE.Color) {
  * sets the pivot), compass, view presets, elevation colours, click readout of easting / northing / elevation and a
  * distance tool. Seams come from the simplified original triangle meshes when available, else from the column model.
  */
-export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPit, autoPit }: {
+/** A block-shaped surface that changes often (e.g. the pit at the end of each year): flat tops per column, vertical faces
+ *  between columns. Geometry is built once per grid; later updates only move the tops and recolour (no rebuild). */
+export interface SeqSurface {
+  grid: Grid;
+  /** 1 = column drawn */
+  mask: Uint8Array;
+  /** top elevation per column (m) */
+  z: Float32Array;
+  /** colour per column, r g b in 0..1 */
+  rgb: Float32Array;
+  /** wall top at the edge of the drawn area (m), usually the topo */
+  edge: Float32Array;
+  label: string;
+  sub?: string;
+}
+
+export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPit, autoPit, seq, seamsOn = true, pitOn = true }: {
   grid: Grid; seams: ViewSeam[]; pitShell?: ArrayLike<number>; topo?: ArrayLike<number>; meshes?: SiteMeshes; dumps?: DumpArea[];
   /** LG pit surface (pit floor where mined, topo elsewhere) on its own grid (the run's block size) */
   lgPit?: { grid: Grid; z: ArrayLike<number> };
   /** bench design surface (NaN = not dug) and its cell type (1 floor, 2 highwall, 3 footwall) */
   autoPit?: { grid: Grid; z: Float32Array; kind: Uint8Array };
+  seq?: SeqSurface;
+  /** start with the seam / design shell layers on */
+  seamsOn?: boolean; pitOn?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<{
     seams: THREE.Mesh[][]; pit?: THREE.Mesh; topo?: THREE.Mesh; lg?: THREE.Mesh; bench?: THREE.Mesh; root: THREE.Group; render: () => void;
+    ex0: number; ny0: number; seqMesh?: THREE.Mesh; seqGrid?: Grid; seqMask?: Uint8Array; seqFaces?: Int32Array;
     view: (k: string) => void; setAuto: (on: boolean) => void; clearMeasure: () => void;
   } | null>(null);
-  const [layers, setLayers] = useState<Layer[]>(() => seams.map(() => ({ on: true, opacity: 0.9 })));
-  const [pitL, setPitL] = useState<Layer>({ on: !!(pitShell || meshes), opacity: 0.35 });
+  const [layers, setLayers] = useState<Layer[]>(() => seams.map(() => ({ on: seamsOn, opacity: 0.9 })));
+  const [pitL, setPitL] = useState<Layer>({ on: pitOn && !!(pitShell || meshes), opacity: 0.35 });
+  const [seqL, setSeqL] = useState<Layer>({ on: true, opacity: 1 });
   const [topoL, setTopoL] = useState<Layer>({ on: !!(topo || meshes), opacity: 0.45 });
   const [lgL, setLgL] = useState<Layer>({ on: !autoPit, opacity: 0.6 });
   const [benchL, setBenchL] = useState<Layer>({ on: true, opacity: 1 });
@@ -68,12 +89,12 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
   toolRef.current = tool;
   const exagRef = useRef(exag);
   exagRef.current = exag;
-  useEffect(() => setLayers(seams.map(() => ({ on: true, opacity: 0.9 }))), [seams]);
+  useEffect(() => setLayers(seams.map(() => ({ on: seamsOn, opacity: 0.9 }))), [seams]); // eslint-disable-line react-hooks/exhaustive-deps
   const columns = useMemo(() => seams.map((s) => s.intervals.reduce((a, l) => a + (l.length ? 1 : 0), 0)), [seams]);
 
   useEffect(() => {
     const el = host.current!;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, stencil: true });
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setSize(el.clientWidth, el.clientHeight);
     renderer.setClearColor(0x1d2126);
@@ -340,7 +361,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
     });
     ro.observe(el);
     api.current = {
-      ...meshObjs, root, render, view,
+      ...meshObjs, root, render, view, ex0, ny0,
       setAuto: (on) => { controls.autoRotate = on; render(); },
       clearMeasure: () => drawMeasure([]),
     };
@@ -378,6 +399,106 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
     o.render();
   }, [layers, pitL, topoL, lgL, benchL, exag, ready]);
   useEffect(() => api.current?.setAuto(auto), [auto, ready]);
+
+  // block surface that follows the year slider: build once per grid / mask, then move the tops and recolour in place
+  useEffect(() => {
+    const o = api.current;
+    if (!o) return;
+    if (!seq || !seq.grid.nx) {
+      if (o.seqMesh) {
+        o.root.remove(o.seqMesh); o.seqMesh.geometry.dispose(); (o.seqMesh.material as THREE.Material).dispose(); o.seqMesh = undefined;
+        if (o.topo) (o.topo.material as THREE.Material).stencilWrite = false;
+        o.render();
+      }
+      return;
+    }
+    const sg = seq.grid;
+    if (!o.seqMesh || o.seqGrid !== sg || o.seqMask !== seq.mask) {
+      if (o.seqMesh) { o.root.remove(o.seqMesh); o.seqMesh.geometry.dispose(); (o.seqMesh.material as THREE.Material).dispose(); }
+      // faces: [kind, column a, column b] — kind 0 = top of a, 1 = wall between a and b along x, 2 = along y,
+      // 3..6 = wall of a at the edge of the drawn area (−x, +x, −y, +y)
+      const faces: number[] = [];
+      const on = (i: number, j: number) => i >= 0 && j >= 0 && i < sg.nx && j < sg.ny && seq.mask[j * sg.nx + i] === 1;
+      for (let j = 0; j < sg.ny; j++)
+        for (let i = 0; i < sg.nx; i++) {
+          if (!on(i, j)) continue;
+          const c = j * sg.nx + i;
+          faces.push(0, c, c);
+          if (on(i + 1, j)) faces.push(1, c, c + 1); else faces.push(4, c, c);
+          if (on(i, j + 1)) faces.push(2, c, c + sg.nx); else faces.push(6, c, c);
+          if (!on(i - 1, j)) faces.push(3, c, c);
+          if (!on(i, j - 1)) faces.push(5, c, c);
+        }
+      const F = faces.length / 3;
+      const pos = new Float32Array(F * 12), nrm = new Float32Array(F * 12), col = new Float32Array(F * 12);
+      const idx = new Uint32Array(F * 6);
+      const h = sg.dx / 2;
+      for (let f = 0; f < F; f++) {
+        const k = faces[3 * f], a = faces[3 * f + 1];
+        const i = a % sg.nx, j = (a - i) / sg.nx;
+        const cx = sg.x0 + (i + 0.5) * sg.dx - o.ex0, cz = -(sg.y0 + (j + 0.5) * sg.dx - o.ny0);
+        // x, z of the 4 corners (y is set on update); local Z = −north
+        let q: number[], n: number[];
+        if (k === 0) { q = [cx - h, cz + h, cx + h, cz + h, cx + h, cz - h, cx - h, cz - h]; n = [0, 1, 0]; }
+        else if (k === 1 || k === 4) { q = [cx + h, cz + h, cx + h, cz - h, cx + h, cz - h, cx + h, cz + h]; n = [1, 0, 0]; }
+        else if (k === 3) { q = [cx - h, cz + h, cx - h, cz - h, cx - h, cz - h, cx - h, cz + h]; n = [1, 0, 0]; }
+        else if (k === 2 || k === 6) { q = [cx - h, cz - h, cx + h, cz - h, cx + h, cz - h, cx - h, cz - h]; n = [0, 0, 1]; }
+        else { q = [cx - h, cz + h, cx + h, cz + h, cx + h, cz + h, cx - h, cz + h]; n = [0, 0, 1]; }
+        for (let v = 0; v < 4; v++) { pos[f * 12 + v * 3] = q[2 * v]; pos[f * 12 + v * 3 + 2] = q[2 * v + 1]; nrm.set(n, f * 12 + v * 3); }
+        idx.set([f * 4, f * 4 + 1, f * 4 + 2, f * 4, f * 4 + 2, f * 4 + 3], f * 6);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      // The block surface marks its pixels in the stencil buffer, and the see-through topo skips them: otherwise the
+      // topo hangs like a haze over every mined-out column (it lies above the pit floor).
+      const mat = new THREE.MeshLambertMaterial({
+        vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
+        stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
+      });
+      if (o.topo) {
+        const tm = o.topo.material as THREE.Material;
+        tm.stencilWrite = true; tm.stencilRef = 1; tm.stencilFunc = THREE.NotEqualStencilFunc;
+        tm.stencilZPass = THREE.KeepStencilOp; tm.stencilFail = THREE.KeepStencilOp; tm.stencilZFail = THREE.KeepStencilOp;
+      }
+      const m = new THREE.Mesh(geo, mat);
+      m.userData.what = seq.label;
+      m.renderOrder = 4;
+      m.frustumCulled = false; // tops move every update; the bounding sphere is not recomputed
+      o.root.add(m);
+      o.seqMesh = m; o.seqGrid = sg; o.seqMask = seq.mask; o.seqFaces = Int32Array.from(faces);
+    }
+    const m = o.seqMesh!, faces = o.seqFaces!, F = faces.length / 3;
+    const pos = m.geometry.getAttribute('position') as THREE.BufferAttribute, col = m.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const P = pos.array as Float32Array, C = col.array as Float32Array;
+    const { z, rgb, edge } = seq;
+    for (let f = 0; f < F; f++) {
+      const k = faces[3 * f], a = faces[3 * f + 1], b = faces[3 * f + 2];
+      let y0: number, y1: number, r: number, gg: number, bb: number;
+      if (k === 0) { y0 = y1 = z[a]; r = rgb[3 * a]; gg = rgb[3 * a + 1]; bb = rgb[3 * a + 2]; }
+      else {
+        const top = k <= 2 ? Math.max(z[a], z[b]) : Math.max(z[a], Number.isNaN(edge[a]) ? z[a] : edge[a]);
+        const low = k <= 2 ? Math.min(z[a], z[b]) : z[a];
+        y0 = top; y1 = low;
+        // a wall shows the column it bounds: the higher one between two columns, the column itself at the edge
+        const s = k <= 2 && z[b] > z[a] ? b : a;
+        r = rgb[3 * s] * 0.82; gg = rgb[3 * s + 1] * 0.82; bb = rgb[3 * s + 2] * 0.82;
+      }
+      // corner order: tops use one height; walls go top, top, low, low
+      const ys = k === 0 ? [y0, y0, y0, y0] : [y0, y0, y1, y1];
+      for (let v = 0; v < 4; v++) { P[f * 12 + v * 3 + 1] = ys[v]; C[f * 12 + v * 3] = r; C[f * 12 + v * 3 + 1] = gg; C[f * 12 + v * 3 + 2] = bb; }
+    }
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+    m.geometry.boundingSphere = null; // picking recomputes it from the new tops
+    m.geometry.boundingBox = null;
+    m.visible = seqL.on && seqL.opacity > 0.01;
+    const mat = m.material as THREE.MeshLambertMaterial;
+    mat.transparent = seqL.opacity < 0.99; mat.opacity = seqL.opacity; mat.depthWrite = seqL.opacity >= 0.99;
+    o.render();
+  }, [seq, seqL, ready]);
   useEffect(() => { if (tool === 'inspect') { setMeasure([]); api.current?.clearMeasure(); } }, [tool]);
 
   const upd = (i: number, p: Partial<Layer>) => setLayers((ls) => ls.map((l, k) => (k === i ? { ...l, ...p } : l)));
@@ -443,6 +564,7 @@ export function SeamViewer({ grid: g, seams, pitShell, topo, meshes, dumps, lgPi
         {hasTopo && <LayerRow name="Topo" color="#5fa86a" l={topoL} set={(p) => setTopoL({ ...topoL, ...p })} />}
         {hasPit && <LayerRow name="Design pit shell" color="#b9b3a8" l={pitL} set={(p) => setPitL({ ...pitL, ...p })} />}
         {lgPit && <LayerRow name="LG pit" color="#e0663a" l={lgL} set={(p) => setLgL({ ...lgL, ...p })} />}
+        {seq && <LayerRow name={seq.label} color="#d6a84e" sub={seq.sub} l={seqL} set={(p) => setSeqL({ ...seqL, ...p })} />}
         {autoPit && <LayerRow name="Bench design" color="#d99e61" sub="grey = floor on the coal FW, dark blue = trench floor, tan = benched highwall, purple = blast footwall" l={benchL} set={(p) => setBenchL({ ...benchL, ...p })} />}
         <div className="scrolly">
           {shown.map((i) => (
