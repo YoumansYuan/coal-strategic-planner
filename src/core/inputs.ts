@@ -64,6 +64,7 @@ export const DEFAULT_INPUTS: Inputs = {
   schedLag: 3,
   schedSink: 3,
   schedMaxStock: 2,
+  schedMinStock: 0,
   schedMode: 'coal',
   schedTmm: 100,
   schedLife: 25,
@@ -82,11 +83,11 @@ export const SIGMA_PRESETS: { name: string; z0: number; z500: number }[] = [
 ];
 
 /** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
-export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMode', 'schedTmm', 'schedLife'];
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedMode', 'schedTmm', 'schedLife'];
 export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost'];
 export const PB_KEYS: (keyof Inputs)[] = ['rfMin', 'discountRate', 'plantCapacity', 'pbFinalRf', 'nPushbacks', 'pbMinWidth', 'pbRfStep'];
 /** inputs of the schedule only (changing them reruns the schedule, not the pushbacks) */
-export const SCHED_KEYS: (keyof Inputs)[] = ['schedMode', 'schedRamp', 'schedBcmCap', 'schedTmm', 'schedLife', 'schedLag', 'schedSink', 'schedMaxStock', 'plantCapacity', 'discountRate', 'fixedCost'];
+export const SCHED_KEYS: (keyof Inputs)[] = ['schedMode', 'schedRamp', 'schedBcmCap', 'schedTmm', 'schedLife', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'plantCapacity', 'discountRate', 'fixedCost'];
 
 export interface Field {
   k: keyof Inputs;
@@ -97,6 +98,17 @@ export interface Field {
   help: string;
   /** a text field (default: number) */
   text?: boolean;
+  /** a drop-down of [value, label] */
+  options?: [string, string][];
+}
+
+/** Whether an input group is used by the current schedule mode (the other mode groups are greyed out). */
+export function groupUsed(title: string, inp: Inputs): boolean {
+  const m = inp.schedMode || 'coal';
+  if (title === 'Schedule mode: meet the coal target') return m === 'coal' || m === 'life';
+  if (title === 'Schedule mode: constant TMM') return m === 'tmm';
+  if (title === 'Schedule mode: fixed life') return m === 'life';
+  return true;
 }
 
 export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
@@ -192,15 +204,32 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
     ],
   },
   {
-    title: 'Schedule (step 5)',
+    title: 'Schedule (step 5): all modes',
     fields: [
+      { k: 'schedMode', label: 'Schedule mode', options: [['coal', 'Meet the coal target'], ['tmm', 'Constant TMM'], ['life', 'Fixed life']], help: 'Meet the coal target: coal first, BCM levelled under the mining capacity. Constant TMM: the same BCM every year, coal as it falls. Fixed life: the even coal rate that mines the whole pit in the life asked for. Only the inputs of the chosen mode are used (the others are greyed out).' },
       { k: 'schedRamp', text: true, label: 'Ramp-up (% of plant capacity, year 1, 2, …)', unit: '%', help: 'Clean coal target of the first years as a percent of the plant capacity, separated by commas, e.g. "40, 60, 80" = 40% in year 1, 60% in year 2, 80% in year 3, then 100%. Empty = 100% from year 1.' },
-      { k: 'schedBcmCap', label: 'Mining capacity (BCM per year)', unit: 'Mbcm/yr', step: 5, min: 1, help: 'Most BCM (coal + waste) mined in a year. If the coal target cannot be met under it, the coal comes later and the life gets longer.' },
       { k: 'schedLag', label: 'Bench lag between phases', unit: 'benches', min: 0, help: 'A phase mines a bench only when the phase before has finished every bench down to this many benches below it (or is finished).' },
       { k: 'schedSink', label: 'Sinking rate per phase', unit: 'benches/yr', min: 1, help: 'Most new benches a phase may start in one year.' },
-      { k: 'schedMaxStock', label: 'ROM stockpile limit', unit: 'Mt clean', step: 0.5, min: 0, help: 'Most clean coal left in the stockpile at the end of a year when the schedule mines ahead of the plant (pre-stripping). Coal mined to meet the target is never held back by it. Meet-the-coal-target mode only (the constant TMM and fixed life modes keep every tonne and show the stockpile they need).' },
-      { k: 'schedTmm', label: 'Constant TMM (constant TMM mode)', unit: 'Mbcm/yr', step: 5, min: 1, help: 'Total material moved (coal + waste BCM) every year in the constant TMM mode. Coal comes out as it falls; the stockpile takes what the plant cannot, the plant gets what is there.' },
-      { k: 'schedLife', label: 'Life (fixed life mode)', unit: 'years', step: 1, min: 1, help: 'The fixed life mode finds the smallest constant TMM that mines the whole final pit within this many years (bench lag and sinking rate still apply).' },
+      { k: 'schedMinStock', label: 'ROM stockpile minimum', unit: 'Mt clean', step: 0.5, min: 0, help: 'Least clean coal left in the stockpile at the end of each year (e.g. for blending). Each year mines enough coal for the plant plus this; the plant is still fed first, so a year that cannot do both ends below the minimum and is flagged. 0 = off.' },
+      { k: 'schedMaxStock', label: 'ROM stockpile maximum', unit: 'Mt clean', step: 0.5, min: 0, help: 'Most clean coal left in the stockpile at the end of a year when the schedule mines ahead of the plant (pre-stripping). Coal mined to meet the target (and the minimum) is never held back by it. In the constant TMM mode a year mines less than the TMM when only coal is left to mine and the stockpile is full.' },
+    ],
+  },
+  {
+    title: 'Schedule mode: meet the coal target',
+    fields: [
+      { k: 'schedBcmCap', label: 'Mining capacity (BCM per year)', unit: 'Mbcm/yr', step: 5, min: 1, help: 'Most BCM (coal + waste) mined in a year, in the meet-the-coal-target and fixed life modes. If the coal target cannot be met under it, the coal comes later and the life gets longer.' },
+    ],
+  },
+  {
+    title: 'Schedule mode: constant TMM',
+    fields: [
+      { k: 'schedTmm', label: 'Constant TMM', unit: 'Mbcm/yr', step: 5, min: 1, help: 'Total material moved (coal + waste BCM) every year. Coal comes out as it falls; the stockpile (between its minimum and maximum) takes what the plant cannot.' },
+    ],
+  },
+  {
+    title: 'Schedule mode: fixed life',
+    fields: [
+      { k: 'schedLife', label: 'Life (years of mining)', unit: 'years', step: 1, min: 1, help: 'Finds the even clean coal rate (at most the plant capacity) whose schedule mines the whole final pit within this many years, with the BCM levelled under the mining capacity. If even the plant capacity is too slow, the shortest possible life is shown and flagged.' },
     ],
   },
 ];

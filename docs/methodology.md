@@ -1091,7 +1091,7 @@ kw: schedule yearly plan LOA BCM cap ramp-up bench lag sinking rate stockpile pr
 
 Code: `src/core/schedule.ts` (`phaseUnits`, `runSchedule`, `parseRamp`), `src/ui/SchedulePanel.tsx` · phases mined in order [@M419, L4]
 
-The pushbacks ({{sec:pbwhat}}) give the order; the schedule decides how much of each is mined in each year. It is a rule-based schedule (a fixed priority, the same every year), not an optimiser, with three modes ({{sec:schedmodes}}): it is quick (well under a second), easy to check, and reruns as soon as a schedule input changes. The bench lag, sinking rate, mining capacity, ramp-up and stockpile limit are the user's planning inputs, not values from the course material.
+The pushbacks ({{sec:pbwhat}}) give the order; the schedule decides how much of each is mined in each year. It is a rule-based schedule (a fixed priority, the same every year), not an optimiser, with three modes ({{sec:schedmodes}}): it is quick (well under a second), easy to check, and reruns as soon as a schedule input changes. The bench lag, sinking rate, mining capacity, ramp-up and stockpile minimum and maximum are the user's planning inputs, not values from the course material.
 
 :::steps
 1. Units :: Every phase is split by bench: one unit = all blocks of a phase on one bench.
@@ -1130,12 +1130,13 @@ $$T_y = K \cdot r_y,\qquad r_y = \begin{cases} \text{ramp-up value } y & y \le n
 :::
 
 :::eq Mining in a year
-$$\text{mine while}\ \ \neg\big(M_y + H_{y-1} \ge T_y \ \text{and}\ V_y \ge \lambda\big)\ \ \text{and}\ \ V_y < V_{cap}$$
+$$\text{mine while}\ \ \neg\big(M_y + H_{y-1} \ge T_y + H_{min} \ \text{and}\ V_y \ge \lambda\big)\ \ \text{and}\ \ V_y < V_{cap}$$
 | $V_y$, $M_y$ | BCM and clean coal mined so far in year $y$ | BCM, t | |
 | $H_{y-1}$ | clean coal in the stockpile at the start of the year | t | |
+| $H_{min}$, $H_{max}$ | stockpile minimum and maximum at year end | t clean | Inputs: ROM stockpile minimum / maximum |
 | $\lambda$ | even BCM level | BCM/yr | {{eq:Even BCM level}} |
 | $V_{cap}$ | mining capacity | BCM/yr | Inputs: Mining capacity |
-While coal is still needed the lowest allowed phase is mined (each unit only as far as needed). Once the coal is covered, the year pre-strips up to $\lambda$: the allowed unit with the least clean coal per BCM first, and only while the stockpile stays at most $H_{max}$ above what the plant takes (Inputs: ROM stockpile limit). The same limit holds when the last unit mined for coal is mined on towards $\lambda$: the year-end stockpile never passes $H_{max}$.
+While coal is still needed (the plant's target plus the stockpile minimum) the lowest allowed phase is mined (each unit only as far as needed). Once the coal is covered, the year pre-strips up to $\lambda$: the allowed unit with the least clean coal per BCM first, and only while the stockpile stays at most $H_{max}$ above what the plant takes (Inputs: ROM stockpile maximum). The same limit holds when the last unit mined for coal is mined on towards $\lambda$: the year-end stockpile never passes $H_{max}$.
 :::
 
 :::eq Even BCM level
@@ -1149,7 +1150,7 @@ Found by bisection (40 steps). A higher level only pre-strips more; the lowest l
 :::eq Plant and stockpile
 $$P_y = \min(T_y,\ H_{y-1} + M_y),\qquad H_y = H_{y-1} + M_y - P_y$$
 | $H_y$ | stockpile at the end of year $y$ | t clean | |
-Revenue, processing and selling go with the coal to the plant at the stockpile's average value per clean tonne; mining and haulage are paid in the year the BCM is mined. A year is short when $P_y < T_y$ while mining is still going on; it is shown in orange.
+The plant is fed first: a year that cannot both feed the plant and leave $H_{min}$ ends below the minimum, and is flagged. Revenue, processing and selling go with the coal to the plant at the stockpile's average value per clean tonne; mining and haulage are paid in the year the BCM is mined. A year is short when $P_y < T_y$ while mining is still going on; it is shown in orange.
 :::
 
 :::eq Schedule NPV
@@ -1161,24 +1162,25 @@ Unlike the clean coal clock of the shells and pushbacks ({{eq:Discounted value o
 :::
 
 ## Schedule modes {#schedmodes}
-kw: mode constant TMM total material moved fixed life stockpile peak
+kw: mode constant TMM total material moved fixed life coal rate stockpile peak
 
-The schedule tab has three modes; the units, rules, plant and NPV above are the same in all of them, only the BCM per year changes.
+The schedule tab has three modes; the units, rules, stockpile limits, plant and NPV above are the same in all of them.
 
 :::eq Constant TMM
-$$\lambda = V_{cap} = V_{TMM},\qquad H_{max} = \infty$$
+$$\lambda = V_{cap} = V_{TMM}$$
 | $V_{TMM}$ | constant total material moved (coal + waste) | BCM/yr | Inputs: Constant TMM |
-Every year mines $V_{TMM}$ with the order of {{eq:Mining in a year}}: phase order until the coal target is covered, then pre-stripping. A year mines less only where the bench lag or sinking rate stop it, or when the pit runs out. Coal comes out as it falls; the stockpile keeps every tonne the plant cannot take, and the largest year-end stockpile $\max_y H_y$ is shown as the stockpile this schedule needs.
+Every year mines $V_{TMM}$ with the order of {{eq:Mining in a year}}: phase order until the coal is covered, then pre-stripping. A year mines less (flagged) where the bench lag or sinking rate stop it, or where only units with coal are left to mine and the stockpile is at $H_{max}$. Coal comes out as it falls.
 :::
 
-:::eq TMM for a fixed life
-$$V^{*} = \min\{\, V : Y_{last}(V) \le L \,\}$$
-| $L$ | life asked for | years | Inputs: Life (fixed life mode) |
-| $Y_{last}(V)$ | last year with any mining when every year moves $V$ ({{eq:Constant TMM}}) | – | |
-Found by bisection. When no $V$ meets $L$ (the bench lag and sinking rate limit how fast the phases can go down), $L$ is replaced by the shortest life they allow and this is flagged. The plant still takes at most $T_y$, so with $L$ shorter than the plant needs, coal piles up and is processed after mining ends: the life of the plant is then longer than $L$.
+:::eq Coal rate for a fixed life
+$$C^{*} = \min\{\, C \le K : Y_{last}(C) \le L \,\},\qquad T_y = \min(C^{*},\ K\,r_y)$$
+| $L$ | life asked for (years of mining) | years | Inputs: Life (fixed life mode) |
+| $Y_{last}(C)$ | last year with any mining when the coal target is $C$ per year, mined as in {{sec:schedyear}} (BCM levelled under $V_{cap}$) | – | |
+| $K$, $r_y$ | plant capacity and ramp-up | | {{eq:Coal target of a year}} |
+Found by bisection. The lowest rate that still finishes by year $L$ gives the most even coal and BCM. When even $C = K$ finishes later than $L$ (the plant capacity, bench lag, sinking rate or $V_{cap}$ are too slow), the schedule at $K$ is shown and flagged.
 :::
 
-The meet-the-coal-target mode is the one of {{sec:schedyear}}: $V_{cap}$ from Inputs: Mining capacity, $\lambda$ from {{eq:Even BCM level}}, $H_{max}$ from Inputs: ROM stockpile limit.
+The meet-the-coal-target mode is the one of {{sec:schedyear}} with $C = K$.
 
 :::warn
 Not in the schedule yet: ramps and pit exits, coal blending and quality, waste dump capacity and haul by destination, and the bench width per year. The phase order is fixed by the pushbacks; the schedule does not change it.

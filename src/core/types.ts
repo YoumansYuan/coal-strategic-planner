@@ -108,7 +108,8 @@ export interface Inputs {
   schedLag: number; // benches a phase must stay behind the phase before
   schedSink: number; // new benches a phase may start per year
   schedMaxStock: number; // Mt clean coal, most coal kept in the ROM stockpile at year end beyond what the plant takes (pre-stripping limit)
-  schedMode: string; // 'coal' = meet the coal target (BCM even under the cap), 'tmm' = constant TMM, 'life' = constant TMM that finishes in schedLife years
+  schedMinStock: number; // Mt clean coal, least coal left in the ROM stockpile at year end (all modes)
+  schedMode: string; // 'coal' = meet the coal target (BCM even under the cap), 'tmm' = constant TMM, 'life' = the even coal rate (<= plant capacity) that finishes mining in schedLife years
   schedTmm: number; // Mbcm per year, the constant total material moved of the 'tmm' mode
   schedLife: number; // years, the life of the 'life' mode
 }

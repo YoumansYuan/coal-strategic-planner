@@ -27,7 +27,7 @@ const TAB_GROUPS: Partial<Record<Tab, (string | [string, (keyof Inputs)[]])[]>> 
   shells: ['Nested pit shells (step 2)', ['Pushbacks (step 4)', ['pbFinalRf']]],
   unc: ['Nested pit shells (step 2)', ['Pushbacks (step 4)', ['pbFinalRf']], 'Geological uncertainty (step 3)'],
   push: [['Nested pit shells (step 2)', ['rfMin', 'discountRate', 'plantCapacity']], 'Pushbacks (step 4)'],
-  sched: [['Nested pit shells (step 2)', ['discountRate', 'plantCapacity', 'fixedCost']], 'Schedule (step 5)'],
+  sched: [['Nested pit shells (step 2)', ['discountRate', 'plantCapacity', 'fixedCost']], 'Schedule (step 5): all modes', 'Schedule mode: meet the coal target', 'Schedule mode: constant TMM', 'Schedule mode: fixed life'],
 };
 const lgPart = (i: Inputs) => JSON.stringify(Object.fromEntries(Object.entries(i).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))));
 const shellPart = (i: Inputs) => lgPart(i) + JSON.stringify(SHELL_KEYS.map((k) => i[k]));

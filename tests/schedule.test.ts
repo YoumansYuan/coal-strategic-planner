@@ -65,29 +65,40 @@ describe('yearly schedule', () => {
       expect(dcf).toBeCloseTo(s.npv, 0);
     });
   }
-  it('constant TMM mode: the same BCM every year, every tonne kept, whole pit mined', () => {
+  it('constant TMM mode: at most the TMM every year, stockpile within its limits, whole pit mined', () => {
     const tmm = 0.6;
     const s = runSchedule(r, { ...inp, schedMode: 'tmm', schedTmm: tmm }, plan.phaseOf, P);
     expect(s.mode).toBe('tmm');
     const mined = s.years.filter((y) => y.bcm > 0);
     mined.forEach((y) => expect(y.bcm).toBeLessThanOrEqual(tmm * 1e6 + 1));
-    const full = mined.filter((y) => y.bcm >= tmm * 1e6 - 1).length;
-    expect(full).toBeGreaterThanOrEqual(mined.length - 3); // only the rules (first years) or the last years mine less
+    s.years.forEach((y) => expect(y.stock).toBeLessThanOrEqual(inp.schedMaxStock * 1e6 + 1));
+    const going = mined.filter((y) => y.year < s.lastMiningYear);
+    going.forEach((y) => { if (y.bcm < tmm * 1e6 * (1 - 1e-4)) expect(s.belowTmmYears).toContain(y.year); });
     expect(s.years.reduce((a, y) => a + y.bcm, 0) / tot.bcm).toBeCloseTo(1, 6);
     expect(s.years.reduce((a, y) => a + y.cleanT, 0) / tot.clean).toBeCloseTo(1, 6);
     expect(s.peakStock).toBeCloseTo(Math.max(...s.years.map((y) => y.stock)), 3);
   });
-  it('fixed life mode: the smallest TMM that finishes mining by the life asked for', () => {
+  it('stockpile minimum: every year ends at or above it unless flagged; the plant is fed first', () => {
+    const lim = { ...inp, schedMinStock: 0.01, schedMaxStock: 0.03 };
+    const s = runSchedule(r, lim, plan.phaseOf, P);
+    s.years.forEach((y) => {
+      expect(y.cleanT).toBeLessThanOrEqual(y.target + 1);
+      if (y.year < s.lastMiningYear && y.stock < 0.01e6 * (1 - 1e-3)) expect(s.lowStockYears).toContain(y.year);
+      expect(y.stock).toBeLessThanOrEqual(0.03e6 + 1);
+    });
+    expect(s.years.reduce((a, y) => a + y.cleanT, 0) / tot.clean).toBeCloseTo(1, 6);
+  });
+  it('fixed life mode: the lowest even coal rate that ends mining by the life asked for', () => {
     const coal = runSchedule(r, inp, plan.phaseOf, P);
-    const L = Math.max(2, coal.lastMiningYear - 2);
+    const L = coal.lastMiningYear + 4;
     const s = runSchedule(r, { ...inp, schedMode: 'life', schedLife: L }, plan.phaseOf, P);
     expect(s.mode).toBe('life');
-    if (s.lifeOk) {
-      expect(s.lastMiningYear).toBeLessThanOrEqual(L);
-      const less = runSchedule(r, { ...inp, schedMode: 'tmm', schedTmm: (s.cap * 0.97) / 1e6 }, plan.phaseOf, P);
-      expect(less.lastMiningYear).toBeGreaterThan(L);
-    }
+    expect(s.lifeOk).toBe(true);
+    expect(s.lastMiningYear).toBeLessThanOrEqual(L);
+    expect(s.coalRate).toBeLessThan(inp.plantCapacity * 1e6);
+    s.years.forEach((y) => expect(y.target).toBeLessThanOrEqual(s.coalRate + 1));
     const impossible = runSchedule(r, { ...inp, schedMode: 'life', schedLife: 1 }, plan.phaseOf, P);
     expect(impossible.lifeOk).toBe(false);
+    expect(impossible.coalRate).toBeCloseTo(inp.plantCapacity * 1e6, 0);
   });
 });

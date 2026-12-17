@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Grid, Inputs } from '../core/types';
 import { parseDxf } from '../core/dxf';
 import { chainOutlines, limitMask, polyArea, type PitLimit } from '../core/limit';
-import { INPUT_GROUPS, type Field } from '../core/inputs';
+import { INPUT_GROUPS, groupUsed, type Field } from '../core/inputs';
 import { coneCoverage, hwAngle } from '../core/slopes';
 import { estimateSeconds } from '../core/lg';
 import { fmtTime } from './format';
@@ -11,6 +11,7 @@ const differs = (a: Inputs, b: Inputs, k: keyof Inputs) => (typeof a[k] === 'num
 
 /** One input box: number, or text for text fields. */
 function FieldInput({ fd, inp, setInp }: { fd: Field; inp: Inputs; setInp: (i: Inputs) => void }) {
+  if (fd.options) return <select value={String(inp[fd.k])} onChange={(e) => setInp({ ...inp, [fd.k]: e.target.value })}>{fd.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>;
   return fd.text
     ? <input type="text" value={String(inp[fd.k])} onChange={(e) => setInp({ ...inp, [fd.k]: e.target.value })} />
     : <input type="number" step={fd.step ?? 1} min={fd.min} value={inp[fd.k] as number} onChange={(e) => e.target.value !== '' && setInp({ ...inp, [fd.k]: Number(e.target.value) })} />;
@@ -52,8 +53,8 @@ export function InputsPanel({ inp, setInp, base, preset, count, est, modelCell, 
       </div>
       <LimitCard limit={limit} setLimit={setLimit} grid={grid} siteLimit={siteLimit} />
       {INPUT_GROUPS.map((g) => (
-        <div className="card" key={g.title}>
-          <h2>{g.title}</h2>
+        <div className="card" key={g.title} style={groupUsed(g.title, inp) ? undefined : { opacity: 0.45 }}>
+          <h2>{g.title}{!groupUsed(g.title, inp) && <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}> · not used in the current schedule mode</span>}</h2>
           <div className="form">
             {g.fields.map((fd) => (
               <Row key={fd.k} label={fd.label} unit={fd.unit} help={fd.help} changed={changed(fd.k)}>
@@ -168,8 +169,8 @@ export function TabInputs({ id, groups, inp, setInp, base, note }: { id: string;
         <>
           <div className="groups">
             {gs.map((g) => (
-              <div key={g.title}>
-                <h3>{g.title}</h3>
+              <div key={g.title} style={groupUsed(g.title, inp) ? undefined : { opacity: 0.45 }}>
+                <h3>{g.title}{!groupUsed(g.title, inp) && <span className="muted" style={{ fontWeight: 400 }}> · not used in this mode</span>}</h3>
                 <div className="form">
                   {g.fields.map((fd) => (
                     <Row key={fd.k} label={fd.label} unit={fd.unit} help={fd.help} changed={differs(inp, base, fd.k)}>

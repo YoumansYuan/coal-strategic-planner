@@ -57,9 +57,10 @@ export function SchedulePanel({ pb, pbStale, inp, ask, subscribe, busy, setMode 
           The {P} phases of the pushbacks ({plan.dirLabel}) are mined bench by bench, top bench first in each phase. Coal target {inp.plantCapacity} Mt clean per year
           {ramp.length ? ` (ramp-up ${ramp.map((x) => `${n0(x * 100)}%`).join(', ')}, then 100%)` : ''};
           a phase stays {inp.schedLag} benches behind the phase before; at most {inp.schedSink} new benches per phase per year.{' '}
-          {inp.schedMode === 'tmm' ? <>Every year moves the same <b>{inp.schedTmm} Mbcm</b> (constant TMM): phase order until the coal target is covered, then pre-stripping (most waste per coal first) up to the TMM. Coal comes out as it falls; the stockpile keeps every tonne the plant cannot take (no limit; its peak is shown).</>
-            : inp.schedMode === 'life' ? <>Finds the smallest constant TMM that mines the whole pit within <b>{inp.schedLife} years</b>, mining like the constant TMM mode. The plant still takes at most its capacity, so coal mined faster than that piles up in the stockpile and is processed after mining ends.</>
-            : <>At most {inp.schedBcmCap} Mbcm per year; coal mined ahead waits in a ROM stockpile of at most {inp.schedMaxStock} Mt clean. Each year mines in phase order until the coal target is covered, then pre-strips (most waste per coal first) up to an even BCM level: the lowest level that still feeds the plant as well as the cap allows.</>}
+          ROM stockpile between {inp.schedMinStock || 0} and {inp.schedMaxStock} Mt clean at year end (each year mines coal for the plant plus the minimum).{' '}
+          {inp.schedMode === 'tmm' ? <>Every year moves the same <b>{inp.schedTmm} Mbcm</b> (constant TMM): phase order until the coal is covered, then pre-stripping (most waste per coal first) up to the TMM. Coal comes out as it falls; a year mines less than the TMM only when the rules or the full stockpile stop it.</>
+            : inp.schedMode === 'life' ? <>Finds the even clean coal rate (at most the plant capacity) whose schedule mines the whole pit within <b>{inp.schedLife} years</b>, mining like the meet-the-coal-target mode at that rate: coal the same every year, BCM levelled under {inp.schedBcmCap} Mbcm.</>
+            : <>At most {inp.schedBcmCap} Mbcm per year. Each year mines in phase order until the coal is covered, then pre-strips (most waste per coal first) up to an even BCM level: the lowest level that still feeds the plant as well as the cap allows.</>}
           {' '}A rule-based schedule (no optimiser); reruns by itself when a schedule input changes (well under a second).
         </p>
       </div>
@@ -82,16 +83,19 @@ function Results({ res, P }: { res: ScheduleResult; P: number }) {
             <tr><td>NPV (schedule)</td><td><b>{n0(res.npv / 1e6)}</b> CAD M</td><td className="muted">cash flow of each year discounted at year end, minus the fixed cost each year</td></tr>
             <tr><td>Life</td><td><b>{life}</b> years</td><td className="muted">mining ends in year {res.lastMiningYear}{life > res.lastMiningYear ? `, the plant runs on from the stockpile to year ${life}` : ''}; {fullYears} years at the full coal target; {n1(totClean / 1e6)} Mt clean, {n1(totBcm / 1e6)} Mbcm in all</td></tr>
             {res.mode === 'coal' && <tr><td>Even BCM level</td><td><b>{Mx(res.level)}</b> Mbcm/yr</td><td className="muted">cap {Mx(res.cap)} Mbcm/yr; years above the level only where the coal target needs it</td></tr>}
-            {res.mode === 'tmm' && <tr><td>Constant TMM</td><td><b>{Mx(res.cap)}</b> Mbcm/yr</td><td className="muted">every year until the pit runs out (Inputs: Constant TMM); a year mines less only where the bench lag or sinking rate stop it</td></tr>}
-            {res.mode === 'life' && <tr style={res.lifeOk ? undefined : { color: 'var(--bad)' }}><td>TMM for the life</td><td><b>{Mx(res.cap)}</b> Mbcm/yr</td><td>{res.lifeOk ? `smallest constant TMM that mines the whole pit by year ${res.lifeTarget}` : `no TMM finishes in ${res.lifeTarget} years: the bench lag and sinking rate allow ${res.lastMiningYear} years at the soonest; this is the smallest TMM that does that`}</td></tr>}
-            <tr><td>Largest stockpile</td><td><b>{Mx(res.peakStock, 2)}</b> Mt clean</td><td className="muted">{res.mode === 'coal' ? 'kept at most at the ROM stockpile limit' : 'no limit in this mode: the stockpile this schedule needs'} (year end)</td></tr>
+            {res.mode === 'tmm' && <tr><td>Constant TMM</td><td><b>{Mx(res.cap)}</b> Mbcm/yr</td><td className="muted">every year until the pit runs out (Inputs: Constant TMM); a year mines less only where the bench lag, sinking rate or a full stockpile stop it</td></tr>}
+            {res.mode === 'tmm' && res.belowTmmYears.length > 0 && <tr style={{ color: 'var(--bad)' }}><td>Years below the TMM</td><td><b>{res.belowTmmYears.length}</b></td><td>years {res.belowTmmYears.join(', ')}: the bench lag, sinking rate or the full stockpile stopped mining before the TMM</td></tr>}
+            {res.mode === 'life' && <tr style={res.lifeOk ? undefined : { color: 'var(--bad)' }}><td>Coal rate for the life</td><td><b>{Mx(res.coalRate, 2)}</b> Mt clean/yr</td><td>{res.lifeOk ? `lowest even coal rate (at most the plant capacity) that mines the whole pit by year ${res.lifeTarget}` : `${res.lifeTarget} years is not possible: even at the plant capacity mining ends in year ${res.lastMiningYear}. This is that schedule.`}</td></tr>}
+            {res.mode === 'life' && res.lifeOk && <tr><td>Even BCM level</td><td><b>{Mx(res.level)}</b> Mbcm/yr</td><td className="muted">cap {Mx(res.cap)} Mbcm/yr</td></tr>}
+            <tr><td>Largest stockpile</td><td><b>{Mx(res.peakStock, 2)}</b> Mt clean</td><td className="muted">year end; limits {Mx(res.minStock, 1)} to {Number.isFinite(res.maxStock) ? Mx(res.maxStock, 1) : '–'} Mt</td></tr>
+            {res.lowStockYears.length > 0 && <tr style={{ color: 'var(--bad)' }}><td>Below the stockpile minimum</td><td><b>{res.lowStockYears.length}</b> years</td><td>years {res.lowStockYears.join(', ')} (the plant was fed first)</td></tr>}
             <tr style={res.shortfall > 0 ? { color: 'var(--bad)' } : undefined}><td>Coal short of the target</td><td><b>{Mx(res.shortfall, 1)}</b> Mt clean</td><td>{res.shortYears.length ? `years ${res.shortYears.join(', ')}` : 'none'} (while mining is still going on)</td></tr>
             <tr><td>Checks</td><td colSpan={2} className="muted">most new benches a phase started in a year: {res.maxSink}; smallest bench lag kept: {Number.isNaN(res.minLag) ? '–' : res.minLag} benches; run {n0(res.times.ms)} ms</td></tr>
             <tr><td>Phases</td><td colSpan={2}>{res.phaseStart.map((s, p) => <span key={p} style={{ marginRight: 14 }}><i style={{ display: 'inline-block', width: 10, height: 10, background: shellColor(p, P), marginRight: 4, borderRadius: 2 }} />Phase {p + 1}: years {s}–{res.phaseEnd[p]}</span>)}</td></tr>
           </tbody>
         </table>
       </div>
-      <Bars title="Mbcm mined per year, by phase" years={Y} P={P} cap={res.cap / 1e6} level={res.level / 1e6} tmm={res.mode !== 'coal'} />
+      <Bars title="Mbcm mined per year, by phase" years={Y} P={P} cap={res.cap / 1e6} level={res.level / 1e6} tmm={res.mode === 'tmm'} />
       <CoalBars years={Y} />
       <YearTable years={Y} P={P} />
     </>
