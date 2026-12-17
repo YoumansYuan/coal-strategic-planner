@@ -262,8 +262,9 @@ self.onmessage = (e: MessageEvent) => {
         const rule = runSchedule(last!.r, inp, plan.phaseOf, plan.phases.length);
         const opt = runOptimise(last!.r, inp, plan.phaseOf, plan.phases.length, rule, highsSolver(h), inp.optTime);
         const viz = schedViz(last!.r, plan.phaseOf, opt.sched);
+        const ruleViz = schedViz(last!.r, plan.phaseOf, rule);
         delete rule.unitCum;
-        postMessage({ type: 'optimise', res: opt, rule, viz, seq: m.seq, key: m.key });
+        postMessage({ type: 'optimise', res: opt, rule, viz, ruleViz, seq: m.seq, key: m.key });
       }).catch((err) => { highs = null; postMessage({ type: 'error', text: 'Optimiser: ' + (err instanceof Error ? err.message : String(err)) }); });
     } else if (m.type === 'pbCompare') {
       pbCompare();

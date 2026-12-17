@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Inputs } from '../core/types';
 import type { PbRule } from '../core/pushbacks';
 import { OPT_KEYS, SCHED_KEYS } from '../core/inputs';
-import type { SchedViz, ScheduleResult } from '../core/schedule';
+import type { SchedViz, SchedYear, ScheduleResult } from '../core/schedule';
 import type { OptResult } from '../core/optimise';
 import type { PbSummary } from './PushbacksPanel';
 import { Results } from './SchedulePanel';
@@ -22,11 +22,12 @@ const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 const MODE: Record<string, string> = { coal: 'Meet the coal target', tmm: 'Constant TMM', life: 'Fixed life' };
 
 /** Step 6: max-NPV schedule of the same phases, with the Schedule tab's mode and inputs, run on request (HiGHS MIP). */
-export function OptimisePanel({ pb, pbStale, inp, ask, subscribe, busy, site }: {
-  pb: PbSummary | null; pbStale: boolean; inp: Inputs; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: string | null; site: LoadedSite;
+export interface OptOut { res: OptResult; rule: ScheduleResult; viz: SchedViz; ruleViz: SchedViz; key: string }
+
+export function OptimisePanel({ out, pb, pbStale, inp, ask, subscribe, busy, site }: {
+  out: OptOut | null; pb: PbSummary | null; pbStale: boolean; inp: Inputs; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: string | null; site: LoadedSite;
 }) {
   const rule = ((localStorage.getItem('csp.pbRule') as PbRule) || 'npv');
-  const [out, setOut] = useState<{ res: OptResult; rule: ScheduleResult; viz: SchedViz; key: string } | null>(null);
   const [none, setNone] = useState(false);
   const [loading, setLoading] = useState(false);
   const seq = useRef(0);
@@ -36,7 +37,7 @@ export function OptimisePanel({ pb, pbStale, inp, ask, subscribe, busy, site }: 
   const key = JSON.stringify([sched, rule, pb?.plans[idx]?.npv]);
   useEffect(() => subscribe((m) => {
     if (m.type !== 'optimise' || m.seq !== seq.current) return;
-    if (m.none) { setNone(true); setOut(null); } else { setNone(false); setOut({ res: m.res as OptResult, rule: m.rule as ScheduleResult, viz: m.viz as SchedViz, key: m.key as string }); }
+    setNone(!!m.none);
   }), [subscribe]);
   const run = async () => {
     setLoading(true);
@@ -72,7 +73,18 @@ export function OptimisePanel({ pb, pbStale, inp, ask, subscribe, busy, site }: 
       </div>
       {none && <div className="card muted">The LG pit was run again since these pushbacks: press Run pushbacks on the Pushbacks tab, then come back.</div>}
       {o && out && <Compare o={o} rule={out.rule} />}
-      {o && out && <Results res={o.sched} P={P} inp={inp} viz={out.viz} site={site} />}
+      {o && out && <DcfChart rule={out.rule} opt={o.sched} />}
+      {o && out && <PairBars title="Mbcm mined per year" rule={out.rule} opt={o.sched} get={(y) => y.bcm} d={1} cap={o.sched.cap} />}
+      {o && out && <PairBars title="Clean coal to the plant per year (Mt), target as a red step" rule={out.rule} opt={o.sched} get={(y) => y.cleanT} d={2} target />}
+      {o && out && <ShiftMap rule={out.ruleViz} opt={out.viz} />}
+      {o && out && (
+        <details className="card">
+          <summary style={{ cursor: 'pointer' }}><b>Full optimised schedule</b> <span className="muted">(same charts, sequence views and year table as the Schedule tab)</span></summary>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 12 }}>
+            <Results res={o.sched} P={P} inp={inp} viz={out.viz} site={site} />
+          </div>
+        </details>
+      )}
     </div>
   );
 }
@@ -102,7 +114,7 @@ function Compare({ o, rule }: { o: OptResult; rule: ScheduleResult }) {
       </p>
       <details>
         <summary>Year by year, rule vs optimised</summary>
-        <table className="t" style={{ fontSize: 12 }}>
+        <table className="t" style={{ fontSize: 12, marginTop: 8 }}>
           <thead><tr><th>Year</th><th>Mbcm rule</th><th>Mbcm opt</th><th>Mt clean rule</th><th>Mt clean opt</th><th>DCF rule</th><th>DCF opt</th></tr></thead>
           <tbody>{Array.from({ length: n }, (_, i) => {
             const a = rule.years[i], b = q.years[i];
@@ -111,6 +123,196 @@ function Compare({ o, rule }: { o: OptResult; rule: ScheduleResult }) {
           })}</tbody>
         </table>
       </details>
+    </div>
+  );
+}
+
+function niceStep(hi: number) {
+  const raw = hi / 5, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  return [1, 2, 2.5, 5, 10].map((m) => m * mag).find((m) => m >= raw)!;
+}
+const RULE = '#9a948a', OPT = '#1f6fb2';
+
+/** Where the NPV gain comes from: cumulative discounted cash flow of both schedules, and the yearly difference. */
+function DcfChart({ rule, opt }: { rule: ScheduleResult; opt: ScheduleResult }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const n = Math.max(rule.years.length, opt.years.length);
+  const cum = (s: ScheduleResult) => { let a = 0; return Array.from({ length: n }, (_, i) => (a += (s.years[i]?.dcf ?? 0) / 1e6)); };
+  const cr = cum(rule), co = cum(opt);
+  const diff = Array.from({ length: n }, (_, i) => ((opt.years[i]?.dcf ?? 0) - (rule.years[i]?.dcf ?? 0)) / 1e6);
+  const W = 1100, H = 250, H2 = 150, L = 62, R = 12, T = 30, B = 26;
+  const cw = (W - L - R) / Math.max(1, n);
+  const X = (i: number) => L + (i + 0.5) * cw;
+  const hi = Math.max(...cr, ...co, 1), lo = Math.min(0, ...cr, ...co);
+  const st = niceStep(hi - lo), top = Math.ceil(hi / st) * st, bot = Math.floor(lo / st) * st;
+  const Y = (v: number) => T + ((top - v) * (H - T - B)) / (top - bot);
+  const dm = Math.max(1, ...diff.map(Math.abs)), ds = niceStep(2 * dm), dTop = Math.ceil(dm / ds) * ds;
+  const Y2 = (v: number) => 24 + ((dTop - v) * (H2 - 24 - B)) / (2 * dTop);
+  const ticks = (a: number, b: number, s2: number) => { const t: number[] = []; for (let v = a; v <= b + 1e-9; v += s2) t.push(v); return t; };
+  const path = (c: number[]) => c.map((v, i) => `${i ? 'L' : 'M'}${X(i)},${Y(v)}`).join('');
+  const tip = hover !== null && (
+    <g pointerEvents="none">
+      <rect x={Math.min(X(hover) + 8, W - R - 230)} y={T + 4} width={222} height={62} rx={4} fill="#fff" stroke="#ccc" />
+      {[`Year ${hover + 1}`, `cumulative: rule ${n0(cr[hover])}, optimised ${n0(co[hover])}`, `this year: ${diff[hover] >= 0 ? '+' : ''}${n0(diff[hover])} CAD M (optimised − rule)`].map((l, k) =>
+        <text key={k} x={Math.min(X(hover) + 16, W - R - 222)} y={T + 20 + k * 16} fill="#222" fontWeight={k ? 400 : 650}>{l}</text>)}
+    </g>
+  );
+  return (
+    <div className="card">
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', font: '11px system-ui' }} onMouseLeave={() => setHover(null)}>
+        <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>Cumulative discounted cash flow (CAD M): where the NPV gain comes from</text>
+        <g transform={`translate(${W - R - 230}, 6)`}><line x1={0} x2={18} y1={5} y2={5} stroke={RULE} strokeWidth={2} /><text x={22} y={9} fill="#444">Rule schedule</text>
+          <line x1={110} x2={128} y1={5} y2={5} stroke={OPT} strokeWidth={2} /><text x={132} y={9} fill="#444">Optimised</text></g>
+        {ticks(bot, top, st).map((v) => <g key={v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke={v === 0 ? '#999' : '#e6e2da'} /><text x={L - 6} y={Y(v) + 4} textAnchor="end" fill="#666">{n0(v)}</text></g>)}
+        <path d={path(cr)} fill="none" stroke={RULE} strokeWidth={2} />
+        <path d={path(co)} fill="none" stroke={OPT} strokeWidth={2} />
+        {Array.from({ length: n }, (_, i) => <g key={i}>
+          {i % Math.ceil(n / 30) === 0 && <text x={X(i)} y={H - B + 14} textAnchor="middle" fill="#666">{i + 1}</text>}
+          <rect x={L + i * cw} y={T} width={cw} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(i)} />
+        </g>)}
+        {hover !== null && <line x1={X(hover)} x2={X(hover)} y1={T} y2={H - B} stroke="#bbb" />}
+        {tip}
+      </svg>
+      <svg viewBox={`0 0 ${W} ${H2}`} style={{ width: '100%', font: '11px system-ui', marginTop: 4 }} onMouseLeave={() => setHover(null)}>
+        <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>Discounted cash flow per year, optimised − rule (CAD M)</text>
+        {ticks(-dTop, dTop, ds).map((v) => <g key={v}><line x1={L} x2={W - R} y1={Y2(v)} y2={Y2(v)} stroke={Math.abs(v) < 1e-9 ? '#999' : '#e6e2da'} /><text x={L - 6} y={Y2(v) + 4} textAnchor="end" fill="#666">{n0(v)}</text></g>)}
+        {diff.map((v, i) => {
+          const bw = Math.max(2, Math.min(22, cw * 0.7));
+          return <g key={i}>
+            <rect x={X(i) - bw / 2} y={Math.min(Y2(0), Y2(v))} width={bw} height={Math.abs(Y2(v) - Y2(0))} rx={2} fill={v >= 0 ? OPT : '#c0392b'} opacity={hover === null || hover === i ? 1 : 0.7} />
+            {i % Math.ceil(n / 30) === 0 && <text x={X(i)} y={H2 - B + 14} textAnchor="middle" fill="#666">{i + 1}</text>}
+            <rect x={L + i * cw} y={20} width={cw} height={H2 - 20 - B} fill="transparent" onMouseEnter={() => setHover(i)} />
+          </g>;
+        })}
+      </svg>
+      <p className="muted" style={{ fontSize: 12, margin: '4px 0 0' }}>Blue bars = years the optimised schedule earns more (discounted), red = less. Moving waste later and coal earlier raises the early years; the price is paid in later years, which are discounted more.</p>
+    </div>
+  );
+}
+
+/** One measure per year, rule (grey) and optimised (blue) side by side. */
+function PairBars({ title, rule, opt, get, d, cap, target }: { title: string; rule: ScheduleResult; opt: ScheduleResult; get: (y: SchedYear) => number; d: number; cap?: number; target?: boolean }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const n = Math.max(rule.years.length, opt.years.length);
+  const a = Array.from({ length: n }, (_, i) => (rule.years[i] ? get(rule.years[i]) / 1e6 : 0));
+  const b = Array.from({ length: n }, (_, i) => (opt.years[i] ? get(opt.years[i]) / 1e6 : 0));
+  const tg = Array.from({ length: n }, (_, i) => (opt.years[i] ?? rule.years[i])?.target / 1e6);
+  const W = 1100, H = 220, L = 56, R = 12, T = 28, B = 26;
+  const hiV = Math.max(...a, ...b, cap ? cap / 1e6 : 0, ...(target ? tg.filter(Number.isFinite) : []), 1e-6);
+  const st = niceStep(hiV), hi = Math.ceil(hiV / st) * st;
+  const cw = (W - L - R) / Math.max(1, n), bw = Math.max(1.5, Math.min(12, cw * 0.36));
+  const X = (i: number) => L + i * cw;
+  const Y = (v: number) => T + ((hi - v) * (H - T - B)) / hi;
+  const ticks: number[] = [];
+  for (let v = 0; v <= hi + 1e-9; v += st) ticks.push(v);
+  return (
+    <div className="card">
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', font: '11px system-ui' }} onMouseLeave={() => setHover(null)}>
+        <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>{title}</text>
+        <g transform={`translate(${W - R - 210}, 4)`}><rect width={10} height={10} rx={2} fill={RULE} /><text x={14} y={9} fill="#444">Rule schedule</text>
+          <rect x={110} width={10} height={10} rx={2} fill={OPT} /><text x={124} y={9} fill="#444">Optimised</text></g>
+        {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke={v === 0 ? '#999' : '#e6e2da'} /><text x={L - 6} y={Y(v) + 4} textAnchor="end" fill="#666">{n0(v)}</text></g>)}
+        {cap && <><line x1={L} x2={W - R} y1={Y(cap / 1e6)} y2={Y(cap / 1e6)} stroke="#333" strokeDasharray="4 3" /><text x={L + 4} y={Y(cap / 1e6) - 4} fill="#333">BCM cap for both {n1(cap / 1e6)}</text></>}
+        {target && <path d={tg.map((v, i) => (Number.isFinite(v) ? `${i && Number.isFinite(tg[i - 1]) ? 'L' : 'M'}${X(i)},${Y(v)}L${X(i + 1)},${Y(v)}` : '')).join('')} fill="none" stroke="#c0392b" strokeWidth={1.5} />}
+        {a.map((_, i) => {
+          const x = X(i) + cw / 2;
+          return <g key={i} opacity={hover === null || hover === i ? 1 : 0.75}>
+            <rect x={x - bw - 0.5} y={Y(a[i])} width={bw} height={Y(0) - Y(a[i])} fill={RULE} />
+            <rect x={x + 0.5} y={Y(b[i])} width={bw} height={Y(0) - Y(b[i])} fill={OPT} />
+            {i % Math.ceil(n / 30) === 0 && <text x={x} y={H - B + 14} textAnchor="middle" fill="#666">{i + 1}</text>}
+            <rect x={X(i)} y={T} width={cw} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(i)} />
+          </g>;
+        })}
+        {hover !== null && (() => {
+          const bx = Math.min(X(hover) + cw + 6, W - R - 190);
+          const lines = [`Year ${hover + 1}`, `rule ${n1(a[hover], d)}, optimised ${n1(b[hover], d)}`, ...(target && Number.isFinite(tg[hover]) ? [`target ${n1(tg[hover], d)}`] : [])];
+          return <g pointerEvents="none"><rect x={bx} y={T} width={184} height={16 * lines.length + 8} rx={4} fill="#fff" stroke="#ccc" />
+            {lines.map((l, k) => <text key={k} x={bx + 8} y={T + 16 + k * 16} fill="#222" fontWeight={k ? 400 : 650}>{l}</text>)}</g>;
+        })()}
+      </svg>
+    </div>
+  );
+}
+
+/** Plan: how many years earlier (blue) or later (red) the optimiser mines each column than the rule schedule. */
+function ShiftMap({ rule, opt }: { rule: SchedViz; opt: SchedViz }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const same = rule.nx === opt.nx && rule.ny === opt.ny && rule.start.length === opt.start.length && rule.start[rule.start.length - 1] === opt.start[opt.start.length - 1];
+  // average mining year of the column's benches (middle of each bench's first and last year)
+  const data = useMemo(() => {
+    const N = opt.nx * opt.ny, ry = new Float32Array(N).fill(NaN), oy = new Float32Array(N).fill(NaN);
+    if (!same) return { ry, oy, maxAbs: 1 };
+    let maxAbs = 1;
+    for (let c = 0; c < N; c++) {
+      const a = opt.start[c], b = opt.start[c + 1];
+      if (a === b) continue;
+      let sr = 0, so = 0;
+      for (let k = a; k < b; k++) { sr += (rule.y1[k] + rule.y2[k]) / 2; so += (opt.y1[k] + opt.y2[k]) / 2; }
+      ry[c] = sr / (b - a); oy[c] = so / (b - a);
+      maxAbs = Math.max(maxAbs, Math.abs(oy[c] - ry[c]));
+    }
+    return { ry, oy, maxAbs: Math.min(5, Math.ceil(maxAbs)) };
+  }, [rule, opt, same]);
+  const s = Math.min(760 / Math.max(1, opt.nx), 560 / Math.max(1, opt.ny)), CW = Math.round(opt.nx * s), CH = Math.round(opt.ny * s);
+  const col = (dv: number) => {
+    // diverging: blue = earlier, red = later, light grey = within a quarter year
+    if (Math.abs(dv) < 0.25) return [232, 229, 222];
+    const t = Math.min(1, Math.abs(dv) / data.maxAbs);
+    const end = dv < 0 ? [33, 102, 172] : [178, 24, 43];
+    const st = dv < 0 ? [209, 229, 240] : [253, 219, 199];
+    return st.map((v, k) => Math.round(v + (end[k] - v) * t));
+  };
+  useEffect(() => {
+    const ctx = ref.current?.getContext('2d');
+    if (!ctx || !same) return;
+    const img = ctx.createImageData(opt.nx, opt.ny);
+    for (let j = 0; j < opt.ny; j++)
+      for (let i = 0; i < opt.nx; i++) {
+        const c = j * opt.nx + i;
+        const px = Number.isFinite(data.oy[c]) ? col(data.oy[c] - data.ry[c]) : [250, 249, 246];
+        img.data.set([px[0], px[1], px[2], 255], ((opt.ny - 1 - j) * opt.nx + i) * 4);
+      }
+    const off = new OffscreenCanvas(opt.nx, opt.ny);
+    off.getContext('2d')!.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, CW, CH);
+    ctx.drawImage(off, 0, 0, CW, CH);
+  }, [data, CW, CH, same]); // eslint-disable-line react-hooks/exhaustive-deps
+  let earlier = 0, later = 0, cols = 0;
+  for (let c = 0; c < data.oy.length; c++) if (Number.isFinite(data.oy[c])) { cols++; const dv = data.oy[c] - data.ry[c]; if (dv <= -0.25) earlier++; else if (dv >= 0.25) later++; }
+  if (!same) return <div className="card muted">The two schedules do not cover the same columns; no shift map.</div>;
+  const steps = [-data.maxAbs, -data.maxAbs / 2, 0, data.maxAbs / 2, data.maxAbs];
+  return (
+    <div className="card">
+      <h3 style={{ marginTop: 0 }}>What the optimiser moved: earlier or later than the rule schedule</h3>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Each {n0(opt.dx)} m column coloured by the change in the average year its benches are mined (optimised − rule). Blue = mined earlier, red = later, light grey = within a quarter year.
+        {' '}{earlier.toLocaleString()} of {cols.toLocaleString()} columns earlier, {later.toLocaleString()} later.
+      </p>
+      <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
+        <div style={{ position: 'relative' }}>
+          <canvas ref={ref} width={CW} height={CH} style={{ width: CW, height: CH, border: '1px solid var(--line)' }}
+            onMouseMove={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              const i = Math.floor((e.clientX - r.left) / s), j = opt.ny - 1 - Math.floor((e.clientY - r.top) / s);
+              const c = j * opt.nx + i;
+              if (i < 0 || j < 0 || i >= opt.nx || j >= opt.ny || !Number.isFinite(data.oy[c])) { setTip(null); return; }
+              const dv = data.oy[c] - data.ry[c];
+              setTip({ x: e.clientX - r.left, y: e.clientY - r.top, text: `average mining year: rule ${n1(data.ry[c])}, optimised ${n1(data.oy[c])} (${dv >= 0 ? '+' : ''}${n1(dv)} years)` });
+            }}
+            onMouseLeave={() => setTip(null)} />
+          {tip && <div className="map-tip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</div>}
+          <div style={{ fontSize: 11, color: '#666', marginTop: 4 }}>N up</div>
+        </div>
+        <div style={{ fontSize: 12 }}>
+          <b>Years, optimised − rule</b>
+          {steps.map((v) => <div key={v} style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+            <i style={{ display: 'inline-block', width: 14, height: 14, borderRadius: 2, background: `rgb(${col(v === 0 ? 0 : v).join(',')})`, border: '1px solid #ddd' }} />
+            {v === 0 ? 'no change (±0.25)' : `${v > 0 ? '+' : '−'}${n1(Math.abs(v))}${Math.abs(v) === data.maxAbs ? ' or more' : ''} (${v < 0 ? 'earlier' : 'later'})`}
+          </div>)}
+        </div>
+      </div>
     </div>
   );
 }

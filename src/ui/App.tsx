@@ -3,7 +3,7 @@ import type { Inputs } from '../core/types';
 import { DEFAULT_INPUTS, NOT_LG_KEYS, PB_KEYS, SHELL_KEYS, UNC_KEYS } from '../core/inputs';
 import { PushbacksPanel, type PbSummary } from './PushbacksPanel';
 import { SchedulePanel } from './SchedulePanel';
-import { OptimisePanel } from './OptimisePanel';
+import { OptimisePanel, type OptOut } from './OptimisePanel';
 import type { UncResult } from '../core/stochastic';
 import { UncertaintyPanel } from './UncertaintyPanel';
 import { countBlocks } from '../core/blocks';
@@ -72,6 +72,8 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [res, setRes] = useState<LgSummary | null>(null);
   const [runInp, setRunInp] = useState<Inputs | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** last optimiser result: kept here so it survives switching tabs */
+  const [optOut, setOptOut] = useState<OptOut | null>(null);
   const [autoRes, setAutoRes] = useState<AutoSummary | null>(null);
   const [autoBusy, setAutoBusy] = useState(false);
   const [shRes, setShRes] = useState<ShellSummary | null>(null);
@@ -169,7 +171,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
             setPbFactor(f);
             try { localStorage.setItem('csp.pbFactor', String(f)); } catch { /* ignore */ }
           }
-        } else if (m.type === 'optimise') setBusy(null);
+        } else if (m.type === 'optimise') { setBusy(null); setOptOut(m.none ? null : { res: m.res, rule: m.rule, viz: m.viz, ruleViz: m.ruleViz, key: m.key }); }
         else if (m.type === 'error') { setError(m.text); setBusy(null); }
         listeners.current.forEach((fn) => fn(m));
       };
@@ -302,7 +304,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
           ? <SchedulePanel site={site} setMode={(m) => setInp({ ...inp, schedMode: m })} pb={pbStale && busy ? null : pbRes} pbStale={pbStale} inp={inp} ask={ask} subscribe={subscribe} busy={busy} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'opt' && (site
-          ? <OptimisePanel site={site} pb={pbStale && busy ? null : pbRes} pbStale={pbStale} inp={inp} ask={ask} subscribe={subscribe} busy={busy} />
+          ? <OptimisePanel out={optOut} site={site} pb={pbStale && busy ? null : pbRes} pbStale={pbStale} inp={inp} ask={ask} subscribe={subscribe} busy={busy} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'unc' && (site
           ? (() => {
