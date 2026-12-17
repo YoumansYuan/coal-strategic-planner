@@ -174,9 +174,9 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
       { k: 'rfMin', label: 'Revenue factor, smallest', unit: '× price', step: 0.05, help: 'Smallest shell: the price is multiplied by this factor (costs stay the same).' },
       { k: 'rfMax', label: 'Revenue factor, largest', unit: '× price', step: 0.05, help: 'Largest shell. 1.0 is the LG pit at the price above.' },
       { k: 'rfStep', label: 'Revenue factor step', unit: '× price', step: 0.05, min: 0.01, help: 'One shell per step from the smallest to the largest factor.' },
-      { k: 'discountRate', label: 'Discount rate', unit: 'per year', step: 0.01, help: 'For the best / worst case discounted value of each shell (0.08 = 8%).' },
-      { k: 'plantCapacity', label: 'Plant capacity', unit: 'Mt clean / yr', step: 0.5, help: 'Clean coal per year. Sets how many years each shell takes in the best / worst case. No limit on waste BCM yet.' },
-      { k: 'fixedCost', label: 'Fixed cost', unit: 'CAD M / yr', step: 50, help: 'Overheads paid every year the pit is mined, whatever is moved (not already in the unit costs above). Taken off the best / worst case for each year of the pit life; does not change the shells.' },
+      { k: 'discountRate', label: 'Discount rate', unit: 'per year', step: 0.01, help: 'For the nested-shell / whole-pit top-down values discounted value of each shell (0.08 = 8%).' },
+      { k: 'plantCapacity', label: 'Plant capacity', unit: 'Mt clean / yr', step: 0.5, help: 'Clean coal per year. Sets how many years each shell takes in the nested-shell / whole-pit top-down values. No limit on waste BCM yet.' },
+      { k: 'fixedCost', label: 'Fixed cost', unit: 'CAD M / yr', step: 50, help: 'Overheads paid every year the pit is mined, whatever is moved (not already in the unit costs above). Taken off the nested-shell / whole-pit top-down values for each year of the pit life; does not change the shells.' },
     ],
   },
   {
@@ -197,7 +197,7 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
   {
     title: 'Pushbacks (step 4)',
     fields: [
-      { k: 'pbFinalRf', label: 'Final pit (revenue factor)', unit: '× price', step: 0.05, min: 0.05, help: 'The pushbacks are cut from the nested shell at this revenue factor (at most 1.0 = the LG pit). Pick it on the Pit shells tab: usually between the worst-case peak and where the best case goes flat.' },
+      { k: 'pbFinalRf', label: 'Final pit (revenue factor)', unit: '× price', step: 0.05, min: 0.05, help: 'The pushbacks are cut from the nested shell at this revenue factor (at most 1.0 = the LG pit). Pick it on the Pit shells tab: usually between the whole-pit top-down peak and where the nested-shell order goes flat.' },
       { k: 'nPushbacks', label: 'Number of pushbacks', unit: 'count', min: 1, help: 'The final pit (the RF 1.0 shell = the LG pit) is split into this many phases, mined inside out. Phases can differ in size. A shell increment with more coal than 1/n of the pit is cut into slices along strike; the boundaries are chosen for the highest NPV in phase order (or for equal clean coal), both strike directions tried.' },
       { k: 'pbMinWidth', label: 'Minimum pushback width', unit: 'm', step: 5, min: 0, help: 'On every bench, a phase must be at least this wide between its inner wall (the phase before) and its outer wall. Narrower parts are mined with the phase before (one pass; narrow parts left are counted). 0 = off.' },
       { k: 'pbRfStep', label: 'Revenue factor step for the phase boundaries', unit: '× price', step: 0.01, min: 0.005, help: 'The phase boundaries are chosen from nested shells from the smallest revenue factor (Nested pit shells) up to the final pit in this step. Finer = more choice where one shell adds a lot of coal, but slower.' },
