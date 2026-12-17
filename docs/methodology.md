@@ -13,7 +13,7 @@ Block value :: Revenue of the clean coal minus selling, processing, mining and h
 Wall slopes :: The highwall angle from the bench geometry, and a footwall angle that follows the local bedding dip, give the precedence arcs (which blocks must go first).
 Pit limit :: A minimum cut finds the set of blocks with the largest total value that respects every arc: the LG pit, compared with the design shell.
 Bench design :: The LG pit is redrawn as a pit surface: floor on the coal footwall, benched highwall, smooth blast footwall.
-Nested shells :: The same solve at revenue factors from low to high gives nested pits; each is valued pit by pit with a best and worst case NPV and its break-even prices.
+Nested shells :: The same solve at revenue factors from low to high gives nested pits; each is valued pit by pit with an NPV in the nested-shell order and in the whole-pit top-down order, and its break-even prices.
 Geological uncertainty :: Many equally likely versions of the seams (realisations) value the same pits again, to show the spread (P10 / P50 / P90) and the pit that is best on average.
 Pushbacks :: The chosen final pit is cut into a set number of phases from finer nested shells, with a minimum width.
 Schedule :: The phases are mined bench by bench, year by year, under a BCM cap, a coal target with ramp-up, a bench lag and a sinking rate.
@@ -48,7 +48,7 @@ Closure :: A set of blocks that satisfies every arc. The ultimate pit is the clo
 LG pit :: The ultimate pit at the base price (Lerchs-Grossmann pit).
 Revenue factor (RF) :: A multiplier on the price used to build nested shells; RF 1 = base price.
 Shell / increment :: The pit at one RF / the blocks it adds to the pit at the RF before it.
-Best / worst case :: The discounted value of a final pit mined shell by shell (best) or bench by bench across the whole pit (worst).
+Nested-shell order / whole-pit top-down :: The discounted value of a final pit mined shell by shell, or bench by bench across the whole pit. Whittle calls them best case and worst case.
 Break-even price :: The price at which a pit, increment or case is worth exactly zero.
 Highwall / footwall (walls) :: The footwall is a pit wall that dips the same way as the beds (it follows the bedding); every other wall (highwall, end walls) uses the highwall angle. Not to be confused with a seam's FW / HW contacts.
 Realisation :: One equally likely version of the seam model, made by adding random but spatially continuous errors to every seam.
@@ -681,12 +681,12 @@ The block value is linear in the rock and coal volumes at a given elevation, so 
 The seams and topo on the 5 m grid are interpolated between the model columns, while the LG blocks use one model column per block. To compare like with like, the pit table also shows **LG pit, same tally**: the LG block pit (its block floors and stairs) measured the same way. With seams and topo that are flat across the columns the two tallies of the LG pit are equal (tested).
 
 # Nested pit shells
-:: Step 2: pits at a range of prices, valued pit by pit with a best and worst case and their break-even prices.
+:: Step 2: pits at a range of prices, valued pit by pit in the nested-shell and whole-pit top-down orders, with their break-even prices.
 
 ## Revenue factors {#rf}
 kw: revenue factor RF range step shells
 
-Code: `src/core/shells.ts` (`revenueFactors`, `runShells`, `orderNpv`, `fixedCostPv`), `src/core/lg.ts` (`solvePit`) · nested pits, pit-by-pit, best and worst case [@M413, L3]
+Code: `src/core/shells.ts` (`revenueFactors`, `runShells`, `orderNpv`, `fixedCostPv`), `src/core/lg.ts` (`solvePit`) · nested pits, pit-by-pit, nested-shell and whole-pit top-down orders [@M413, L3]
 
 :::eq Revenue factors
 $$RF_s = RF_{min} + s\,\Delta_{RF},\qquad s = 0, 1, \dots, S-1,\qquad S = \Big\lfloor \frac{RF_{max} - RF_{min}}{\Delta_{RF}} \Big\rfloor + 1$$
@@ -756,13 +756,15 @@ $$PV_{fixed}(s) = \sum_{y=1}^{\lfloor L_s \rfloor} \frac{F_{fix}}{(1 + i)^{y}} +
 The table also shows the undiscounted value minus $F_{fix}\,L_s$. The fixed cost does not change the shells themselves; it only changes how each candidate final pit is valued. Leave it at 0 when the mining cost per BCM is used as the all-in cost.
 :::
 
-## Best and worst case {#bestworst}
+## Nested-shell order and whole-pit top-down {#bestworst}
 kw: best case worst case order shell by shell bench by bench schedule bracket
 
-* **Best case** for final pit $s$: increment 1 first, then increment 2, … up to increment $s$; inside each increment, top bench first. This is the most value the nested shells can give, because higher-value rock comes first (each increment is still mined whole before the next).
-* **Worst case** for final pit $s$: the whole pit bench by bench, top bench first, ignoring the shells.
+* **Nested-shell order** for final pit $s$: increment 1 first, then increment 2, … up to increment $s$; inside each increment, top bench first. This is the most value the nested shells can give, because higher-value rock comes first (each increment is still mined whole before the next).
+* **Whole-pit top-down** for final pit $s$: the whole pit bench by bench, top bench first, ignoring the shells.
 
-Both use the clock of {{eq:Discounted value on the clean coal clock}}, sorted by bench from the top (then by column), and both take off $PV_{fixed}(s)$ (the life is the same in both cases). A real schedule sits between the two: pushbacks ({{sec:pbwhat}}) are the way to get close to the best case while keeping enough working room. The ★ in the table marks the shell with the highest best-case value. Mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
+Whittle's pit-by-pit graph calls these two the *best case* and the *worst case*. The app uses the names of the orders instead: the nested-shell order is not an upper bound on the value of a pit (pushbacks that split a large increment along strike can do better, {{sec:pbwhat}}), and the whole-pit top-down order is not the worst possible sequence.
+
+Both use the clock of {{eq:Discounted value on the clean coal clock}}, sorted by bench from the top (then by column), and both take off $PV_{fixed}(s)$ (the life is the same in both cases). A real schedule sits between the two: pushbacks ({{sec:pbwhat}}) are the way to get close to the nested-shell order while keeping enough working room. The ★ in the table marks the shell with the highest nested-shell order value. Mining (BCM) capacity, ramps and minimum mining width are not in these numbers yet.
 
 ## Choosing the final pit {#finalpit}
 kw: final pit selection worst case peak best case flat robust shell
@@ -772,10 +774,10 @@ The pit-by-pit graph is used to pick the final pit before the pushbacks are cut 
 :::eq Final pit hints
 $$s_{worst} = \arg\max_{s:\,RF_s \le 1} NPV_{worst}(s),\qquad s_{flat} = \min\{\, s : RF_s \le 1,\ NPV_{best}(s) \ge NPV_{best}^{max} - 0.01\,\lvert NPV_{best}^{max}
 vert \,\}$$
-| $NPV_{best}, NPV_{worst}$ | best and worst case value of shell $s$ as the final pit | CAD | {{sec:bestworst}} |
-| $NPV_{best}^{max}$ | highest best-case value up to $RF = 1$ | CAD | |
+| $NPV_{best}, NPV_{worst}$ | value of shell $s$ as the final pit, nested-shell order and whole-pit top-down | CAD | {{sec:bestworst}} |
+| $NPV_{best}^{max}$ | highest nested-shell order value up to $RF = 1$ | CAD | |
 | $s_{worst}$ | ▲: the shell where mining bench by bench is worth the most | – | |
-| $s_{flat}$ | ●: the first shell whose best case is within 1% of the highest | – | |
+| $s_{flat}$ | ●: the first shell whose nested-shell order value is within 1% of the highest | – | |
 The rows between $s_{worst}$ and $s_{flat}$ are shaded as the suggested range. A real schedule lands between the two curves; beyond the range a bigger pit adds little value but more waste and life, and $RF_s$ itself is the price drop the last increment can take ($RF = 0.8$ still pays 20% below today's price). The 1% is a display threshold, not a rule. The choice also weighs the uncertainty of that shell ({{sec:uncwhy}}), the pit limit, dumps and infrastructure. The chosen factor is the Inputs field "Final pit (revenue factor)", used by the pushbacks.
 :::
 
@@ -784,14 +786,14 @@ The shells section draws the chosen shell as a smooth pit surface: the bench des
 ## Year by year {#yearly}
 kw: yearly table cost per year cash flow annual revenue mining haul processing selling
 
-The **Year by year** card lists one final pit (any shell) in the best or worst case order, year by year. Each block goes to its year $y_q$ of {{eq:Discounted value on the clean coal clock}}; the quantities and money of {{sec:tonnes}} to {{sec:efh}} are summed per year.
+The **Year by year** card lists one final pit (any shell) in the nested-shell or whole-pit top-down order, year by year. Each block goes to its year $y_q$ of {{eq:Discounted value on the clean coal clock}}; the quantities and money of {{sec:tonnes}} to {{sec:efh}} are summed per year.
 
 :::eq Cash flow of a year
 $$\text{Cost}_y = \sum_{q:\,y_q = y} \big(\text{Mining} + \text{Haul} + \text{Processing} + \text{Selling}\big)_{b_q} + F_y,\qquad \text{CF}_y = \sum_{q:\,y_q = y} \text{Revenue}_{b_q} - \text{Cost}_y,\qquad \text{DCF}_y = \frac{\text{CF}_y}{(1 + i)^y}$$
 | $F_y$ | fixed cost of year $y$: $F_{fix}$ in each full year of the life, $(L_s - \lfloor L_s \rfloor)\,F_{fix}$ in the last, part year | CAD | {{eq:Discounted fixed cost}} |
 | $\text{CF}_y$ | cash flow of year $y$ | CAD | |
 | $\text{DCF}_y$ | discounted cash flow of year $y$ | CAD | |
-The sum of $\text{DCF}_y$ over the years equals the best or worst case value of that pit, and the sum of $\text{CF}_y$ equals its undiscounted value minus $F_{fix}\,L_s$. The table also shows the cost per clean t, $\text{Cost}_y / \sum C$, and the strip ratio of the year (BCM waste / BCM coal).
+The sum of $\text{DCF}_y$ over the years equals the nested-shell or whole-pit top-down value of that pit, and the sum of $\text{CF}_y$ equals its undiscounted value minus $F_{fix}\,L_s$. The table also shows the cost per clean t, $\text{Cost}_y / \sum C$, and the strip ratio of the year (BCM waste / BCM coal).
 :::
 
 ## Break-even prices {#breakeven}
@@ -814,7 +816,7 @@ $$P_{BE,pit}(s) = \frac{\sum_{b \in \text{Pit}_s} k_b + F_{fix}\,L_s}{F \sum_{b 
 The price at which the whole pit's undiscounted value is zero. **B/E increment** is the same ratio over the increment of shell $s$ alone, without the fixed cost.
 :::
 
-:::eq Break-even price of the best / worst case NPV
+:::eq Break-even price of the nested-shell / whole-pit top-down orders NPV
 $$P_{BE,NPV}(s) = \frac{\sum_q k_{b_q} / (1+i)^{y_q} + PV_{fixed}(s)}{F \sum_q C_{b_q} / (1+i)^{y_q}}$$
 | $y_q$ | year of block $b_q$ in the best or worst order | – | {{eq:Discounted value on the clean coal clock}} |
 | $PV_{fixed}(s)$ | discounted fixed cost | CAD | {{eq:Discounted fixed cost}} |
@@ -921,7 +923,7 @@ $$v_b^{(k)} = v_b^0 + \Delta v_b\,Q_b^{(k)},\qquad C_b^{(k)} = \kappa\,Q_b^{(k)}
 ## Stage A: fixed pits {#uncstagea}
 kw: stage A risk analysis P10 P50 P90 percentile fixed pit design pit shells
 
-The LG pit, the design pit and each nested shell keep their blocks. For each realisation the app sums clean coal and value over the pit and computes the NPV on the clean coal clock ({{eq:Discounted value on the clean coal clock}}) with the realisation's clean coal: bench by bench (worst case order) for the LG, design and Stage B pits; best and worst case for the shells ({{sec:bestworst}}). The fixed cost is taken off as in {{eq:Discounted fixed cost}}.
+The LG pit, the design pit and each nested shell keep their blocks. For each realisation the app sums clean coal and value over the pit and computes the NPV on the clean coal clock ({{eq:Discounted value on the clean coal clock}}) with the realisation's clean coal: bench by bench (whole-pit top-down order) for the LG, design and Stage B pits; nested-shell and whole-pit top-down orders for the shells ({{sec:bestworst}}). The fixed cost is taken off as in {{eq:Discounted fixed cost}}.
 
 :::eq Percentiles
 $$P_q = x_{(\lfloor j \rfloor)} + (j - \lfloor j \rfloor)\big(x_{(\lceil j \rceil)} - x_{(\lfloor j \rfloor)}\big),\qquad j = \frac{q}{100}(N - 1)$$
@@ -1044,7 +1046,7 @@ $$F_1(b) = P(0, b),\qquad F_k(b) = \max_{k-1 \le a < b} \big[F_{k-1}(a) + P(a, b
 | $F_k(b)$ | best NPV of units $1..b$ cut into $k$ pushbacks | CAD | |
 | $n$ | number of pushbacks (fewer if there are fewer units) | – | Inputs: Number of pushbacks |
 Following the maximising $a$ back from $F_n(U)$ gives the $n - 1$ boundaries. The search is exact for the given units and order.
-The NPV shown for a plan (and the best and worst case on the Pushbacks tab) is $\text{NPV}^* - PV_{fixed}$ ({{eq:Discounted fixed cost}}) over the life of the final pit. Every plan mines the same pit, so the fixed cost does not change which boundaries win.
+The NPV shown for a plan (and the nested-shell and whole-pit top-down orders on the Pushbacks tab) is $\text{NPV}^* - PV_{fixed}$ ({{eq:Discounted fixed cost}}) over the life of the final pit. Every plan mines the same pit, so the fixed cost does not change which boundaries win.
 :::
 
 :::eq Equal clean coal boundaries
@@ -1073,7 +1075,7 @@ After the width rule the app checks that every block's needs are in the same or 
 ## What the table shows {#pbtable}
 kw: pushback table years start NPV best worst direction
 
-For each pushback: the RF of its outer shell and the strike slices it holds, quantities and value ({{eq:Pit totals}}), years at the plant capacity $= C / K$ and the year it starts. The NPV table lists the four plans (two rules × two directions), with the best and worst case of the final pit ({{sec:bestworst}}) for comparison. The yearly BCM chart uses {{eq:Cash flow of a year}} in pushback order; there is still no BCM limit, so its peaks and troughs show what scheduling will have to even out.
+For each pushback: the RF of its outer shell and the strike slices it holds, quantities and value ({{eq:Pit totals}}), years at the plant capacity $= C / K$ and the year it starts. The NPV table lists the four plans (two rules × two directions), with the nested-shell and whole-pit top-down orders of the final pit ({{sec:bestworst}}) for comparison. The yearly BCM chart uses {{eq:Cash flow of a year}} in pushback order; there is still no BCM limit, so its peaks and troughs show what scheduling will have to even out.
 
 The last card compares the final pit with the design pit shell block by block, with the same tally as the LG tab: BCM and clean coal in both pits, only in ours and only in the design, each as a percentage of either pit; plan area counts the block columns with at least one mined block. Its 3D view shows the final pit's bench design surface (same wall rules as {{sec:benchwhy}}) with the design shell.
 
@@ -1089,7 +1091,7 @@ kw: schedule yearly plan LOA BCM cap ramp-up bench lag sinking rate stockpile pr
 
 Code: `src/core/schedule.ts` (`phaseUnits`, `runSchedule`, `parseRamp`), `src/ui/SchedulePanel.tsx` · phases mined in order [@M419, L4]
 
-The pushbacks ({{sec:pbwhat}}) give the order; the schedule decides how much of each is mined in each year. It is a rule-based schedule (a fixed priority, the same every year), not an optimiser: it is quick (well under a second), easy to check, and reruns as soon as a schedule input changes. The bench lag, sinking rate, mining capacity, ramp-up and stockpile limit are the user's planning inputs, not values from the course material.
+The pushbacks ({{sec:pbwhat}}) give the order; the schedule decides how much of each is mined in each year. It is a rule-based schedule (a fixed priority, the same every year), not an optimiser, with three modes ({{sec:schedmodes}}): it is quick (well under a second), easy to check, and reruns as soon as a schedule input changes. The bench lag, sinking rate, mining capacity, ramp-up and stockpile limit are the user's planning inputs, not values from the course material.
 
 :::steps
 1. Units :: Every phase is split by bench: one unit = all blocks of a phase on one bench.
@@ -1158,6 +1160,26 @@ $$\text{NPV}_{sched} = \sum_{y} \frac{R_y - C^{proc}_y - C^{sell}_y - C^{mine}_y
 Unlike the clean coal clock of the shells and pushbacks ({{eq:Discounted value on the clean coal clock}}), the years here come from the schedule, so the NPV includes the ramp-up, the BCM cap, the bench lag and the sinking rate.
 :::
 
+## Schedule modes {#schedmodes}
+kw: mode constant TMM total material moved fixed life stockpile peak
+
+The schedule tab has three modes; the units, rules, plant and NPV above are the same in all of them, only the BCM per year changes.
+
+:::eq Constant TMM
+$$\lambda = V_{cap} = V_{TMM},\qquad H_{max} = \infty$$
+| $V_{TMM}$ | constant total material moved (coal + waste) | BCM/yr | Inputs: Constant TMM |
+Every year mines $V_{TMM}$ with the order of {{eq:Mining in a year}}: phase order until the coal target is covered, then pre-stripping. A year mines less only where the bench lag or sinking rate stop it, or when the pit runs out. Coal comes out as it falls; the stockpile keeps every tonne the plant cannot take, and the largest year-end stockpile $\max_y H_y$ is shown as the stockpile this schedule needs.
+:::
+
+:::eq TMM for a fixed life
+$$V^{*} = \min\{\, V : Y_{last}(V) \le L \,\}$$
+| $L$ | life asked for | years | Inputs: Life (fixed life mode) |
+| $Y_{last}(V)$ | last year with any mining when every year moves $V$ ({{eq:Constant TMM}}) | – | |
+Found by bisection. When no $V$ meets $L$ (the bench lag and sinking rate limit how fast the phases can go down), $L$ is replaced by the shortest life they allow and this is flagged. The plant still takes at most $T_y$, so with $L$ shorter than the plant needs, coal piles up and is processed after mining ends: the life of the plant is then longer than $L$.
+:::
+
+The meet-the-coal-target mode is the one of {{sec:schedyear}}: $V_{cap}$ from Inputs: Mining capacity, $\lambda$ from {{eq:Even BCM level}}, $H_{max}$ from Inputs: ROM stockpile limit.
+
 :::warn
 Not in the schedule yet: ramps and pit exits, coal blending and quality, waste dump capacity and haul by destination, and the bench width per year. The phase order is fixed by the pushbacks; the schedule does not change it.
 :::
@@ -1203,12 +1225,12 @@ The seam, topo and design shell surfaces in the 3D view are separate display mes
 kw: limitations assumptions not included
 
 :::warn
-* No phases or schedule yet; the best and worst case only bracket the value of each shell.
+* No phases or schedule yet; the nested-shell and whole-pit top-down orders only bracket the value of each shell.
 * Geological uncertainty: unconditional simulation (no hole coordinates); every σ and range is an assumption until geology gives real numbers. Only seam position and thickness vary; coal quality, yield, faults and price do not.
 * Mining loss and dilution are fractions of tonnes, not roof / floor skins in metres, so thin seams are not penalised more than thick ones.
 * One coal density for all seams; no oxidised zone unless its depth is set.
 * Results change by a few percent with block size and slope pattern depth ({{sec:coneacc}}).
-* The clock is the plant capacity only; there is no BCM (fleet) limit. The fixed cost is in the best / worst case, not in the shells or the LG pit.
+* The clock is the plant capacity only; there is no BCM (fleet) limit. The fixed cost is in the nested-shell / whole-pit top-down orders, not in the shells or the LG pit.
 * Haul is a lift by benches to the plant or dump elevation plus a flat leg; real ramps, pit exits and dump lifts are not designed.
 * Blocks are whole benches; the design shell is compared at block mid-height.
 * The FW rule threshold (Inputs: FW rule from dip) needs the geotech's confirmation.
@@ -1222,7 +1244,7 @@ kw: limitations assumptions not included
 kw: references sources courses papers
 
 :::refs
-M413: McGill University, MIME 413 *Strategic Mine Planning under Uncertainty* (Fall 2025): lecture 3 (pit optimisation, nested pits, pit-by-pit, best and worst case), lecture 4 (geological uncertainty and risk in traditional design, notes chapter 10.2), lecture 7 (expected block value example; risk analysis of a traditional design, P10 / P50 / P90) and course notes Appendix C (block economic value, Lerchs-Grossmann, arc chaining).
+M413: McGill University, MIME 413 *Strategic Mine Planning under Uncertainty* (Fall 2025): lecture 3 (pit optimisation, nested pits, pit-by-pit, nested-shell and whole-pit top-down orders), lecture 4 (geological uncertainty and risk in traditional design, notes chapter 10.2), lecture 7 (expected block value example; risk analysis of a traditional design, P10 / P50 / P90) and course notes Appendix C (block economic value, Lerchs-Grossmann, arc chaining).
 GSC88: Hughes, J. D., Klatzel-Mudry, L. & Nikols, D. J. (1989). *A standardized coal resource/reserve reporting system for Canada*. Geological Survey of Canada, Paper 88-21.
 M329: McGill University, MIME 329 *Mining Geology* (Fall 2024): coal resources, block-and-strip estimation after GSC Paper 88-21.
 M419: McGill University, MIME 419 *Surface Mining* (Summer 2025): bench geometry and slope angles, pit limits by maximum flow; lecture 4 (pit optimisation): phases from nested pits, minimum pushback width.

@@ -51,7 +51,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
         </div>
         <p className="muted" style={{ marginBottom: 0 }}>
           Revenue factor {inp.rfMin} to {inp.rfMax} in steps of {inp.rfStep} (change on the Inputs tab). Each shell is the LG pit with the price × RF and the same costs.
-          Discounted value: {(k.discountRate * 100).toFixed(1)}% per year, {k.plantCapacity} Mt clean coal per year, fixed cost CAD {k.fixedCost} M per year, no limit on waste. Best case = shell by shell, inside out; worst case = the whole pit bench by bench, top down.
+          Discounted value: {(k.discountRate * 100).toFixed(1)}% per year, {k.plantCapacity} Mt clean coal per year, fixed cost CAD {k.fixedCost} M per year, no limit on waste. Nested-shell order = shell by shell, inside out; whole-pit top-down = the whole pit bench by bench, top down.
           Runs the LG pit first if the inputs changed{lg ? '' : ' (no LG run yet)'}.
         </p>
         {busy && <p>⏳ {busy}</p>}
@@ -63,7 +63,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
             <div className="card">
               <h2>Choosing the final pit</h2>
               <p style={{ margin: '0 0 8px' }}>
-                Worst case (bench by bench) is highest at <b>RF {sh.rfs[hint.worstIdx].toFixed(2)}</b> ({n0(sh.worst[hint.worstIdx] / 1e6)} M ▲). The best case (shell by shell) is within 1% of its highest from <b>RF {sh.rfs[hint.flatIdx].toFixed(2)}</b> ({n0(sh.best[hint.flatIdx] / 1e6)} M ●, highest {n0(hint.top / 1e6)} M at RF {sh.rfs[hint.bestOk].toFixed(2)}).
+                Whole-pit top-down is highest at <b>RF {sh.rfs[hint.worstIdx].toFixed(2)}</b> ({n0(sh.worst[hint.worstIdx] / 1e6)} M ▲). The nested-shell order (shell by shell) is within 1% of its highest from <b>RF {sh.rfs[hint.flatIdx].toFixed(2)}</b> ({n0(sh.best[hint.flatIdx] / 1e6)} M ●, highest {n0(hint.top / 1e6)} M at RF {sh.rfs[hint.bestOk].toFixed(2)}).
                 A real schedule lands between the two curves, so a final pit between <b>RF {sh.rfs[hint.lo].toFixed(2)} and {sh.rfs[hint.hi].toFixed(2)}</b> (green rows) gives up little value against a bigger pit, with less waste, a shorter life and room if the price falls (RF 0.8 = the last increment still pays at 20% below today's price).
                 Also check the P10 of that shell on the Uncertainty tab, and the pit limit, dumps and infrastructure.
               </p>
@@ -71,7 +71,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
                 <span className="muted">Final pit for the pushbacks: RF {Math.min(1, inp.pbFinalRf).toFixed(2)}</span>
                 {[...new Set([hint.worstIdx, hint.flatIdx, hint.lgIdx].filter((s) => s >= 0))].map((s) => (
                   <button key={s} className={`btn ghost${s === finalIdx ? ' on' : ''}`} onClick={() => setFinalRf(sh.rfs[s])} disabled={s === finalIdx}>
-                    Use RF {sh.rfs[s].toFixed(2)}{s === hint.worstIdx ? ' (worst-case peak)' : s === hint.flatIdx ? ' (best case flat)' : ' (LG pit)'}
+                    Use RF {sh.rfs[s].toFixed(2)}{s === hint.worstIdx ? ' (top-down peak)' : s === hint.flatIdx ? ' (nested-shell order flat)' : ' (LG pit)'}
                   </button>
                 ))}
               </div>
@@ -86,7 +86,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
             <div style={{ overflowX: 'auto', marginTop: 12 }}><table className="t" style={{ fontSize: 12.5 }}>
               <thead><tr><th>Shell</th><th>RF</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th>
                 <th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((m) => <option key={m.k} value={m.k}>{m.label}</option>)}</select></th>
-                <th>Value CAD M (undiscounted)</th>{hasFixed && <th>− Fixed CAD M</th>}<th>Best case CAD M</th><th>Worst case CAD M</th><th>Years</th><th>Increment: clean Mt</th><th>Increment SR</th><th title="Price at which this shell is the LG pit: RF × price">Shell price USD/t</th><th title="Price at which the whole pit's undiscounted value (after fixed cost) is zero">B/E pit USD/t</th><th title="Price at which this increment alone pays for itself (undiscounted)">B/E increment USD/t</th><th title="Price at which the best case NPV is zero">B/E best NPV USD/t</th><th title="Price at which the worst case NPV is zero">B/E worst NPV USD/t</th></tr></thead>
+                <th>Value CAD M (undiscounted)</th>{hasFixed && <th>− Fixed CAD M</th>}<th>Nested-shell order CAD M</th><th>Whole-pit top-down CAD M</th><th>Years</th><th>Increment: clean Mt</th><th>Increment SR</th><th title="Price at which this shell is the LG pit: RF × price">Shell price USD/t</th><th title="Price at which the whole pit's undiscounted value (after fixed cost) is zero">B/E pit USD/t</th><th title="Price at which this increment alone pays for itself (undiscounted)">B/E increment USD/t</th><th title="Price at which the nested-shell order NPV is zero">B/E nested-shell NPV USD/t</th><th title="Price at which the whole-pit top-down NPV is zero">B/E top-down NPV USD/t</th></tr></thead>
               <tbody>
                 {sh.pits.map((p, s) => {
                   const inc = sh.incs[s];
@@ -106,8 +106,8 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
               </tbody>
             </table></div>
             <p className="muted" style={{ marginBottom: 0 }}>
-              Every pit is valued at the base price (RF 1.0). "− Fixed" = undiscounted value minus fixed cost × years; best / worst case already take off the discounted fixed cost. ★ = highest best-case value; ▲ = highest worst-case value; ● = first shell whose best case is within 1% of the highest (up to RF 1.0); green rows = the range between ▲ and ●; ◀ = the final pit set for the pushbacks.
-              Break-even prices (B/E) are in USD per clean t at the exchange rate on the Inputs tab (price now {k.priceUsd}): shell price = RF × price (the last increment of that shell just pays); B/E pit = all costs of the pit (and fixed cost × years) / clean t; B/E increment = the same for the increment alone; B/E best / worst NPV = the price at which that case's NPV is zero. "Increment" = the blocks this shell adds to the one before.
+              Every pit is valued at the base price (RF 1.0). "− Fixed" = undiscounted value minus fixed cost × years; nested-shell / whole-pit top-down orders already take off the discounted fixed cost. ★ = highest nested-shell order value; ▲ = highest whole-pit top-down value; ● = first shell whose nested-shell order is within 1% of the highest (up to RF 1.0); green rows = the range between ▲ and ●; ◀ = the final pit set for the pushbacks.
+              Break-even prices (B/E) are in USD per clean t at the exchange rate on the Inputs tab (price now {k.priceUsd}): shell price = RF × price (the last increment of that shell just pays); B/E pit = all costs of the pit (and fixed cost × years) / clean t; B/E increment = the same for the increment alone; B/E nested-shell / top-down NPV = the price at which the NPV in that order is zero. "Increment" = the blocks this shell adds to the one before.
               Solve {fmtTime(sh.times.solve / 1000)}, pit-by-pit {fmtTime(sh.times.npv / 1000)}.
             </p>
           </div>
@@ -119,12 +119,12 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
   );
 }
 
-/** Pit-by-pit charts. kind "npv": best and worst case discounted value (one axis, $B). kind "coal": clean coal per pit. */
+/** Pit-by-pit charts. kind "npv": nested-shell and whole-pit top-down orders discounted value (one axis, $B). kind "coal": clean coal per pit. */
 function PitChart({ sh, hover, setHover, bestIdx, finalIdx, kind }: { sh: ShellSummary; hover: number | null; setHover: (s: number | null) => void; bestIdx: number; finalIdx: number; kind: 'npv' | 'coal' }) {
   const W = 560, H = 280, L = 56, R = 12, T = 42, B = 40;
   const S = sh.rfs.length;
   const series = kind === 'npv'
-    ? [{ name: 'Best case', color: '#257de0', v: sh.best.map((x) => x / 1e9) }, { name: 'Worst case', color: '#f47230', v: sh.worst.map((x) => x / 1e9) }]
+    ? [{ name: 'Nested-shell order', color: '#257de0', v: sh.best.map((x) => x / 1e9) }, { name: 'Whole-pit top-down', color: '#f47230', v: sh.worst.map((x) => x / 1e9) }]
     : [{ name: 'Clean coal', color: '#257de0', v: sh.pits.map((p) => p.cleanT / 1e6) }];
   const all = series.flatMap((s) => s.v);
   let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
@@ -166,10 +166,10 @@ function PitChart({ sh, hover, setHover, bestIdx, finalIdx, kind }: { sh: ShellS
         : series.map((sr) => (
           <g key={sr.name}>
             <polyline points={sr.v.map((v, s) => `${X(s)},${Y(v)}`).join(' ')} fill="none" stroke={sr.color} strokeWidth={2} />
-            {sr.v.map((v, s) => <circle key={s} cx={X(s)} cy={Y(v)} r={(s === bestIdx && sr.name === 'Best case' ? 5.5 : 4) * (S > 40 ? 0.6 : 1)} fill={sr.color} stroke="#fff" strokeWidth={S > 40 ? 1 : 2} />)}
+            {sr.v.map((v, s) => <circle key={s} cx={X(s)} cy={Y(v)} r={(s === bestIdx && sr.name === 'Nested-shell order' ? 5.5 : 4) * (S > 40 ? 0.6 : 1)} fill={sr.color} stroke="#fff" strokeWidth={S > 40 ? 1 : 2} />)}
           </g>
         ))}
-      {kind === 'npv' && bestIdx >= 0 && <text x={X(bestIdx)} y={Y(series[0].v[bestIdx]) - 10} textAnchor={bestIdx > S * 0.85 ? 'end' : bestIdx < S * 0.15 ? 'start' : 'middle'} fill="#222" fontWeight={650}>★ highest best case {fmt(series[0].v[bestIdx])}</text>}
+      {kind === 'npv' && bestIdx >= 0 && <text x={X(bestIdx)} y={Y(series[0].v[bestIdx]) - 10} textAnchor={bestIdx > S * 0.85 ? 'end' : bestIdx < S * 0.15 ? 'start' : 'middle'} fill="#222" fontWeight={650}>★ highest nested-shell order {fmt(series[0].v[bestIdx])}</text>}
       {finalIdx >= 0 && <g><line x1={X(finalIdx)} x2={X(finalIdx)} y1={T - 10} y2={H - B} stroke="#d81b60" strokeWidth={1.5} strokeDasharray="4 3" /><text x={X(finalIdx) + (finalIdx > S * 0.7 ? -5 : 5)} y={T - 4} textAnchor={finalIdx > S * 0.7 ? 'end' : 'start'} fill="#d81b60" fontWeight={650} stroke="#fff" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">final pit RF {sh.rfs[finalIdx].toFixed(2)}</text></g>}
       {sh.rfs.map((_, s) => <rect key={s} x={X(s) - (W - L - R) / S / 2} y={T} width={(W - L - R) / S} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(s)} />)}
       {hover !== null && (() => {
@@ -253,14 +253,14 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf, wasteDensi
           <div style={{ marginTop: 12 }}>
             <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Final pit vs design pit shell</h3>
             <table className="t">
-              <thead><tr><th>Pit</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((md) => <option key={md.k} value={md.k}>{md.label}</option>)}</select></th><th>Value CAD M (undiscounted)</th><th>NPV best case CAD M</th><th>NPV worst case CAD M</th><th></th></tr></thead>
+              <thead><tr><th>Pit</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((md) => <option key={md.k} value={md.k}>{md.label}</option>)}</select></th><th>Value CAD M (undiscounted)</th><th>NPV nested-shell order CAD M</th><th>NPV whole-pit top-down CAD M</th><th></th></tr></thead>
               <tbody>{rows.map(([l, s, note], q) => s && (
                 <tr key={l} style={{ fontWeight: q < 2 || q === 5 ? 650 : undefined, borderTop: q === 5 ? '2px solid #ddd' : undefined }}>
                   <td>{l}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td><td>{srv(s)}</td><td>{n0(s.value / 1e6)}</td>{(() => { const v = q === 0 ? cmp.npv?.pit : q === 1 ? cmp.npv?.design : null; return v ? <><td>{n0(v.best / 1e6)}</td><td>{n0(v.worst / 1e6)}</td></> : <><td className="muted">–</td><td className="muted">–</td></>; })()}<td className="muted" style={{ textAlign: 'left' }}>{note}</td>
                 </tr>
               ))}</tbody>
             </table>
-            <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>NPV on the clean coal clock at the plant capacity, minus the discounted fixed cost (same as the shells table). Best case = shell by shell (design pit: design blocks in no shell come last); worst case = bench by bench from the top. A real schedule lands between the two.</div>
+            <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>NPV on the clean coal clock at the plant capacity, minus the discounted fixed cost (same as the shells table). Nested-shell order = shell by shell (design pit: design blocks in no shell come last); whole-pit top-down = bench by bench from the top. A real schedule lands between the two.</div>
           </div>
         );
       })()}
@@ -346,7 +346,7 @@ export function ShellPlan({ grid: g, plan, mode, setMode, S, rfs, limit, axis, i
   );
 }
 
-/** Year by year for one final pit (best or worst case order): quantities, revenue, each cost and the cash flow. */
+/** Year by year for one final pit (nested-shell or whole-pit top-down order): quantities, revenue, each cost and the cash flow. */
 function YearlyCard({ sh, bestIdx, finalIdx }: { sh: ShellSummary; bestIdx: number; finalIdx: number }) {
   const S = sh.rfs.length;
   const lgIdx = sh.rfs.findIndex((rf) => Math.abs(rf - 1) < 1e-9);
@@ -381,8 +381,8 @@ function YearlyCard({ sh, bestIdx, finalIdx }: { sh: ShellSummary; bestIdx: numb
           </select>
         </label>
         <div className="seg">
-          <button className={mode === 'best' ? 'on' : ''} onClick={() => setMode('best')}>Best case (shell by shell)</button>
-          <button className={mode === 'worst' ? 'on' : ''} onClick={() => setMode('worst')}>Worst case (bench by bench)</button>
+          <button className={mode === 'best' ? 'on' : ''} onClick={() => setMode('best')}>Nested-shell order</button>
+          <button className={mode === 'worst' ? 'on' : ''} onClick={() => setMode('worst')}>Whole-pit top-down</button>
         </div>
       </div>
       <YearChart rows={rows} hover={hover} setHover={setHover} />
@@ -396,7 +396,7 @@ function YearlyCard({ sh, bestIdx, finalIdx }: { sh: ShellSummary; bestIdx: numb
         </tbody>
       </table></div>
       <p className="muted" style={{ marginBottom: 0 }}>
-        Same clock as the best / worst case: a block is in the year its clean coal comes out at the plant capacity; waste goes with the coal it uncovers (no BCM limit yet), so the waste per year follows the order, not a fleet.
+        Same clock as the nested-shell / whole-pit top-down orders: a block is in the year its clean coal comes out at the plant capacity; waste goes with the coal it uncovers (no BCM limit yet), so the waste per year follows the order, not a fleet.
         Cash flow = revenue − total cost; discounted = cash flow / (1 + i)^year, and the discounted total equals the {mode} case value of this pit in the table above. All money CAD (price in USD × exchange rate).
       </p>
     </div>

@@ -83,8 +83,8 @@ export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity,
                     <td>{n0(p.npvChosen / 1e6)}</td><td>{n0(p.npv / 1e6)}</td><td>{n0(p.moved.blocks)} blocks, {Mx(p.moved.bcm, 0)} Mbcm</td><td>{n0(p.moved.narrowLeft)}</td>
                   </tr>
                 ))}
-                <tr><td>Best case: fine shell by shell</td><td>–</td><td></td><td>{n0(pb.best / 1e6)}</td><td></td><td></td></tr>
-                <tr><td>Worst case: whole pit bench by bench</td><td>–</td><td></td><td>{n0(pb.worst / 1e6)}</td><td></td><td></td></tr>
+                <tr><td>Nested-shell order: fine shell by shell</td><td>–</td><td></td><td>{n0(pb.best / 1e6)}</td><td></td><td></td></tr>
+                <tr><td>Whole-pit top-down: bench by bench</td><td>–</td><td></td><td>{n0(pb.worst / 1e6)}</td><td></td><td></td></tr>
               </tbody>
             </table>
             <p className="muted" style={{ marginBottom: 0 }}>

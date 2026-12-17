@@ -75,7 +75,7 @@ function Results({ res, k, grid, limit, ask, subscribe, busy, finalRf }: { final
         <h2>Fixed pits on {res.p.n} realisations</h2>
         <div style={{ overflowX: 'auto' }}><table className="t">
           <thead>
-            <tr><th rowSpan={2}>Pit</th><th rowSpan={2}>Total Mbcm</th><th colSpan={4} style={{ textAlign: 'center' }}>Clean coal Mt</th><th colSpan={4} style={{ textAlign: 'center' }}>Value CAD M (undiscounted)</th><th colSpan={4} style={{ textAlign: 'center' }}>NPV CAD M, bench by bench (worst case order)</th></tr>
+            <tr><th rowSpan={2}>Pit</th><th rowSpan={2}>Total Mbcm</th><th colSpan={4} style={{ textAlign: 'center' }}>Clean coal Mt</th><th colSpan={4} style={{ textAlign: 'center' }}>Value CAD M (undiscounted)</th><th colSpan={4} style={{ textAlign: 'center' }}>NPV CAD M, bench by bench (whole-pit top-down order)</th></tr>
             <tr><th>Base model</th><th>P10</th><th>P50</th><th>P90</th><th>Base model</th><th>P10</th><th>P50</th><th>P90</th><th>Base model</th><th>P10</th><th>P50</th><th>P90</th></tr>
           </thead>
           <tbody>
@@ -117,7 +117,7 @@ function Results({ res, k, grid, limit, ask, subscribe, busy, finalRf }: { final
   );
 }
 
-/** Best case NPV and clean coal per shell: P10-P90 band, P50 line and the base model. One axis per chart. */
+/** Nested-shell order NPV and clean coal per shell: P10-P90 band, P50 line and the base model. One axis per chart. */
 function ShellBands({ res, finalRf }: { res: UncResult; finalRf: number }) {
   const sh = res.shells!;
   const S = sh.rfs.length;
@@ -134,7 +134,7 @@ function ShellBands({ res, finalRf }: { res: UncResult; finalRf: number }) {
     <div className="card">
       <h2>Nested shells on {res.p.n} realisations</h2>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-        <Band title="Best case NPV: change from the base model (%)" d={npv} rfs={sh.rfs} hover={hover} setHover={setHover} fmt={(x) => `${x > 0 ? '+' : ''}${n1(x, 1)}%`} />
+        <Band title="Nested-shell order NPV: change from the base model (%)" d={npv} rfs={sh.rfs} hover={hover} setHover={setHover} fmt={(x) => `${x > 0 ? '+' : ''}${n1(x, 1)}%`} />
         <Band title="Clean coal: change from the base model (%)" d={coal} rfs={sh.rfs} hover={hover} setHover={setHover} fmt={(x) => `${x > 0 ? '+' : ''}${n1(x, 1)}%`} />
       </div>
       <div className="legend">
@@ -143,7 +143,7 @@ function ShellBands({ res, finalRf }: { res: UncResult; finalRf: number }) {
         <span><i style={{ background: '#f47230' }} />base model (0%)</span>
       </div>
       <div style={{ overflowX: 'auto', marginTop: 10 }}><table className="t" style={{ fontSize: 12 }}>
-        <thead><tr><th>Shell</th><th>RF</th><th>Clean Mt base</th><th>P10</th><th>P90</th><th>Best case CAD M base</th><th>P10</th><th>P50</th><th>P90</th><th>Worst case CAD M base</th><th>P10</th><th>P90</th></tr></thead>
+        <thead><tr><th>Shell</th><th>RF</th><th>Clean Mt base</th><th>P10</th><th>P90</th><th>Nested-shell order CAD M base</th><th>P10</th><th>P50</th><th>P90</th><th>Whole-pit top-down CAD M base</th><th>P10</th><th>P90</th></tr></thead>
         <tbody>{sh.rfs.map((rf, s) => (
           <tr key={s} style={{ background: hover === s ? '#f3efe6' : undefined, fontWeight: Math.abs(rf - Math.min(1, finalRf)) < 1e-6 ? 650 : undefined }} onMouseEnter={() => setHover(s)} onMouseLeave={() => setHover(null)}>
             <td>{s + 1}</td><td>{rf.toFixed(2)}{Math.abs(rf - Math.min(1, finalRf)) < 1e-6 ? ' ◀ final pit' : ''}</td><td>{Mx(sh.base.cleanT[s])}</td><td>{Mx(pct(col(sh.cleanT, s), 10))}</td><td>{Mx(pct(col(sh.cleanT, s), 90))}</td>

@@ -296,7 +296,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
               runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * pbFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'sched' && (site
-          ? <SchedulePanel pb={pbStale && busy ? null : pbRes} pbStale={pbStale} inp={inp} ask={ask} subscribe={subscribe} busy={busy} />
+          ? <SchedulePanel setMode={(m) => setInp({ ...inp, schedMode: m })} pb={pbStale && busy ? null : pbRes} pbStale={pbStale} inp={inp} ask={ask} subscribe={subscribe} busy={busy} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'unc' && (site
           ? (() => {

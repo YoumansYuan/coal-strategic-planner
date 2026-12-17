@@ -17,6 +17,11 @@ import type { LgResult } from './lg';
  * covered AND the year has mined at least the level B, or the BCM cap is reached, or nothing more is allowed.
  * B is the smallest level (found by bisection) that keeps the coal shortfall as small as at B = cap: the flattest
  * BCM that still feeds the plant. Mining above the coal need is pre-stripping (its coal waits in the stockpile).
+ *
+ * Modes (inputs.schedMode):
+ *  - 'coal': the above;
+ *  - 'tmm': every year mines exactly the constant TMM (level = cap = TMM, no stockpile limit): coal as it falls;
+ *  - 'life': the smallest constant TMM (bisection) whose schedule has mined the whole pit by year `schedLife`.
  */
 
 export interface SchedYear {
@@ -45,6 +50,11 @@ export interface ScheduleResult {
   phaseStart: number[]; phaseEnd: number[];
   /** checks on the result: largest benches started by a phase in a year, smallest lag kept (benches) */
   maxSink: number; minLag: number;
+  mode: 'coal' | 'tmm' | 'life';
+  /** largest year-end stockpile (t clean) and the last year with any mining */
+  peakStock: number; lastMiningYear: number;
+  /** fixed life mode: the life asked for and whether any TMM meets it (if not, the TMM that gives the shortest life) */
+  lifeTarget: number; lifeOk: boolean;
   times: { ms: number };
 }
 
@@ -162,7 +172,9 @@ function simulate(units: Unit[][], o: SimOpts, full: boolean) {
     years.push(yr);
   }
   const npv = years.reduce((a, r) => a + r.dcf, 0);
-  return { years, shortfall, shortYears, npv, phaseStart, phaseEnd, maxSink, minLag };
+  let lastMiningYear = 0, peakStock = 0;
+  for (const r of years) { if (r.bcm > 0) lastMiningYear = r.year; peakStock = Math.max(peakStock, r.stock); }
+  return { years, shortfall, shortYears, npv, phaseStart, phaseEnd, maxSink, minLag, lastMiningYear, peakStock };
 }
 
 export function runSchedule(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: number): ScheduleResult {
@@ -175,17 +187,45 @@ export function runSchedule(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
     cap: Math.max(1, inp.schedBcmCap * 1e6), level: 0, maxStock: inp.schedMaxStock >= 0 ? inp.schedMaxStock * 1e6 : Infinity, lag: Math.max(0, Math.round(inp.schedLag)), sink: Math.max(1, Math.round(inp.schedSink)),
     rate: inp.discountRate, F: inp.fixedCost * 1e6, zBase: r.bm.zBase, bh: r.bm.bh,
   };
-  const atCap = simulate(units, { ...base, level: base.cap }, false);
-  const tol = Math.max(1, 1e-4 * capT);
-  let lo = 0, hi = base.cap;
-  for (let it = 0; it < 40 && hi - lo > 1e4; it++) {
-    const mid = (lo + hi) / 2;
-    if (simulate(units, { ...base, level: mid }, false).shortfall <= atCap.shortfall + tol) hi = mid; else lo = mid;
+  const mode: ScheduleResult['mode'] = inp.schedMode === 'tmm' || inp.schedMode === 'life' ? inp.schedMode : 'coal';
+  const lifeTarget = Math.max(1, Math.round(inp.schedLife));
+  let lifeOk = true;
+  let opts: SimOpts;
+  if (mode === 'coal') {
+    const atCap = simulate(units, { ...base, level: base.cap }, false);
+    const tol = Math.max(1, 1e-4 * capT);
+    let lo = 0, hi = base.cap;
+    for (let it = 0; it < 40 && hi - lo > 1e4; it++) {
+      const mid = (lo + hi) / 2;
+      if (simulate(units, { ...base, level: mid }, false).shortfall <= atCap.shortfall + tol) hi = mid; else lo = mid;
+    }
+    opts = { ...base, level: hi };
+  } else {
+    // constant TMM: level = cap = TMM every year, every tonne of coal kept (no stockpile limit)
+    const tmm = (t: number): SimOpts => ({ ...base, cap: t, level: t, maxStock: Infinity });
+    if (mode === 'tmm') opts = tmm(Math.max(1, inp.schedTmm * 1e6));
+    else {
+      // fixed life: smallest TMM with the whole pit mined by the target year; the rules (lag, sinking) may make the
+      // target impossible at any TMM: then aim for the shortest life they allow
+      const total = units.reduce((a, us) => a + us.reduce((b, u) => b + u.bcm, 0), 0);
+      const fin = (t: number) => simulate(units, tmm(t), false).lastMiningYear;
+      let hi = Math.max(1, total);
+      let goal = lifeTarget;
+      const best = fin(hi);
+      if (best > goal) { lifeOk = false; goal = best; }
+      let lo = 0;
+      for (let it = 0; it < 50 && hi - lo > Math.max(1e4, 1e-5 * hi); it++) {
+        const mid = (lo + hi) / 2;
+        if (fin(mid) <= goal) hi = mid; else lo = mid;
+      }
+      opts = tmm(hi);
+    }
   }
-  const s = simulate(units, { ...base, level: hi }, true);
+  const s = simulate(units, opts, true);
   return {
-    years: s.years, level: hi, cap: base.cap, npv: s.npv, shortfall: s.shortfall, shortYears: s.shortYears,
+    years: s.years, level: opts.level, cap: opts.cap, npv: s.npv, shortfall: s.shortfall, shortYears: s.shortYears,
     phaseStart: s.phaseStart, phaseEnd: s.phaseEnd, maxSink: s.maxSink, minLag: Number.isFinite(s.minLag) ? s.minLag : NaN,
+    mode, peakStock: s.peakStock, lastMiningYear: s.lastMiningYear, lifeTarget, lifeOk,
     times: { ms: performance.now() - t0 },
   };
 }

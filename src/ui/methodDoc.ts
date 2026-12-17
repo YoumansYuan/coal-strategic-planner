@@ -298,7 +298,7 @@ export const SYNONYMS: Record<string, string[]> = {
   min: ['minimum'],
   max: ['maximum'],
 };
-export const SEARCH_SUGGEST = ['Revenue factor', 'Break-even', 'EFH', 'Footwall', 'Strip ratio', 'Min cut', 'Best case', 'Local dip', 'Boundary', 'Coal volume'];
+export const SEARCH_SUGGEST = ['Revenue factor', 'Break-even', 'EFH', 'Footwall', 'Strip ratio', 'Min cut', 'Nested-shell order', 'Local dip', 'Boundary', 'Coal volume'];
 
 const words = (s: string) => s.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 function ed1(a: string, b: string): boolean {

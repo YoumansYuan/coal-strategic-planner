@@ -11,7 +11,10 @@ const n0 = (x: number) => Math.round(x).toLocaleString();
 const n1 = (x: number, d = 1) => x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 
-export function SchedulePanel({ pb, pbStale, inp, ask, subscribe, busy }: {
+const MODES: [string, string][] = [['coal', 'Meet the coal target'], ['tmm', 'Constant TMM'], ['life', 'Fixed life']];
+
+export function SchedulePanel({ pb, pbStale, inp, ask, subscribe, busy, setMode }: {
+  setMode: (m: string) => void;
   pb: PbSummary | null; pbStale: boolean; inp: Inputs; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: string | null;
 }) {
   const [rule, setRuleState] = useState<PbRule>(() => (localStorage.getItem('csp.pbRule') as PbRule) || 'npv');
@@ -40,7 +43,9 @@ export function SchedulePanel({ pb, pbStale, inp, ask, subscribe, busy }: {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="card">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <h2 style={{ margin: 0, flex: 1 }}>Yearly schedule</h2>
+          <h2 style={{ margin: 0 }}>Yearly schedule</h2>
+          <div className="seg">{MODES.map(([k, l]) => <button key={k} className={(inp.schedMode || 'coal') === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}</div>
+          <span style={{ flex: 1 }} />
           {pbStale && <span className="muted">Inputs changed since the pushbacks were run</span>}
           <span className="muted">Pushbacks:</span>
           <div className="seg">
@@ -50,10 +55,12 @@ export function SchedulePanel({ pb, pbStale, inp, ask, subscribe, busy }: {
         </div>
         <p className="muted" style={{ marginBottom: 0 }}>
           The {P} phases of the pushbacks ({plan.dirLabel}) are mined bench by bench, top bench first in each phase. Coal target {inp.plantCapacity} Mt clean per year
-          {ramp.length ? ` (ramp-up ${ramp.map((x) => `${n0(x * 100)}%`).join(', ')}, then 100%)` : ''}; at most {inp.schedBcmCap} Mbcm per year;
-          a phase stays {inp.schedLag} benches behind the phase before; at most {inp.schedSink} new benches per phase per year; coal mined ahead waits in a ROM stockpile of at most {inp.schedMaxStock} Mt clean.
-          Each year mines in phase order until the coal target is covered, then pre-strips (most waste per coal first) up to an even BCM level: the lowest level that still feeds the plant as well as the cap allows.
-          Reruns by itself when a schedule input changes (well under a second).
+          {ramp.length ? ` (ramp-up ${ramp.map((x) => `${n0(x * 100)}%`).join(', ')}, then 100%)` : ''};
+          a phase stays {inp.schedLag} benches behind the phase before; at most {inp.schedSink} new benches per phase per year.{' '}
+          {inp.schedMode === 'tmm' ? <>Every year moves the same <b>{inp.schedTmm} Mbcm</b> (constant TMM): phase order until the coal target is covered, then pre-stripping (most waste per coal first) up to the TMM. Coal comes out as it falls; the stockpile keeps every tonne the plant cannot take (no limit; its peak is shown).</>
+            : inp.schedMode === 'life' ? <>Finds the smallest constant TMM that mines the whole pit within <b>{inp.schedLife} years</b>, mining like the constant TMM mode. The plant still takes at most its capacity, so coal mined faster than that piles up in the stockpile and is processed after mining ends.</>
+            : <>At most {inp.schedBcmCap} Mbcm per year; coal mined ahead waits in a ROM stockpile of at most {inp.schedMaxStock} Mt clean. Each year mines in phase order until the coal target is covered, then pre-strips (most waste per coal first) up to an even BCM level: the lowest level that still feeds the plant as well as the cap allows.</>}
+          {' '}A rule-based schedule (no optimiser); reruns by itself when a schedule input changes (well under a second).
         </p>
       </div>
       {none && <div className="card muted">The LG pit was run again since these pushbacks: press Run pushbacks on the Pushbacks tab, then come back.</div>}
@@ -73,15 +80,18 @@ function Results({ res, P }: { res: ScheduleResult; P: number }) {
         <table className="t kpi" style={{ fontSize: 13 }}>
           <tbody>
             <tr><td>NPV (schedule)</td><td><b>{n0(res.npv / 1e6)}</b> CAD M</td><td className="muted">cash flow of each year discounted at year end, minus the fixed cost each year</td></tr>
-            <tr><td>Life</td><td><b>{life}</b> years</td><td className="muted">{fullYears} years at the full coal target; {n1(totClean / 1e6)} Mt clean, {n1(totBcm / 1e6)} Mbcm in all</td></tr>
-            <tr><td>Even BCM level</td><td><b>{Mx(res.level)}</b> Mbcm/yr</td><td className="muted">cap {Mx(res.cap)} Mbcm/yr; years above the level only where the coal target needs it</td></tr>
+            <tr><td>Life</td><td><b>{life}</b> years</td><td className="muted">mining ends in year {res.lastMiningYear}{life > res.lastMiningYear ? `, the plant runs on from the stockpile to year ${life}` : ''}; {fullYears} years at the full coal target; {n1(totClean / 1e6)} Mt clean, {n1(totBcm / 1e6)} Mbcm in all</td></tr>
+            {res.mode === 'coal' && <tr><td>Even BCM level</td><td><b>{Mx(res.level)}</b> Mbcm/yr</td><td className="muted">cap {Mx(res.cap)} Mbcm/yr; years above the level only where the coal target needs it</td></tr>}
+            {res.mode === 'tmm' && <tr><td>Constant TMM</td><td><b>{Mx(res.cap)}</b> Mbcm/yr</td><td className="muted">every year until the pit runs out (Inputs: Constant TMM); a year mines less only where the bench lag or sinking rate stop it</td></tr>}
+            {res.mode === 'life' && <tr style={res.lifeOk ? undefined : { color: 'var(--bad)' }}><td>TMM for the life</td><td><b>{Mx(res.cap)}</b> Mbcm/yr</td><td>{res.lifeOk ? `smallest constant TMM that mines the whole pit by year ${res.lifeTarget}` : `no TMM finishes in ${res.lifeTarget} years: the bench lag and sinking rate allow ${res.lastMiningYear} years at the soonest; this is the smallest TMM that does that`}</td></tr>}
+            <tr><td>Largest stockpile</td><td><b>{Mx(res.peakStock, 2)}</b> Mt clean</td><td className="muted">{res.mode === 'coal' ? 'kept at most at the ROM stockpile limit' : 'no limit in this mode: the stockpile this schedule needs'} (year end)</td></tr>
             <tr style={res.shortfall > 0 ? { color: 'var(--bad)' } : undefined}><td>Coal short of the target</td><td><b>{Mx(res.shortfall, 1)}</b> Mt clean</td><td>{res.shortYears.length ? `years ${res.shortYears.join(', ')}` : 'none'} (while mining is still going on)</td></tr>
             <tr><td>Checks</td><td colSpan={2} className="muted">most new benches a phase started in a year: {res.maxSink}; smallest bench lag kept: {Number.isNaN(res.minLag) ? '–' : res.minLag} benches; run {n0(res.times.ms)} ms</td></tr>
             <tr><td>Phases</td><td colSpan={2}>{res.phaseStart.map((s, p) => <span key={p} style={{ marginRight: 14 }}><i style={{ display: 'inline-block', width: 10, height: 10, background: shellColor(p, P), marginRight: 4, borderRadius: 2 }} />Phase {p + 1}: years {s}–{res.phaseEnd[p]}</span>)}</td></tr>
           </tbody>
         </table>
       </div>
-      <Bars title="Mbcm mined per year, by phase" years={Y} P={P} cap={res.cap / 1e6} level={res.level / 1e6} />
+      <Bars title="Mbcm mined per year, by phase" years={Y} P={P} cap={res.cap / 1e6} level={res.level / 1e6} tmm={res.mode !== 'coal'} />
       <CoalBars years={Y} />
       <YearTable years={Y} P={P} />
     </>
@@ -94,7 +104,7 @@ function niceStep(hi: number) {
 }
 
 /** Stacked bars: BCM per year by phase, with the cap and the even level. */
-function Bars({ title, years, P, cap, level }: { title: string; years: SchedYear[]; P: number; cap: number; level: number }) {
+function Bars({ title, years, P, cap, level, tmm }: { title: string; years: SchedYear[]; P: number; cap: number; level: number; tmm: boolean }) {
   const [hover, setHover] = useState<number | null>(null);
   const W = 1100, H = 260, L = 56, R = 12, T = 30, B = 30;
   const N = Math.max(1, years.length);
@@ -128,10 +138,15 @@ function Bars({ title, years, P, cap, level }: { title: string; years: SchedYear
             </g>
           );
         })}
-        <line x1={L} x2={W - R} y1={Yp(cap)} y2={Yp(cap)} stroke="#c0392b" strokeDasharray="5 3" />
-        <text x={L + 4} y={Yp(cap) - 4} fill="#c0392b">cap {n0(cap)}</text>
-        <line x1={L} x2={W - R} y1={Yp(level)} y2={Yp(level)} stroke="#333" strokeDasharray="2 3" />
-        <text x={L + 70} y={Yp(level) - 4} fill="#333">even level {n1(level, 1)}</text>
+        {tmm ? <>
+          <line x1={L} x2={W - R} y1={Yp(cap)} y2={Yp(cap)} stroke="#333" strokeDasharray="5 3" />
+          <text x={L + 4} y={Yp(cap) - 4} fill="#333">TMM {n1(cap, 1)}</text>
+        </> : <>
+          <line x1={L} x2={W - R} y1={Yp(cap)} y2={Yp(cap)} stroke="#c0392b" strokeDasharray="5 3" />
+          <text x={L + 4} y={Yp(cap) - 4} fill="#c0392b">cap {n0(cap)}</text>
+          <line x1={L} x2={W - R} y1={Yp(level)} y2={Yp(level)} stroke="#333" strokeDasharray="2 3" />
+          <text x={L + 70} y={Yp(level) - 4} fill="#333">even level {n1(level, 1)}</text>
+        </>}
         {hover !== null && years[hover] && (() => {
           const yr = years[hover];
           const lines = [`Year ${yr.year}: ${n1(yr.bcm / 1e6)} Mbcm`, ...yr.bcmByPhase.map((v, p) => (v > 0 ? `Phase ${p + 1}: ${n1(v / 1e6)}` : '')).filter(Boolean)];
