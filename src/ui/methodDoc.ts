@@ -257,7 +257,7 @@ export function renderDoc(src: string): DocOut {
       } else notes.push(l);
     }
     if (!maths.length) errors.push(`equation "${title}" has no formula`);
-    const plain = (s: string) => s.replace(/\$([^$]*)\$/g, '$1').replace(/\\[a-zA-Z]+/g, ' ').replace(/[{}_^*]/g, ' ').replace(/\s+/g, ' ').trim();
+    const plain = (s: string) => s.replace(/\[@[^\]]*\]|\{\{[^}]*\}\}/g, '').replace(/\$([^$]*)\$/g, '$1').replace(/\\[a-zA-Z]+/g, ' ').replace(/[{}_^*]/g, ' ').replace(/\s+/g, ' ').trim();
     const desc = where.map((w) => `${plain(w[1] ?? '')}${w[2] && w[2] !== '–' ? ` (${w[2]})` : ''}`).join('; ');
     const whereHtml = where.length
       ? `<table class="m-where"><tbody>${where.map((w) => `<tr><td class="m-sym">${mdInline(w[0])}</td><td>${mdInline(w[1] ?? '')}${w[3] ? `<span class="m-from">${mdInline(w[3])}</span>` : ''}</td><td class="m-unit">${w[2] && w[2] !== '–' ? mdInline(w[2]) : ''}</td></tr>`).join('')}</tbody></table>`

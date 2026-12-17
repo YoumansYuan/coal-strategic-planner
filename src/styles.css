@@ -118,6 +118,8 @@ table.t input, table.t select { width: 80px; font: inherit; padding: 2px 4px; bo
 .m-toc { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; display: flex; flex-direction: column; gap: 1px; font-size: 13px; padding: 10px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .m-toc > b { padding: 2px 8px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .m-toc a { display: block; padding: 3px 8px 3px 18px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.toc-star { color: #d4a017; font-size: 14px; }
+.m-cover { display: block; width: 210px; margin: 6px 0 12px; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 .m-toc a.toc-part { padding-left: 8px; margin-top: 6px; font-weight: 600; }
 .m-toc a:hover { background: var(--panel-2); }
 .m-toc a.on { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }

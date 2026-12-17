@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import md from '../../docs/methodology.md?raw';
+import gscCover from '../assets/gsc88-21-cover.jpg';
 import { renderDoc, searchDoc, snippet, mark, SEARCH_SUGGEST, type Hit, type HitKind, type SearchItem } from './methodDoc';
 
 const KIND_LABEL: Record<HitKind, string> = { section: 'Section', formula: 'Formula', term: 'Term', table: 'Table', reference: 'Reference', text: 'Text' };
@@ -47,7 +48,7 @@ function jump(id: string) {
 }
 
 export function Methodology() {
-  const doc = useMemo(() => renderDoc(md), []);
+  const doc = useMemo(() => { const d = renderDoc(md); return { ...d, html: d.html.replace(/src="gsc88-21-cover\.jpg"/g, `src="${gscCover}" class="m-cover"`) }; }, []);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [index, setIndex] = useState<SearchItem[]>([]);
@@ -116,7 +117,7 @@ export function Methodology() {
         {doc.toc.map((t) => (
           <a key={t.id} href={`#${t.id}`} className={`${t.part ? 'toc-part' : ''} ${activeToc === t.id ? 'on' : ''}`}
             onClick={(e) => { e.preventDefault(); jump(t.id); }}>
-            {t.text}
+            {t.text.includes('★') ? <>{t.text.replace(' ★', '')} <span className="toc-star" title="Uses GSC Paper 88-21 most">★</span></> : t.text}
           </a>
         ))}
       </nav>
