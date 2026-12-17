@@ -69,6 +69,9 @@ export const DEFAULT_INPUTS: Inputs = {
   schedMode: 'coal',
   schedTmm: 100,
   schedLife: 25,
+  optPenalty: 1,
+  optTime: 60,
+  optWindow: 1,
   pbMinWidth: 60,
   pbFinalRf: 1,
   pbRfStep: 0.01,
@@ -84,10 +87,11 @@ export const SIGMA_PRESETS: { name: string; z0: number; z500: number }[] = [
 ];
 
 /** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
-export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'schedMode', 'schedTmm', 'schedLife'];
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'schedMode', 'schedTmm', 'schedLife', 'optPenalty', 'optTime', 'optWindow'];
 export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost'];
 export const PB_KEYS: (keyof Inputs)[] = ['rfMin', 'discountRate', 'plantCapacity', 'pbFinalRf', 'nPushbacks', 'pbMinWidth', 'pbRfStep'];
 /** inputs of the schedule only (changing them reruns the schedule, not the pushbacks) */
+export const OPT_KEYS: (keyof Inputs)[] = ['optPenalty', 'optTime', 'optWindow'];
 export const SCHED_KEYS: (keyof Inputs)[] = ['schedMode', 'schedRamp', 'schedBcmCap', 'schedTmm', 'schedLife', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'plantCapacity', 'discountRate', 'fixedCost'];
 
 export interface Field {
@@ -232,6 +236,14 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
     title: 'Schedule mode: fixed life',
     fields: [
       { k: 'schedLife', label: 'Life (years of mining)', unit: 'years', step: 1, min: 1, help: 'Finds the even clean coal rate (at most the plant capacity) whose schedule mines the whole final pit within this many years, with the BCM levelled under the mining capacity. If even the plant capacity is too slow, the shortest possible life is shown and flagged.' },
+    ],
+  },
+  {
+    title: 'Schedule optimiser (step 6)',
+    fields: [
+      { k: 'optPenalty', label: 'Coal shortfall penalty', unit: '× coal margin', step: 0.5, min: 0, help: 'Cost the optimiser puts on each clean t the plant is short of its target (and each t the stockpile ends below its minimum), as a multiple of the coal margin (revenue − processing − selling per clean t). 0 = only the lost time value of the coal counts; higher = keep the plant full even at a lower NPV. The penalty is not in the NPV shown.' },
+      { k: 'optTime', label: 'Solver time limit', unit: 's', step: 10, min: 5, help: 'The solver stops after this time and keeps the best schedule found so far (the gap to the best possible is shown).' },
+      { k: 'optWindow', label: 'Time window', unit: 'years', step: 1, min: 0, help: 'Each bench may finish at most this many years earlier or later than in the rule schedule (and start at most this many years earlier). Smaller = faster and closer to the rule schedule; larger = more freedom but slower.' },
     ],
   },
 ];

@@ -73,7 +73,7 @@ export function SchedulePanel({ pb, pbStale, inp, ask, subscribe, busy, setMode,
   );
 }
 
-function Results({ res, P, inp, viz, site }: { res: ScheduleResult; P: number; inp: Inputs; viz: SchedViz | null; site: LoadedSite }) {
+export function Results({ res, P, inp, viz, site }: { res: ScheduleResult; P: number; inp: Inputs; viz: SchedViz | null; site: LoadedSite }) {
   const Y = res.years;
   const life = Y.length;
   const totBcm = Y.reduce((a, y) => a + y.bcm, 0), totClean = Y.reduce((a, y) => a + y.cleanT, 0);

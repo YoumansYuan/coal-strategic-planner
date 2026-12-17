@@ -67,10 +67,12 @@ export interface ScheduleResult {
   lifeTarget: number; lifeOk: boolean;
   /** per phase, per bench unit (top first): bench index e and the first / last year it is mined (0 = never) */
   unitYears: { e: number; start: number; end: number }[][];
+  /** per phase, per bench unit: fraction mined by the end of each year (index 0 = year 1); the optimiser's starting point */
+  unitCum?: number[][][];
   times: { ms: number; vizMs?: number };
 }
 
-interface Unit { e: number; bcm: number; waste: number; rom: number; clean: number; rev: number; mining: number; haul: number; proc: number; sell: number }
+export interface Unit { e: number; bcm: number; waste: number; rom: number; clean: number; rev: number; mining: number; haul: number; proc: number; sell: number }
 
 /** Parse a ramp-up list like "40, 60, 80" (percent of the target in years 1, 2, 3; 100% after). */
 export function parseRamp(s: string): number[] {
@@ -113,6 +115,7 @@ function simulate(units: Unit[][], o: SimOpts, full: boolean) {
   const curE = (p: number) => (done(p) ? -Infinity : units[p][idx[p]].e);
   let lastFloor = new Array(P).fill(NaN);
   const uy = full ? units.map((us) => us.map((u) => ({ e: u.e, start: 0, end: 0 }))) : [];
+  const cum: number[][][] = full ? units.map((us) => us.map(() => [])) : [];
   for (let y = 1; y <= 400; y++) {
     const allMined = left.every((n) => n === 0);
     if (allMined && stock.clean <= 1e-6) break;
@@ -188,11 +191,12 @@ function simulate(units: Unit[][], o: SimOpts, full: boolean) {
     yr.dcf = yr.cash / Math.pow(1 + o.rate, y);
     lastFloor = yr.floorByPhase;
     years.push(yr);
+    if (full) for (let p = 0; p < P; p++) cum[p].forEach((c, k) => c.push(k < idx[p] ? 1 : k === idx[p] ? frac[p] : 0));
   }
   const npv = years.reduce((a, r) => a + r.dcf, 0);
   let lastMiningYear = 0, peakStock = 0;
   for (const r of years) { if (r.bcm > 0) lastMiningYear = r.year; peakStock = Math.max(peakStock, r.stock); }
-  return { years, shortfall, shortYears, lowStockYears, belowTmmYears, npv, phaseStart, phaseEnd, maxSink, minLag, lastMiningYear, peakStock, unitYears: uy };
+  return { years, shortfall, shortYears, lowStockYears, belowTmmYears, npv, phaseStart, phaseEnd, maxSink, minLag, lastMiningYear, peakStock, unitYears: uy, unitCum: cum };
 }
 
 export function runSchedule(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: number): ScheduleResult {
@@ -249,7 +253,7 @@ export function runSchedule(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
     years: s.years, level: opts.level, cap: opts.cap, npv: s.npv, shortfall: s.shortfall, shortYears: s.shortYears,
     phaseStart: s.phaseStart, phaseEnd: s.phaseEnd, maxSink: s.maxSink, minLag: Number.isFinite(s.minLag) ? s.minLag : NaN,
     mode, bcmCap: base.cap, coalRate, minStock, maxStock, lowStockYears: s.lowStockYears, belowTmmYears: mode === 'tmm' ? s.belowTmmYears : [],
-    peakStock: s.peakStock, lastMiningYear: s.lastMiningYear, lifeTarget, lifeOk, unitYears: s.unitYears,
+    peakStock: s.peakStock, lastMiningYear: s.lastMiningYear, lifeTarget, lifeOk, unitYears: s.unitYears, unitCum: s.unitCum,
     times: { ms: performance.now() - t0 },
   };
 }

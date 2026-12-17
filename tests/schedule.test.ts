@@ -4,6 +4,9 @@ import { runPushbacks } from '../src/core/pushbacks';
 import { parseRamp, runSchedule, schedViz } from '../src/core/schedule';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
 import type { Deposit, Inputs } from '../src/core/types';
+import { runOptimise } from '../src/core/optimise';
+import { highsSolver } from '../src/core/highsSolve';
+import highsLoader from 'highs';
 
 /** Synthetic deposit: sloping topo, one seam dipping to the east (default 20 deg, 3 m thick). */
 function testDeposit(nx = 24, ny = 16, dx = 25, dip = 20, thick = 3): Deposit {
@@ -134,4 +137,21 @@ describe('yearly schedule', () => {
       if (v.start[c + 1] > v.start[c] && Number.isFinite(t)) expect(v.z[v.start[c]]).toBeLessThan(t); // top block floor below topo
     }
   });
+
+  it('optimiser: whole pit mined, rules kept, objective at least the rule schedule\'s', async () => {
+    const h = await (highsLoader as unknown as () => Promise<unknown>)();
+    const i2 = { ...inp, schedBcmCap: 0.4, optWindow: 1, optPenalty: 1 };
+    const rule = runSchedule(r, i2, plan.phaseOf, P);
+    const o = runOptimise(r, i2, plan.phaseOf, P, rule, highsSolver(h), 30);
+    const q = o.sched;
+    expect(o.leftBcm).toBeLessThan(1);
+    const bcm = q.years.reduce((a, y) => a + y.bcm, 0);
+    expect(bcm).toBeCloseTo(tot.bcm, -3);
+    for (const y of q.years) expect(y.bcm).toBeLessThanOrEqual(rule.cap * (1 + 1e-6) + 1);
+    // objective of the rule schedule (same terms): margin x feed - cost of mining, discounted, minus undiscounted penalties
+    const d = (y: number) => 1 / Math.pow(1 + i2.discountRate, y);
+    const objOf = (s: typeof rule) => s.years.reduce((a, y) => a + (y.revenue - y.processing - y.selling - y.mining - y.haul) * d(y.year) - (y.year < rule.lastMiningYear ? o.penalty * Math.max(0, y.target - y.cleanT) : 0), 0);
+    expect(o.objective).toBeGreaterThanOrEqual(objOf(rule) - 1e-4 * Math.abs(objOf(rule)));
+    expect(objOf(q)).toBeCloseTo(o.objective, -3);
+  }, 60000);
 });

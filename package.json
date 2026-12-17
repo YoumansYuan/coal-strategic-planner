@@ -22,6 +22,7 @@
   "homepage": "https://github.com/youmansyuan/coal-strategic-planner#readme",
   "dependencies": {
     "chart.js": "^4.6.3",
+    "highs": "^1.16.0",
     "katex": "^0.16.47",
     "marked": "^15.0.12",
     "react": "^19.3.1",

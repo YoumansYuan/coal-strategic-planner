@@ -1213,33 +1213,29 @@ The same year bar drives three pictures. The plan colours each column as above. 
 Not in the schedule yet: ramps and pit exits, coal blending and quality, waste dump capacity and haul by destination, and the bench width per year. The phase order is fixed by the pushbacks; the schedule does not change it.
 :::
 
-# Schedule optimiser (planned)
-:: Not built yet. The material from the course notes that the next step, a max-NPV schedule, will use, so it is in one place.
+# Schedule optimiser (step 6)
+:: Optimiser tab: a max-NPV schedule of the pushback phases (HiGHS mixed-integer programme), compared with the rule schedule. The course material it builds on, and the stochastic steps still to come.
 
 ## Where the optimiser fits {#optwhy}
 kw: optimiser optimization MIP SIP plan next step rule schedule why options
 
-:::warn
-Nothing in this part is in the app yet. The schedule tab ({{sec:schedwhat}}) is still the rule-based schedule. The course formulations below are written as taught; the adaptation to this app's units ({{sec:optunits}}) is **my proposal**, to agree before coding.
-:::
-
-The rule schedule mines in a fixed priority (coal first, then pre-strip the least coal per BCM). It is quick and easy to check, but it never asks whether another order or another split of the BCM between phases gives more NPV. MIME413 lecture 7 lists the ways of planning a mine, from the traditional chain to stochastic optimisation [@M413, L7]:
+The rule schedule ({{sec:schedwhat}}) mines in a fixed priority (coal first, then pre-strip the least coal per BCM). It is quick and easy to check, but it never asks whether another order or another split of the BCM between phases gives more NPV. MIME413 lecture 7 lists the ways of planning a mine, from the traditional chain to stochastic optimisation [@M413, L7]:
 
 :::steps
-A. Sequential optimisation :: Ultimate pit (LG or pseudoflow), then phases from nested pits, then a bench schedule (LP / MIP). This is what the app does today, with a rule schedule as the last step.
-B. Deterministic MIP :: Optimise the schedule directly for NPV under mining, processing, blending and slope constraints ({{eq:Deterministic schedule MIP}}). One input model, no risk.
-C. Risk analysis of a traditional plan :: Run a fixed plan through simulated orebodies (P10 / P50 / P90). The app's Uncertainty tab does this for pits ({{sec:uncstagea}}).
+A. Sequential optimisation :: Ultimate pit (LG or pseudoflow), then phases from nested pits, then a bench schedule (LP / MIP). The app's Pit limit, Pit shells, Pushbacks and Schedule tabs.
+B. Deterministic MIP :: Optimise the schedule directly for NPV under mining, processing, blending and slope constraints ({{eq:Deterministic schedule MIP}}). One input model, no risk. **Built: the Optimiser tab** ({{sec:optunits}}).
+C. Risk analysis of a traditional plan :: Run a fixed plan through simulated orebodies (P10 / P50 / P90). The app's Uncertainty tab does this for pits ({{sec:uncstagea}}); for the optimised schedule it is the next step.
 D. Probabilistic schedule :: Mine blocks with a high probability of being ore early ("geological risk discounting") and keep the mining smooth with window constraints ({{eq:Smoothing windows}}).
 E. Simulated annealing :: Perturb a schedule to cut the deviations from ore and waste targets over all simulations ({{eq:Annealing acceptance}}).
 F. Two-stage stochastic integer programme (SIP) :: One schedule, valued on all simulations at once, with penalties for missing the targets in each ({{eq:Two-stage SIP schedule}}).
 :::
 
-Plan agreed with the user (2026-12-16): first the deterministic optimiser on the pushback phases (B, in the schedule mode the user picks), then a risk check of that schedule on the seam realisations (C), and only then a stochastic version (F).
+Plan agreed with the user (2026-12-16/17): the deterministic optimiser on the pushback phases (B) in the schedule mode picked on the Schedule tab, with the shells and phases unchanged; then a risk check of that schedule on the seam realisations (C); only then a stochastic version (F). C and F are not built yet.
 
 ## Deterministic schedule MIP {#optmip}
 kw: MIP mixed integer programming objective NPV reserve processing capacity mining capacity blending slope constraint
 
-Code: not built · course notes 11.2 and the copper example of lecture 6 [@M413, L6 and notes 11.2]
+Code: the app's version is {{sec:optunits}} · course notes 11.2 and the copper example of lecture 6 [@M413, L6 and notes 11.2]
 
 :::eq! Deterministic schedule MIP [@M413, notes 11.2]
 $$\max \sum_{t=1}^{p} \sum_{i=1}^{n} C_i^t\, X_i^t,\qquad C_i^t = \frac{V_i}{(1+r)^t}$$
@@ -1257,24 +1253,42 @@ $$m\, X_k^t - \sum_{l=1}^{m} \sum_{r=1}^{t} X_l^r \le 0 \quad \text{(slope)}$$
 All constraints hold in every period $t$. The slope constraint is the compact form (one constraint per block and period instead of $m$); the lower mining bound $MC_{min}$ is there "to force balanced waste production" [@M413, notes 11.2]. Setting $X$ continuous in $[0,1]$ gives the LP relaxation, which solves much faster but can mine part of a block. In coal, the "grade" of the blend is coal quality (ash, CSN, volatile matter), which the app does not model yet.
 :::
 
-## The same on this app's phase-bench units {#optunits}
-kw: LP phase bench unit adaptation proposal HiGHS variables size stockpile lag sinking
+## The optimiser on this app's phase-bench units {#optunits}
+kw: optimiser MIP HiGHS phase bench unit binary window sliding penalty shortfall stockpile lag sinking objective
 
-Code: not built · **my proposal**, adapting {{eq:Deterministic schedule MIP}} to the units of {{eq:Phase bench unit}}
+Code: `optimise.ts` (`runOptimise`), `highsSolve.ts` · solver HiGHS [@HH18] (WebAssembly, in the browser) · adapts {{eq:Deterministic schedule MIP}} to the units of {{eq:Phase bench unit}}
 
-A 40 m block model has about 150 000 blocks in the final pit; with 30 years that would be 4.5 million binary variables. The rule schedule already works on phase-bench units (5 phases × about 55 benches), so the optimiser would too: about 275 units × 32 years ≈ 9 000 variables, small for an LP solver in the browser (HiGHS [@HH18], available as WebAssembly).
+A 40 m block model has about 150 000 blocks in the final pit; with 30 years that would be 4.5 million binary variables. The optimiser uses the rule schedule's phase-bench units instead (one bench of one phase, mined top bench first), which leaves about 280 units × 33 years. It takes the Schedule tab's mode and inputs as they are; only the order and the split of each year's BCM between the units change.
 
-:::eq Phase-bench schedule LP (proposal)
-$$\max \sum_{t} \frac{R_t - C^{proc}_t - C^{sell}_t - \sum_{p,e} (C^{mine}_{p,e} + C^{haul}_{p,e})\, x_{p,e,t} - F_{fix}}{(1+i)^t}$$
-$$y_{p,e,t} = \sum_{r \le t} x_{p,e,r} \le 1,\qquad y_{p,e,t} \le y_{p,e+1,t} \quad \text{(bench above first)}$$
-$$y_{p,e,t} \le y_{p-1,\,e-\ell,\,t} \quad \text{(bench lag)},\qquad \sum_{p,e} Q^{bcm}_{p,e}\, x_{p,e,t} \le \bar V \quad \text{(mining)}$$
-$$H_t = H_{t-1} + \sum_{p,e} Q^{clean}_{p,e}\, x_{p,e,t} - P_t,\quad H_{min} \le H_t \le H_{max},\quad P_t \le T_t \quad \text{(stockpile and plant)}$$
-| $x_{p,e,t}$ | fraction of unit $U_{p,e}$ mined in year $t$ | – | decision, $\ge 0$ |
-| $y_{p,e,t}$ | fraction of the unit mined by the end of year $t$ | – | |
-| $Q^{bcm}_{p,e}$, $Q^{clean}_{p,e}$ | BCM and clean coal of the unit | BCM, t | {{eq:Phase bench unit}} |
-| $\ell$, $\bar V$, $T_t$, $H_{min}$, $H_{max}$ | bench lag, BCM per year (cap, level or TMM by mode), coal target, stockpile limits | | {{sec:schedyear}} |
-| $R_t$, $C^{proc}_t$, $C^{sell}_t$ | revenue, processing and selling of the coal to the plant: $P_t$ times the stockpile value per clean t | CAD | {{eq:Plant and stockpile}} |
-Open points, to agree before coding: (1) $y_{p,e,t} \le y_{p,e+1,t}$ lets a bench start before the one above is finished (the rule schedule waits); waiting exactly needs binary variables. (2) The sinking rate counts benches started, which also needs binaries; an LP can bound $\sum_e x_{p,e,t} \le S$ instead. (3) The stockpile value per tonne is an average, which is not linear; an LP keeps one value per tonne (each unit's coal is sold at its own value). (4) With the coal target as an upper bound on $P_t$, a penalty on the shortfall $T_t - P_t$ keeps the plant fed when NPV alone would not.
+:::eq! Phase-bench schedule MIP
+$$\max \sum_{t=1}^{H} \Big[ \frac{m\,P_t - \sum_{u} (C^{mine}_u + C^{haul}_u)(y_{u,t} - y_{u,t-1})}{(1+i)^t} - \pi\,(s_t + l_t) \Big]$$
+$$y_{u,t-1} \le y_{u,t} \le 1,\qquad w_{u,t-1} \le w_{u,t} \le y_{u,t},\qquad w_{u,t} \in \{0,1\}$$
+$$y_{(p,e+1),t} \le w_{(p,e),t} \quad \text{(bench above finished)},\qquad y_{(p,e),t} \le w_{(p-1,q),t} \quad \text{(bench lag)}$$
+$$\sum_{e < E_p} (w_{(p,e),t} - w_{(p,e),t-1}) \le S \quad \text{(sinking)},\qquad \sum_u Q^{bcm}_u\,(y_{u,t} - y_{u,t-1}) \le \bar V \quad \text{(BCM)}$$
+$$H_t = H_{t-1} + \sum_u Q^{clean}_u (y_{u,t} - y_{u,t-1}) - P_t,\quad 0 \le H_t \le H_{max},\quad H_t + l_t \ge H_{min},\quad P_t + s_t = T_t \ (t < L),\ P_t \le T_t \ (t \ge L)$$
+| $u = (p,e)$ | phase-bench unit: phase $p$, bench $e$ counted from the top | – | {{eq:Phase bench unit}} |
+| $y_{u,t}$ | fraction of the unit mined by the end of year $t$ ($y_{u,0} = 0$) | – | decision, continuous |
+| $w_{u,t}$ | 1 if the unit is finished by the end of year $t$ | – | decision, binary |
+| $q$ | deepest bench of phase $p-1$ at or above bench elevation $e - \ell$ | – | bench lag $\ell$ (Inputs) |
+| $S$, $E_p$ | sinking rate (new benches per phase per year), last bench of phase $p$ | – | Inputs |
+| $\bar V$ | BCM per year: the rule schedule's even level (meet the coal target, fixed life) or the TMM | BCM/yr | {{sec:schedyear}} |
+| $T_t$, $H_{min}$, $H_{max}$ | coal target (with ramp-up), stockpile limits | t clean | Inputs |
+| $P_t$, $H_t$ | coal to the plant, stockpile at year end | t clean | |
+| $s_t$, $l_t$ | coal short of the target, stockpile below its minimum | t clean | slack, $\ge 0$ |
+| $m$ | coal margin: revenue − processing − selling per clean t | CAD/t | {{eq:Block value}} |
+| $\pi$ | penalty per t: $\pi = k\,m$ | CAD/t | $k$ = Coal shortfall penalty (Inputs) |
+| $L$ | year mining ends in the rule schedule | – | |
+| $H$, $i$ | horizon (rule schedule's life + 3 years), discount rate | yr, /yr | |
+Mining and haulage are paid in the year the BCM is mined, the coal margin in the year the coal goes to the plant, as in the rule schedule ({{eq:Plant and stockpile}}). The margin per clean t is the same for every unit (one price, one yield, one processing and selling cost; the code checks it), so the stockpile stays linear. The penalties are **not discounted**, so a short year late in the life costs as much as an early one, and they are **not in the NPV shown**. The target only counts before year $L$: afterwards the pit may simply be empty. The fixed cost per year is taken off after the solve, as in the rule schedule.
+
+The rules are the rule schedule's, in a slightly looser form (user, 2026-12-17: "bench and sinking need not be strict"): a bench may be part-mined in a year as soon as the bench above is finished by the **end** of that year; the sinking limit counts the benches opened (bench above finished) in a year, so the benches *started* in one year can exceed $S$ by the ones opened at the end of the year before. The tab shows the largest number started and the smallest lag kept.
+:::
+
+:::eq Sliding time windows
+$$w_{u,t} = 0 \ \text{ for } t < F_u - \delta,\qquad w_{u,t} = y_{u,t} = 1 \ \text{ for } t \ge F_u + \delta,\qquad y_{u,t} = 0 \ \text{ for } t < B_u - \delta$$
+| $B_u$, $F_u$ | year the unit starts and finishes in the current schedule | yr | first pass: the rule schedule |
+| $\delta$ | time window | yr | Inputs: Time window (default 1) |
+The full model has about 9 300 binaries; with the rule schedule as the starting solution HiGHS did not improve on it in 60 s (real model, 40 m). Fixing each unit outside a window around its current years leaves about 550 free binaries, which solve to optimal in a few seconds. The solve is repeated, each time centred on and started from the last answer, until a pass gains less than 0.01% or the time limit is reached (a local search; the gap shown is that of the last window, not of the full model). Similar in spirit to the sliding time window heuristic for open-pit scheduling [@CG11]. On the real model (40 m, 2026-12-17) ±1 year took 3 passes and about 7 s and gained a little under 1% NPV over the rule schedule with less coal short; ±3 years in one pass took 45 s for the same result.
 :::
 
 ## Two-stage stochastic schedule (SIP) {#optsip}
@@ -1291,7 +1305,7 @@ $$\max \sum_{t=1}^{P} \Big[ \sum_{i=1}^{N} E\{(NPV)_i^t\}\, b_i^t \;-\; \frac{1}
 | $d$ | geological risk discount rate | /yr | |
 | $M$, $P$, $N$ | simulations, periods, blocks | – | |
 The deviations come from one target constraint per period and simulation, such as $\sum_i O_{is}\, b_i^t - d_{su}^t + d_{sl}^t = \text{target}_t$. Penalties that fall with time ($c^t$ discounted at $d$) push the blocks whose output is uncertain to later years, when more is known ("geological risk discounting"). The slides write the expected NPV term and the penalty sum without the $1/M$; it only scales the penalties.
-For this coal pit the target would be the clean coal of the year (and later the blend), the scenarios the seam realisations of {{sec:uncseam}}, and $b$ the phase-bench fractions of {{eq:Phase-bench schedule LP (proposal)}}.
+For this coal pit the target would be the clean coal of the year (and later the blend), the scenarios the seam realisations of {{sec:uncseam}}, and $b$ the phase-bench fractions of {{eq:Phase-bench schedule MIP}}.
 :::
 
 :::eq Expected block value [@M413, L7]
@@ -1339,7 +1353,7 @@ Code: the app's grouping is in {{sec:pbdp}} · [@M413, L8 and notes App. D2]
 $$i_{max} = 2^{N-1}$$
 | $N$ | nested pits (the last one is the final pit, always the last pushback) | – | {{sec:pbfine}} |
 | $i_{max}$ | possible pushback designs (ways to group the pits) | – | |
-With the app's fine shells ($N$ about 70) there are far too many groupings to try one by one, which is why the boundaries are chosen by dynamic programming ({{sec:pbdp}}). Lecture 8 then schedules each candidate design with SIP and keeps the design with the best risk profile; the app would do the same once the optimiser exists: run it on the "Highest NPV" and the "Equal clean coal" pushbacks and compare.
+With the app's fine shells ($N$ about 70) there are far too many groupings to try one by one, which is why the boundaries are chosen by dynamic programming ({{sec:pbdp}}). Lecture 8 then schedules each candidate design with SIP and keeps the design with the best risk profile; the app can do the deterministic part of that: run the Optimiser on the "Highest NPV" and on the "Equal clean coal" pushbacks (picked on the Schedule tab) and compare.
 :::
 
 # Run time and display
@@ -1418,5 +1432,6 @@ GT88: Goldberg, A. V. & Tarjan, R. E. (1988). A new approach to the maximum-flow
 CG97: Cherkassky, B. V. & Goldberg, A. V. (1997). On implementing the push-relabel method for the maximum flow problem. *Algorithmica*, 19(4), 390–410.
 DN97: Dietrich, C. R. & Newsam, G. N. (1997). Fast and exact simulation of stationary Gaussian processes through circulant embedding of the covariance matrix. *SIAM Journal on Scientific Computing*, 18(4), 1088–1107.
 BM58: Box, G. E. P. & Muller, M. E. (1958). A note on the generation of random normal deviates. *The Annals of Mathematical Statistics*, 29(2), 610–611.
+CG11: Cullenbine, C., Wood, R. K. & Newman, A. (2011). A sliding time window heuristic for open pit mine block sequencing. *Optimization Letters*, 5(3), 365–377.
 DINIC70: Dinic, E. A. (1970). Algorithm for solution of a problem of maximum flow in networks with power estimation. *Soviet Mathematics Doklady*, 11, 1277–1280.
 :::

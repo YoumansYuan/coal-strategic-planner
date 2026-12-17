@@ -10,6 +10,12 @@ import type { PitLimit } from './core/limit';
 import { autoDesign, type AutoDesign } from './core/autoDesign';
 import { runPushbacks, type PushbackResult } from './core/pushbacks';
 import { runSchedule, schedViz } from './core/schedule';
+import { runOptimise } from './core/optimise';
+import { highsSolver } from './core/highsSolve';
+import highsLoader from 'highs';
+
+/** HiGHS (WebAssembly MILP solver), loaded the first time the optimiser runs; the page sends the .wasm bytes. */
+let highs: Promise<unknown> | null = null;
 
 /** What the LG pit depends on: inputs except the shell / display ones, and the boundary. */
 const lgKey = (inp: Inputs, limit: PitLimit | null) => JSON.stringify([Object.fromEntries(Object.entries(inp).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))), limit]);
@@ -239,6 +245,26 @@ self.onmessage = (e: MessageEvent) => {
       const viz = schedViz(last.r, plan.phaseOf, res);
       res.times.vizMs = performance.now() - t0;
       postMessage({ type: 'schedule', res, viz, seq: m.seq });
+    } else if (m.type === 'optimise') {
+      const plan = pb?.plans[m.plan as number];
+      if (!last || !pb || !plan) { postMessage({ type: 'optimise', none: true, seq: m.seq }); return; }
+      const inp = { ...last.inp, ...(m.sched as Partial<Inputs>) };
+      if (!highs) {
+        const bytes = m.wasm as ArrayBuffer;
+        // instantiateWasm: hand HiGHS the compiled module from the page's bytes (it would otherwise fetch highs.wasm)
+        highs = (highsLoader as unknown as (o: object) => Promise<unknown>)({
+          instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => { WebAssembly.instantiate(bytes, imports).then((r) => done(r.instance)); return {}; },
+        });
+      }
+      postMessage({ type: 'progress', text: 'Loading the solver' });
+      highs.then((h) => {
+        postMessage({ type: 'progress', text: `Optimising the schedule (at most ${inp.optTime} s)` });
+        const rule = runSchedule(last!.r, inp, plan.phaseOf, plan.phases.length);
+        const opt = runOptimise(last!.r, inp, plan.phaseOf, plan.phases.length, rule, highsSolver(h), inp.optTime);
+        const viz = schedViz(last!.r, plan.phaseOf, opt.sched);
+        delete rule.unitCum;
+        postMessage({ type: 'optimise', res: opt, rule, viz, seq: m.seq, key: m.key });
+      }).catch((err) => { highs = null; postMessage({ type: 'error', text: 'Optimiser: ' + (err instanceof Error ? err.message : String(err)) }); });
     } else if (m.type === 'pbCompare') {
       pbCompare();
     } else if (m.type === 'uncMap') {

@@ -113,6 +113,10 @@ export interface Inputs {
   schedMode: string; // 'coal' = meet the coal target (BCM even under the cap), 'tmm' = constant TMM, 'life' = the even coal rate (<= plant capacity) that finishes mining in schedLife years
   schedTmm: number; // Mbcm per year, the constant total material moved of the 'tmm' mode
   schedLife: number; // years, the life of the 'life' mode
+  // --- schedule optimiser (step 6) ---
+  optPenalty: number; // penalty per clean t short of the target, as a multiple of the coal margin (revenue - processing - selling per clean t)
+  optTime: number; // s, solver time limit
+  optWindow: number; // years a bench may move earlier / later than in the rule schedule
 }
 
 /** Block = one column x one bench slab, clipped by topography. */
