@@ -102,7 +102,7 @@ export function PitPanel({ res, auto, autoBusy, inp, site, ask, subscribe, busy,
       <div className="card">
         <h2>LG pit vs design pit shell</h2>
         <table className="t">
-          <thead><tr><th>Pit</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>Coal Mt (in-situ)</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((m) => <option key={m.k} value={m.k}>{m.label}</option>)}</select></th><th>Value $M (undiscounted)</th><th></th></tr></thead>
+          <thead><tr><th>Pit</th><th>Blocks</th><th>TMM Mbcm</th><th>Waste Mbcm</th><th>Coal Mt (in-situ)</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((m) => <option key={m.k} value={m.k}>{m.label}</option>)}</select></th><th>Value $M (undiscounted)</th><th></th></tr></thead>
           <tbody>
             {rows.map(([l, s, note]) => s && (
               <tr key={l} style={{ fontWeight: l === 'LG pit' || l === 'Design pit shell' ? 650 : undefined }}>

@@ -75,7 +75,7 @@ function Results({ res, k, grid, limit, ask, subscribe, busy, finalRf }: { final
         <h2>Fixed pits on {res.p.n} realisations</h2>
         <div style={{ overflowX: 'auto' }}><table className="t">
           <thead>
-            <tr><th rowSpan={2}>Pit</th><th rowSpan={2}>Total Mbcm</th><th colSpan={4} style={{ textAlign: 'center' }}>Clean coal Mt</th><th colSpan={4} style={{ textAlign: 'center' }}>Value CAD M (undiscounted)</th><th colSpan={4} style={{ textAlign: 'center' }}>NPV CAD M, bench by bench (whole-pit top-down order)</th></tr>
+            <tr><th rowSpan={2}>Pit</th><th rowSpan={2}>TMM Mbcm</th><th colSpan={4} style={{ textAlign: 'center' }}>Clean coal Mt</th><th colSpan={4} style={{ textAlign: 'center' }}>Value CAD M (undiscounted)</th><th colSpan={4} style={{ textAlign: 'center' }}>NPV CAD M, bench by bench (whole-pit top-down order)</th></tr>
             <tr><th>Base model</th><th>P10</th><th>P50</th><th>P90</th><th>Base model</th><th>P10</th><th>P50</th><th>P90</th><th>Base model</th><th>P10</th><th>P50</th><th>P90</th></tr>
           </thead>
           <tbody>
@@ -99,7 +99,7 @@ function Results({ res, k, grid, limit, ask, subscribe, busy, finalRf }: { final
       <div className="card">
         <h2>Stage B: LG on the expected block value</h2>
         <table className="t" style={{ maxWidth: 640 }}>
-          <thead><tr><th>Blocks</th><th>Mbcm</th><th>Clean Mt (base model)</th></tr></thead>
+          <thead><tr><th>Blocks</th><th>TMM Mbcm</th><th>Clean Mt (base model)</th></tr></thead>
           <tbody>
             <tr><td>In both pits</td><td>{Mx(sb.both.bcm)}</td><td>{Mx(sb.both.cleanT)}</td></tr>
             <tr><td>Only in the expected-value pit</td><td>{Mx(sb.bOnly.bcm)}</td><td>{Mx(sb.bOnly.cleanT, 2)}</td></tr>
@@ -350,7 +350,7 @@ function ProbCard({ res, grid, limit }: { res: UncResult; grid: Grid; limit: Pit
           <table className="t" style={{ maxWidth: 420, marginTop: 10 }}>
             <thead><tr><th>Own LG pit of each realisation</th><th>P10</th><th>P50</th><th>P90</th></tr></thead>
             <tbody>
-              <tr><td>Total Mbcm</td><td>{Mx(pct(c.bcm, 10))}</td><td>{Mx(pct(c.bcm, 50))}</td><td>{Mx(pct(c.bcm, 90))}</td></tr>
+              <tr><td>TMM Mbcm</td><td>{Mx(pct(c.bcm, 10))}</td><td>{Mx(pct(c.bcm, 50))}</td><td>{Mx(pct(c.bcm, 90))}</td></tr>
               <tr><td>Clean Mt</td><td>{Mx(pct(c.cleanT, 10))}</td><td>{Mx(pct(c.cleanT, 50))}</td><td>{Mx(pct(c.cleanT, 90))}</td></tr>
               <tr><td>Value CAD M (undiscounted)</td><td>{n0(pct(c.value, 10) / 1e6)}</td><td>{n0(pct(c.value, 50) / 1e6)}</td><td>{n0(pct(c.value, 90) / 1e6)}</td></tr>
             </tbody>

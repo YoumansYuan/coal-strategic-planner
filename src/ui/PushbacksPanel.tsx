@@ -59,7 +59,7 @@ export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity,
               </div>
             </div>
             <div style={{ overflowX: 'auto' }}><table className="t" style={{ fontSize: 12.5 }}>
-              <thead><tr><th>Phase</th><th>Outer shell RF</th><th>Strike slices</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th>
+              <thead><tr><th>Phase</th><th>Outer shell RF</th><th>Strike slices</th><th>Blocks</th><th>TMM Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th>
                 <th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((m) => <option key={m.k} value={m.k}>{m.label}</option>)}</select></th>
                 <th>Value CAD M (undiscounted)</th><th>Years at plant capacity</th><th>Years (from – to)</th></tr></thead>
               <tbody>
@@ -121,7 +121,7 @@ function YearlyBcm({ rows }: { rows: YearRow[] }) {
     <div className="card">
       <h2>Year by year in phase order</h2>
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', font: '11px system-ui' }} onMouseLeave={() => setHover(null)}>
-        <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>Total Mbcm per year (coal at the plant capacity every year)</text>
+        <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>TMM per year, Mbcm (coal at the plant capacity every year)</text>
         {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke={v === 0 ? '#999' : '#e6e2da'} /><text x={L - 6} y={Y(v) + 4} textAnchor="end" fill="#666">{n0(v)}</text></g>)}
         <line x1={L} x2={W - R} y1={Y(avg)} y2={Y(avg)} stroke="#555" strokeDasharray="4 3" />
         <text x={W - R} y={14} textAnchor="end" fill="#555">- - - average {n0(avg)} Mbcm / yr</text>
@@ -174,42 +174,48 @@ function PbVsDesign({ pb, site, limit, ask, subscribe, busy }: { pb: PbSummary; 
   const d = R.design;
   const areaF = A.both + A.finalOnly, areaD = A.both + A.designOnly;
   const pct = (x: number, of: number) => (of > 0 ? `${n1((100 * x) / of, 1)}%` : '–');
-  const rows: [string, PitStats, number, string][] = [
-    ['In both', R.both, A.both, 'inside the final pit and the design shell'],
-    ['Final pit only', R.finalOnly, A.finalOnly, 'mined by our final pit, not by the design'],
-    ['Design only', R.designOnly, A.designOnly, 'mined by the design, not by our final pit'],
-  ];
   const pitName = cmp.rf >= 1 ? 'LG pit, RF 1.0' : `RF ${cmp.rf.toFixed(2)} shell`;
+  const sub = (x: PitStats, y: PitStats): PitStats => ({ blocks: x.blocks - y.blocks, bcm: x.bcm - y.bcm, wasteBcm: x.wasteBcm - y.wasteBcm, coalT: x.coalT - y.coalT, romT: x.romT - y.romT, cleanT: x.cleanT - y.cleanT, minedCoalBcm: x.minedCoalBcm - y.minedCoalBcm, sr: 0, value: x.value - y.value });
+  const sgn = (x: number, f: (v: number) => string) => (x > 0 ? '+' : x < 0 ? '−' : '') + f(Math.abs(x));
+  const wpc = (st: PitStats) => (Math.abs(st.cleanT) > 1e3 ? n1(st.wasteBcm / st.cleanT, 1) : '–');
+  const row = (label: string, note: string, st: PitStats, ar: number, style: React.CSSProperties = {}, signed = false) => {
+    const f = (v: number, d = 1) => (signed ? sgn(v, (x) => n1(x / 1e6, d)) : Mx(v, d));
+    return (
+      <tr style={style}>
+        <td>{label}</td><td className="muted note">{note}</td>
+        <td>{f(st.bcm)}</td><td>{f(st.wasteBcm)}</td><td>{f(st.cleanT)}</td><td>{signed ? '' : wpc(st)}</td>
+        <td>{signed ? sgn(st.value, (x) => n0(x / 1e6)) : n0(st.value / 1e6)}</td><td>{signed ? sgn(ar, (x) => n1(x / 1e6, 2)) : n1(ar / 1e6, 2)}</td>
+      </tr>
+    );
+  };
   return (
     <div className="card">
       <h2>Final pit ({pitName}) vs design pit shell</h2>
-      {d ? (
+      {d ? (() => {
+        const diff = sub(R.pit, d);
+        return (
         <>
-          <p style={{ marginTop: 0 }}>
-            <b>{pct(R.both.bcm, d.bcm)}</b> of the design pit's BCM and <b>{pct(R.both.cleanT, d.cleanT)}</b> of its clean coal are inside our final pit;
-            {' '}<b>{pct(R.finalOnly.bcm, R.pit.bcm)}</b> of our pit's BCM and <b>{pct(R.finalOnly.cleanT, R.pit.cleanT)}</b> of its clean coal are outside the design.
+          <p style={{ marginTop: 0, fontSize: 15 }}>
+            Our final pit mines <b>{sgn(diff.bcm, (x) => n1(x / 1e6))} Mbcm</b> TMM ({sgn(diff.wasteBcm, (x) => n1(x / 1e6))} Mbcm waste) for <b>{sgn(diff.cleanT, (x) => n1(x / 1e6))} Mt</b> clean coal compared with the design pit shell.
+            {' '}It shares <b>{pct(R.both.bcm, d.bcm)}</b> of the design's TMM and <b>{pct(R.both.cleanT, d.cleanT)}</b> of its clean coal; it <span style={{ color: '#1f6fb2' }}>adds</span> {Mx(R.finalOnly.bcm)} Mbcm with {Mx(R.finalOnly.cleanT)} Mt clean coal the design leaves, and <span style={{ color: '#c4661f' }}>leaves</span> {Mx(R.designOnly.bcm)} Mbcm with {Mx(R.designOnly.cleanT)} Mt clean coal the design mines.
           </p>
           <div style={{ overflowX: 'auto' }}><table className="t" style={{ fontSize: 12.5 }}>
             <thead>
-              <tr><th rowSpan={2}>Part</th><th colSpan={3}>Total BCM</th><th colSpan={3}>Clean coal</th><th colSpan={3}>Plan area</th><th rowSpan={2}></th></tr>
-              <tr><th>Mbcm</th><th>% of final pit</th><th>% of design</th><th>Mt</th><th>% of final pit</th><th>% of design</th><th>km²</th><th>% of final pit</th><th>% of design</th></tr>
+              <tr><th>Part</th><th></th><th>TMM, Mbcm</th><th>Waste, Mbcm</th><th>Clean coal, Mt</th><th>Waste per clean t, BCM/t</th><th>Value, CAD M</th><th>Plan area, km²</th></tr>
             </thead>
             <tbody>
-              <tr style={{ fontWeight: 650 }}><td>Final pit</td><td>{Mx(R.pit.bcm)}</td><td>100%</td><td>{pct(R.pit.bcm, d.bcm)}</td><td>{Mx(R.pit.cleanT)}</td><td>100%</td><td>{pct(R.pit.cleanT, d.cleanT)}</td><td>{n1(areaF / 1e6, 2)}</td><td>100%</td><td>{pct(areaF, areaD)}</td><td className="muted note">blocks of the pushbacks' final pit</td></tr>
-              <tr style={{ fontWeight: 650 }}><td>Design pit shell</td><td>{Mx(d.bcm)}</td><td>{pct(d.bcm, R.pit.bcm)}</td><td>100%</td><td>{Mx(d.cleanT)}</td><td>{pct(d.cleanT, R.pit.cleanT)}</td><td>100%</td><td>{n1(areaD / 1e6, 2)}</td><td>{pct(areaD, areaF)}</td><td>100%</td><td className="muted note">blocks whose centre is inside the Hexagon design shell</td></tr>
-              {rows.map(([l, st, ar, note], q) => (
-                <tr key={l} style={{ borderTop: q === 0 ? '2px solid #ddd' : undefined }}>
-                  <td>{l}</td><td>{Mx(st.bcm)}</td><td>{pct(st.bcm, R.pit.bcm)}</td><td>{pct(st.bcm, d.bcm)}</td>
-                  <td>{Mx(st.cleanT)}</td><td>{pct(st.cleanT, R.pit.cleanT)}</td><td>{pct(st.cleanT, d.cleanT)}</td>
-                  <td>{n1(ar / 1e6, 2)}</td><td>{pct(ar, areaF)}</td><td>{pct(ar, areaD)}</td>
-                  <td className="muted note">{note}</td>
-                </tr>
-              ))}
+              {row('In both', 'mined by both pits', R.both, A.both)}
+              {row('Only in our final pit', 'we mine it, the design does not', R.finalOnly, A.finalOnly, { background: '#eaf2fa', boxShadow: 'inset 4px 0 #1f6fb2' })}
+              {row('Only in the design', 'the design mines it, we do not', R.designOnly, A.designOnly, { background: '#fbefe4', boxShadow: 'inset 4px 0 #c4661f' })}
+              {row('Our final pit', '= in both + only in our final pit', R.pit, areaF, { fontWeight: 650, borderTop: '2px solid #ccc' })}
+              {row('Design pit shell', '= in both + only in the design', d, areaD, { fontWeight: 650 })}
+              {row('Difference', 'our final pit − design = blue row − orange row', diff, areaF - areaD, { fontWeight: 650, borderTop: '2px solid #ccc' }, true)}
             </tbody>
           </table></div>
-          <p className="muted" style={{ fontSize: 11 }}>Counted on the run's blocks (same tally as the LG tab: a block belongs to the design if its centre is inside the design shell). Plan area = block columns with at least one mined block. "In both" + "Final pit only" = final pit; "In both" + "Design only" = design pit.</p>
+          <p className="muted" style={{ fontSize: 11 }}>Counted on the run's blocks (same tally as the LG tab: a block belongs to the design if its centre is inside the design shell). TMM = all BCM moved (waste + coal). Value = undiscounted block value. Plan area = block columns with at least one mined block.</p>
         </>
-      ) : <p className="muted">This site has no design pit shell to compare with.</p>}
+        );
+      })() : <p className="muted">This site has no design pit shell to compare with.</p>}
       <h2 style={{ marginTop: 12 }}>3D: final pit bench design with the design pit shell</h2>
       <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} dumps={limitLines} autoPit={autoPit} />
       <p className="muted" style={{ fontSize: 11, marginBottom: 0 }}>Bench design = the final pit's surface on a 5 m grid with the same wall rules as the LG tab (floor on the coal FW, benched highwall, blast footwall, inside the pit limit; no ramps). Turn the design pit shell and the bench design on and off, or change their opacity, in the layer list.</p>

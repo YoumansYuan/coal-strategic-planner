@@ -84,7 +84,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
               <PitChart sh={sh} hover={hover} setHover={setHover} bestIdx={bestIdx} finalIdx={finalIdx} kind="coal" />
             </div>
             <div style={{ overflowX: 'auto', marginTop: 12 }}><table className="t" style={{ fontSize: 12.5 }}>
-              <thead><tr><th>Shell</th><th>RF</th><th>Blocks</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th>
+              <thead><tr><th>Shell</th><th>RF</th><th>Blocks</th><th>TMM Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th>
                 <th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((m) => <option key={m.k} value={m.k}>{m.label}</option>)}</select></th>
                 <th>Value CAD M (undiscounted)</th>{hasFixed && <th>− Fixed CAD M</th>}<th>Nested-shell order CAD M</th><th>Whole-pit top-down CAD M</th><th>Years</th><th>Increment: clean Mt</th><th>Increment SR</th><th title="Price at which this shell is the LG pit: RF × price">Shell price USD/t</th><th title="Price at which the whole pit's undiscounted value (after fixed cost) is zero">B/E pit USD/t</th><th title="Price at which this increment alone pays for itself (undiscounted)">B/E increment USD/t</th><th title="Price at which the nested-shell order NPV is zero">B/E nested-shell NPV USD/t</th><th title="Price at which the whole-pit top-down NPV is zero">B/E top-down NPV USD/t</th></tr></thead>
               <tbody>
@@ -253,7 +253,7 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf, wasteDensi
           <div style={{ marginTop: 12 }}>
             <h3 style={{ margin: '0 0 6px', fontSize: 14 }}>Final pit vs design pit shell</h3>
             <table className="t">
-              <thead><tr><th>Pit</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((md) => <option key={md.k} value={md.k}>{md.label}</option>)}</select></th><th>Value CAD M (undiscounted)</th><th>NPV nested-shell order CAD M</th><th>NPV whole-pit top-down CAD M</th><th></th></tr></thead>
+              <thead><tr><th>Pit</th><th>TMM Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((md) => <option key={md.k} value={md.k}>{md.label}</option>)}</select></th><th>Value CAD M (undiscounted)</th><th>NPV nested-shell order CAD M</th><th>NPV whole-pit top-down CAD M</th><th></th></tr></thead>
               <tbody>{rows.map(([l, s, note], q) => s && (
                 <tr key={l} style={{ fontWeight: q < 2 || q === 5 ? 650 : undefined, borderTop: q === 5 ? '2px solid #ddd' : undefined }}>
                   <td>{l}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td><td>{srv(s)}</td><td>{n0(s.value / 1e6)}</td>{(() => { const v = q === 0 ? cmp.npv?.pit : q === 1 ? cmp.npv?.design : null; return v ? <><td>{n0(v.best / 1e6)}</td><td>{n0(v.worst / 1e6)}</td></> : <><td className="muted">–</td><td className="muted">–</td></>; })()}<td className="muted note">{note}</td>
@@ -387,7 +387,7 @@ function YearlyCard({ sh, bestIdx, finalIdx }: { sh: ShellSummary; bestIdx: numb
       </div>
       <YearChart rows={rows} hover={hover} setHover={setHover} />
       <div style={{ overflowX: 'auto', marginTop: 8, maxHeight: 520 }}><table className="t" style={{ fontSize: 12.5 }}>
-        <thead><tr><th>Year</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR BCM/BCM</th>
+        <thead><tr><th>Year</th><th>TMM Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR BCM/BCM</th>
           <th>Revenue CAD M</th><th>Mining CAD M</th><th>Haul CAD M</th><th>Processing CAD M</th><th>Selling CAD M</th>{hasFixed && <th>Fixed CAD M</th>}
           <th>Total cost CAD M</th><th>Cost CAD / clean t</th><th>Cash flow CAD M</th><th>Discounted CAD M</th></tr></thead>
         <tbody>

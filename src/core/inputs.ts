@@ -222,8 +222,8 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
   {
     title: 'Schedule mode: meet the coal target',
     fields: [
-      { k: 'schedShortYears', label: 'Short years accepted for an even BCM', unit: 'years', min: 0, help: 'The even BCM level is the lowest level whose schedule has at most this many more years short of coal than the schedule at the mining capacity. Those few years are flagged instead of raising the BCM of every year to save them. 0 = the level that loses no coal against the capacity.' },
-      { k: 'schedBcmCap', label: 'Mining capacity (BCM per year)', unit: 'Mbcm/yr', step: 5, min: 1, help: 'Most BCM (coal + waste) mined in a year, in the meet-the-coal-target and fixed life modes. If the coal target cannot be met under it, the coal comes later and the life gets longer.' },
+      { k: 'schedShortYears', label: 'Short years accepted for an even TMM', unit: 'years', min: 0, help: 'The even BCM level is the lowest level whose schedule has at most this many more years short of coal than the schedule at the mining capacity. Those few years are flagged instead of raising the BCM of every year to save them. 0 = the level that loses no coal against the capacity.' },
+      { k: 'schedBcmCap', label: 'Mining capacity (TMM cap)', unit: 'Mbcm/yr', step: 5, min: 1, help: 'Most BCM (coal + waste) mined in a year, in the meet-the-coal-target and fixed life modes. If the coal target cannot be met under it, the coal comes later and the life gets longer.' },
     ],
   },
   {

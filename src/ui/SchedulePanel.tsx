@@ -85,11 +85,11 @@ export function Results({ res, P, inp, viz, site }: { res: ScheduleResult; P: nu
           <tbody>
             <tr><td>NPV (schedule)</td><td><b>{n0(res.npv / 1e6)}</b> CAD M</td><td className="muted">cash flow of each year discounted at year end, minus the fixed cost each year</td></tr>
             <tr><td>Life</td><td><b>{life}</b> years</td><td className="muted">mining ends in year {res.lastMiningYear}{life > res.lastMiningYear ? `, the plant runs on from the stockpile to year ${life}` : ''}; {fullYears} years at the full coal target; {n1(totClean / 1e6)} Mt clean, {n1(totBcm / 1e6)} Mbcm in all</td></tr>
-            {res.mode === 'coal' && <tr><td>Even BCM level</td><td><b>{Mx(res.level)}</b> Mbcm/yr</td><td className="muted">every year mines at most this (mining capacity {Mx(res.bcmCap)}); the lowest level with at most {inp.schedShortYears} more short years than at the capacity</td></tr>}
+            {res.mode === 'coal' && <tr><td>Even TMM level</td><td><b>{Mx(res.level)}</b> Mbcm/yr</td><td className="muted">every year mines at most this (mining capacity {Mx(res.bcmCap)}); the lowest level with at most {inp.schedShortYears} more short years than at the capacity</td></tr>}
             {res.mode === 'tmm' && <tr><td>Constant TMM</td><td><b>{Mx(res.cap)}</b> Mbcm/yr</td><td className="muted">every year until the pit runs out (Inputs: Constant TMM); a year mines less only where the bench lag, sinking rate or a full stockpile stop it</td></tr>}
             {res.mode === 'tmm' && res.belowTmmYears.length > 0 && <tr style={{ color: 'var(--bad)' }}><td>Years below the TMM</td><td><b>{res.belowTmmYears.length}</b></td><td>years {res.belowTmmYears.join(', ')}: the bench lag, sinking rate or the full stockpile stopped mining before the TMM</td></tr>}
             {res.mode === 'life' && <tr style={res.lifeOk ? undefined : { color: 'var(--bad)' }}><td>Coal rate for the life</td><td><b>{Mx(res.coalRate, 2)}</b> Mt clean/yr</td><td>{res.lifeOk ? `lowest even coal rate (at most the plant capacity) that mines the whole pit by year ${res.lifeTarget}` : `${res.lifeTarget} years is not possible: even at the plant capacity mining ends in year ${res.lastMiningYear}. This is that schedule.`}</td></tr>}
-            {res.mode === 'life' && <tr><td>Even BCM level</td><td><b>{Mx(res.level)}</b> Mbcm/yr</td><td className="muted">every year mines at most this (mining capacity {Mx(res.bcmCap)})</td></tr>}
+            {res.mode === 'life' && <tr><td>Even TMM level</td><td><b>{Mx(res.level)}</b> Mbcm/yr</td><td className="muted">every year mines at most this (mining capacity {Mx(res.bcmCap)})</td></tr>}
             <tr><td>Largest stockpile</td><td><b>{Mx(res.peakStock, 2)}</b> Mt clean</td><td className="muted">year end; limits {Mx(res.minStock, 1)} to {Number.isFinite(res.maxStock) ? Mx(res.maxStock, 1) : '–'} Mt</td></tr>
             {res.lowStockYears.length > 0 && <tr style={{ color: 'var(--bad)' }}><td>Below the stockpile minimum</td><td><b>{res.lowStockYears.length}</b> years</td><td>years {res.lowStockYears.join(', ')} (the plant was fed first)</td></tr>}
             <tr style={res.shortfall > 0 ? { color: 'var(--bad)' } : undefined}><td>Coal short of the target</td><td><b>{Mx(res.shortfall, 1)}</b> Mt clean</td><td>{res.shortYears.length ? `years ${res.shortYears.join(', ')}` : 'none'} (while mining is still going on)</td></tr>
@@ -98,7 +98,7 @@ export function Results({ res, P, inp, viz, site }: { res: ScheduleResult; P: nu
           </tbody>
         </table>
       </div>
-      <Bars title="Mbcm mined per year, by phase" years={Y} P={P} cap={(res.mode === 'tmm' ? res.cap : res.bcmCap) / 1e6} level={res.level / 1e6} tmm={res.mode === 'tmm'} />
+      <Bars title="TMM per year (Mbcm), by phase" years={Y} P={P} cap={(res.mode === 'tmm' ? res.cap : res.bcmCap) / 1e6} level={res.level / 1e6} tmm={res.mode === 'tmm'} />
       <CoalBars years={Y} />
       {viz && <Sequence res={res} viz={viz} P={P} site={site} />}
       <YearTable years={Y} P={P} />
@@ -151,13 +151,13 @@ function Bars({ title, years, P, cap, level, tmm }: { title: string; years: Sche
           <text x={L + 4} y={Yp(cap) - 4} fill="#333">TMM {n1(cap, 1)}</text>
         </> : <>
           <line x1={L} x2={W - R} y1={Yp(cap)} y2={Yp(cap)} stroke="#c0392b" strokeDasharray="5 3" />
-          <text x={L + 4} y={Yp(cap) - 4} fill="#c0392b">cap {n0(cap)}</text>
+          <text x={L + 4} y={Yp(cap) - 4} fill="#c0392b">TMM cap {n0(cap)}</text>
           <line x1={L} x2={W - R} y1={Yp(level)} y2={Yp(level)} stroke="#333" strokeDasharray="2 3" />
-          <text x={L + 70} y={Yp(level) - 4} fill="#333">even level {n1(level, 1)}</text>
+          <text x={L + 70} y={Yp(level) - 4} fill="#333">even TMM level {n1(level, 1)}</text>
         </>}
         {hover !== null && years[hover] && (() => {
           const yr = years[hover];
-          const lines = [`Year ${yr.year}: ${n1(yr.bcm / 1e6)} Mbcm`, ...yr.bcmByPhase.map((v, p) => (v > 0 ? `Phase ${p + 1}: ${n1(v / 1e6)}` : '')).filter(Boolean)];
+          const lines = [`Year ${yr.year}: TMM ${n1(yr.bcm / 1e6)} Mbcm`, ...yr.bcmByPhase.map((v, p) => (v > 0 ? `Phase ${p + 1}: ${n1(v / 1e6)}` : '')).filter(Boolean)];
           const bx = Math.min(X(hover) + cw + 6, W - R - 170);
           return (
             <g pointerEvents="none">
@@ -230,7 +230,7 @@ function YearTable({ years, P }: { years: SchedYear[]; P: number }) {
     <div className="card">
       <h2>Year by year</h2>
       <div style={{ overflowX: 'auto' }}><table className="t" style={{ fontSize: 12 }}>
-        <thead><tr><th>Year</th><th>Total Mbcm</th><th>Waste Mbcm</th>{Array.from({ length: P }, (_, p) => <th key={p}>Phase {p + 1} Mbcm</th>)}<th>Clean mined Mt</th><th>Target Mt</th><th>To plant Mt</th><th>Stockpile Mt</th>
+        <thead><tr><th>Year</th><th>TMM Mbcm</th><th>Waste Mbcm</th>{Array.from({ length: P }, (_, p) => <th key={p}>Phase {p + 1} Mbcm</th>)}<th>Clean mined Mt</th><th>Target Mt</th><th>To plant Mt</th><th>Stockpile Mt</th>
           <th>Revenue CAD M</th><th>Cost CAD M</th><th>Cash flow CAD M</th><th>Discounted CAD M</th></tr></thead>
         <tbody>{years.map((y) => (
           <tr key={y.year} style={y.cleanT < y.target * 0.999 ? { background: '#fdf1df' } : undefined}>
@@ -260,7 +260,7 @@ const PALE = 0.62;
 const pale = (q: number[]) => q.map((x) => Math.round(x + (255 - x) * PALE));
 const UNMINED = [214, 211, 204];
 
-function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz; P: number; site: LoadedSite }) {
+export function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz; P: number; site: LoadedSite }) {
   const Y = res.years;
   const [t, setT] = useState(1);
   const [play, setPlay] = useState(false);
@@ -270,11 +270,13 @@ function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz
   const [pos, setPos] = useState<{ i: number; j: number }>({ i: -1, j: -1 });
   const ref = useRef<HTMLCanvasElement>(null);
   const sref = useRef<HTMLCanvasElement>(null);
-  const yr = Math.min(Math.max(1, t), Y.length);
-  useEffect(() => { if (t > Y.length) setT(Y.length); }, [Y.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the step after the last year shows the final pit (everything mined)
+  const fin = t > Y.length;
+  const yr = fin ? Y.length + 1 : Math.max(1, t);
+  useEffect(() => { if (t > Y.length + 1) setT(Y.length + 1); }, [Y.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!play) return;
-    const h = setInterval(() => setT((x) => { if (x >= Y.length) { setPlay(false); return x; } return x + 1; }), 700);
+    const h = setInterval(() => setT((x) => { if (x >= Y.length + 1) { setPlay(false); return x; } return x + 1; }), 700);
     return () => clearInterval(h);
   }, [play, Y.length]);
   // section position: keep it inside the window, default through the middle
@@ -298,7 +300,7 @@ function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz
         let px: number[];
         if (v.start[c] === v.start[c + 1]) px = [250, 249, 246];
         else if (st.active[c] >= 0) px = rgb[v.phase[st.active[c]]];
-        else if (st.mined[c] > 0) px = pale(rgb[v.phase[st.deep[c]]]);
+        else if (st.mined[c] > 0) px = fin ? rgb[v.phase[st.deep[c]]] : pale(rgb[v.phase[st.deep[c]]]);
         else px = UNMINED;
         img.data.set([px[0], px[1], px[2], 255], ((v.ny - 1 - j) * v.nx + i) * 4);
       }
@@ -316,7 +318,7 @@ function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz
     else { const xx = (si + 0.5) * s; ctx.moveTo(xx, 0); ctx.lineTo(xx, CH); }
     ctx.stroke();
     ctx.setLineDash([]);
-  }, [v, st, rgb, CW, CH, s, axis, si, sj]);
+  }, [v, st, rgb, CW, CH, s, axis, si, sj, fin]);
 
   // elevation range of the window (for the section)
   const zr = useMemo(() => {
@@ -332,7 +334,7 @@ function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz
     else for (let j = v.ny - 1; j >= 0; j--) cols.push(j * v.nx + si);
     return cols;
   }, [v, axis, si, sj]);
-  const SW = 780, SH = 400, PADL = 46, PADB = 22;
+  const SW = 730, SH = 400, PADL = 46, PADB = 22;
   const sx = (SW - PADL - 8) / Math.max(1, line.length);
   const hm = line.length * v.dx, vm = zr.hi - zr.lo;
   const sy = (SH - PADB - 8) / Math.max(1, vm);
@@ -397,17 +399,20 @@ function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz
       const top = Number.isFinite(v.topo[c]) ? Math.min(v.topo[c], v.z[a] + v.bh) : v.z[a] + v.bh;
       edge[c] = Number.isFinite(v.topo[c]) ? v.topo[c] : top;
       let q: number[];
-      if (st.deep[c] >= 0) { z[c] = v.z[st.deep[c]]; q = st.active[c] >= 0 ? rgb[v.phase[st.active[c]]] : pale(rgb[v.phase[st.deep[c]]]); }
+      if (st.deep[c] >= 0) { z[c] = v.z[st.deep[c]]; q = st.active[c] >= 0 || fin ? rgb[v.phase[st.active[c] >= 0 ? st.active[c] : st.deep[c]]] : pale(rgb[v.phase[st.deep[c]]]); }
       else { z[c] = top; q = st.active[c] >= 0 ? rgb[v.phase[st.active[c]]] : UNMINED; }
       col[3 * c] = q[0] / 255; col[3 * c + 1] = q[1] / 255; col[3 * c + 2] = q[2] / 255;
     }
-    return { grid: g3, mask, z, rgb: col, edge, label: `Pit at the end of year ${yr}`, sub: 'strong colour = mined this year, pale = mined before, grey = not mined yet' };
-  }, [v, st, rgb, g3, mask, yr]);
+    return { grid: g3, mask, z, rgb: col, edge, label: fin ? 'Final pit (all mined)' : `Pit at the end of year ${yr}`, sub: fin ? 'coloured by the phase that mines the pit floor' : 'strong colour = mined this year, pale = mined before, grey = not mined yet' };
+  }, [v, st, rgb, g3, mask, yr, fin]);
 
   const y = Y[yr - 1];
   const act = y ? y.bcmByPhase.map((b, p) => ({ p, b })).filter((x) => x.b > 0) : [];
   let cum = 0, cumC = 0;
-  for (let q = 0; q < yr; q++) { cum += Y[q].bcm; cumC += Y[q].minedClean; }
+  for (let q = 0; q < Math.min(yr, Y.length); q++) { cum += Y[q].bcm; cumC += Y[q].minedClean; }
+  // per phase: share of its TMM mined by the end of the year
+  const phTot = Array.from({ length: P }, (_, p) => Y.reduce((a2, r) => a2 + r.bcmByPhase[p], 0));
+  const phCum = Array.from({ length: P }, (_, p) => Y.slice(0, Math.min(yr, Y.length)).reduce((a2, r) => a2 + r.bcmByPhase[p], 0));
   const tot = Y.reduce((a, r) => a + r.bcm, 0), totC = Y.reduce((a, r) => a + r.minedClean, 0);
   const planHit = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -418,8 +423,8 @@ function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz
   const bar = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
       <button onClick={() => { if (!play && yr >= Y.length) setT(1); setPlay(!play); }}>{play ? 'Pause' : 'Play'}</button>
-      <input type="range" min={1} max={Y.length} value={yr} onChange={(e) => { setPlay(false); setT(+e.target.value); }} style={{ flex: 1 }} aria-label="Year" />
-      <b style={{ minWidth: 70 }}>Year {yr}</b>
+      <input type="range" min={1} max={Y.length + 1} value={yr} onChange={(e) => { setPlay(false); setT(+e.target.value); }} style={{ flex: 1 }} aria-label="Year" />
+      <b style={{ minWidth: 90 }}>{fin ? 'Final pit' : `Year ${yr}`}</b>
     </div>
   );
   const kpi = (label: string, val: React.ReactNode) => <div style={{ padding: '4px 10px', borderLeft: '1px solid var(--line)' }}><div className="muted" style={{ fontSize: 11 }}>{label}</div><div>{val}</div></div>;
@@ -475,24 +480,41 @@ function Sequence({ res, viz: v, P, site }: { res: ScheduleResult; viz: SchedViz
             onMouseLeave={() => setStip(null)} />
           {stip && <div className="map-tip" style={{ left: stip.x + 12, top: stip.y + 12 }}>{stip.text}</div>}
           <div style={{ fontSize: 11, color: '#666', marginTop: 4, maxWidth: SW }}>
-            Section {axis === 'ew' ? 'W–E' : 'N–S'}, {n1(hm / 1000)} km long · vertical ×{n1(ve)} · black = surface at the end of year {yr} · brown = topo · dashed = final pit bottom · white below the topo = mined already
+            Section {axis === 'ew' ? 'W–E' : 'N–S'}, {n1(hm / 1000)} km long · vertical ×{n1(ve)} · black = {fin ? 'final pit surface' : `surface at the end of year ${yr}`} · brown = topo · dashed = final pit bottom · white below the topo = mined already
+          </div>
+        </div>
+        <div style={{ minWidth: 230, fontSize: 12.5 }}>
+          <b>{fin ? 'Final pit' : `End of year ${yr}`}</b>
+          <div className="muted" style={{ fontSize: 11, margin: '2px 0 8px' }}>share of each phase's TMM mined</div>
+          {phTot.map((tt, p) => {
+            const f = tt > 0 ? phCum[p] / tt : 0;
+            const working = !fin && y && y.bcmByPhase[p] > 0;
+            return <div key={p} style={{ marginBottom: 7 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span><i style={{ display: 'inline-block', width: 10, height: 10, background: shellColor(p, P), marginRight: 5, borderRadius: 2 }} />Phase {p + 1}{working ? ' · working' : ''}</span><span>{n0(100 * f)}%</span></div>
+              <div style={{ height: 6, background: '#ebe8e1', borderRadius: 3, marginTop: 2 }}><div style={{ width: `${100 * f}%`, height: 6, background: shellColor(p, P), borderRadius: 3 }} /></div>
+              <div className="muted" style={{ fontSize: 11 }}>{Mx(phCum[p])} of {Mx(tt)} Mbcm{working ? `, floor ${n0(y!.floorByPhase[p])} m` : ''}</div>
+            </div>;
+          })}
+          <div style={{ borderTop: '1px solid var(--line)', paddingTop: 6, marginTop: 4 }}>
+            <div>Pit: <b>{n0((100 * cum) / Math.max(1, tot))}%</b> of TMM, <b>{n0((100 * cumC) / Math.max(1, totC))}%</b> of clean coal mined</div>
+            {!fin && y && <div>Stockpile {Mx(y.stock, 2)} Mt · plant {Mx(y.cleanT, 2)} of {Mx(y.target, 2)} Mt</div>}
           </div>
         </div>
       </div>
       <div style={{ margin: '16px 0 8px', padding: '10px 12px', background: '#f6f4ef', borderRadius: 8 }}>
         {bar}
         <div style={{ display: 'flex', flexWrap: 'wrap', marginTop: 8, fontSize: 13 }}>
-          {kpi('Mined this year', <><b>{y ? Mx(y.bcm) : '–'}</b> Mbcm</>)}
-          {kpi('Clean coal mined', <>{y ? Mx(y.minedClean, 2) : '–'} Mt</>)}
-          {kpi('Plant feed / target', <span style={y && res.shortYears.includes(yr) ? { color: 'var(--bad)' } : undefined}>{y ? `${Mx(y.cleanT, 2)} / ${Mx(y.target, 2)}` : '–'} Mt{res.shortYears.includes(yr) ? ' (short)' : ''}</span>)}
-          {kpi('Stockpile, year end', <>{y ? Mx(y.stock, 2) : '–'} Mt</>)}
-          {kpi('Mined to date', <>{n0((100 * cum) / Math.max(1, tot))}% BCM, {n0((100 * cumC) / Math.max(1, totC))}% coal</>)}
-          {kpi('Phases working', act.length ? act.map(({ p, b }) => (
+          {fin && kpi('Final pit', <><b>{Mx(tot)}</b> Mbcm TMM, {Mx(totC)} Mt clean coal, mined in {Y.length} years</>)}
+          {!fin && kpi('TMM this year', <><b>{y ? Mx(y.bcm) : '–'}</b> Mbcm</>)}
+          {!fin && kpi('Clean coal mined', <>{y ? Mx(y.minedClean, 2) : '–'} Mt</>)}
+          {!fin && kpi('Plant feed / target', <span style={y && res.shortYears.includes(yr) ? { color: 'var(--bad)' } : undefined}>{y ? `${Mx(y.cleanT, 2)} / ${Mx(y.target, 2)}` : '–'} Mt{res.shortYears.includes(yr) ? ' (short)' : ''}</span>)}
+          {!fin && kpi('Stockpile, year end', <>{y ? Mx(y.stock, 2) : '–'} Mt</>)}
+          {!fin && kpi('Phases working', act.length ? act.map(({ p, b }) => (
             <span key={p} style={{ marginRight: 12, whiteSpace: 'nowrap' }}><i style={{ display: 'inline-block', width: 10, height: 10, background: shellColor(p, P), marginRight: 4, borderRadius: 2 }} />{p + 1}: {Mx(b)} Mbcm, floor {n0(y!.floorByPhase[p])} m</span>
           )) : <span className="muted">none (plant runs on the stockpile)</span>)}
         </div>
       </div>
-      <h3 style={{ margin: '10px 0 8px' }}>3D, end of year {yr}</h3>
+      <h3 style={{ margin: '10px 0 8px' }}>3D, {fin ? 'final pit (all mined)' : `end of year ${yr}`}</h3>
       <p className="muted" style={{ marginTop: 0 }}>Same colours as the plan; each {n0(v.dx)} m column is drawn as a flat block top at its year-end floor (topo where not mined yet). Seams and the design shell start hidden: switch them on in the list.</p>
       <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} seq={seq} seamsOn={false} pitOn={false} />
     </div>

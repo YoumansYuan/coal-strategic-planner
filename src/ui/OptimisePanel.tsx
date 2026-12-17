@@ -5,7 +5,7 @@ import { OPT_KEYS, SCHED_KEYS } from '../core/inputs';
 import type { SchedViz, SchedYear, ScheduleResult } from '../core/schedule';
 import type { OptResult } from '../core/optimise';
 import type { PbSummary } from './PushbacksPanel';
-import { Results } from './SchedulePanel';
+import { Results, Sequence } from './SchedulePanel';
 import type { LoadedSite } from './site';
 import wasmGz from 'virtual:highs-wasm-gz';
 
@@ -74,14 +74,15 @@ export function OptimisePanel({ out, pb, pbStale, inp, ask, subscribe, busy, sit
       {none && <div className="card muted">The LG pit was run again since these pushbacks: press Run pushbacks on the Pushbacks tab, then come back.</div>}
       {o && out && <Compare o={o} rule={out.rule} />}
       {o && out && <DcfChart rule={out.rule} opt={o.sched} />}
-      {o && out && <PairBars title="Mbcm mined per year" rule={out.rule} opt={o.sched} get={(y) => y.bcm} d={1} cap={o.sched.cap} />}
+      {o && out && <PairBars title="TMM per year (Mbcm)" rule={out.rule} opt={o.sched} get={(y) => y.bcm} d={1} cap={o.sched.cap} />}
       {o && out && <PairBars title="Clean coal to the plant per year (Mt), target as a red step" rule={out.rule} opt={o.sched} get={(y) => y.cleanT} d={2} target />}
       {o && out && <ShiftMap rule={out.ruleViz} opt={out.viz} />}
+      {o && out && <div><h2 style={{ margin: '4px 0 8px' }}>Optimised schedule: mining sequence</h2><Sequence res={o.sched} viz={out.viz} P={P} site={site} /></div>}
       {o && out && (
         <details className="card">
-          <summary style={{ cursor: 'pointer' }}><b>Full optimised schedule</b> <span className="muted">(same charts, sequence views and year table as the Schedule tab)</span></summary>
+          <summary style={{ cursor: 'pointer' }}><b>Full optimised schedule</b> <span className="muted">(same KPI table, charts and year table as the Schedule tab)</span></summary>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 12 }}>
-            <Results res={o.sched} P={P} inp={inp} viz={out.viz} site={site} />
+            <Results res={o.sched} P={P} inp={inp} viz={null} site={site} />
           </div>
         </details>
       )}
@@ -103,7 +104,7 @@ function Compare({ o, rule }: { o: OptResult; rule: ScheduleResult }) {
           {row('NPV, CAD M', n0(rule.npv / 1e6), n0(q.npv / 1e6), `${q.npv >= rule.npv ? '+' : ''}${n0((q.npv - rule.npv) / 1e6)} (${n1((100 * (q.npv - rule.npv)) / Math.abs(rule.npv), 2)}%)`)}
           {row('Coal short of the target, Mt clean', Mx(rule.shortfall, 2), Mx(q.shortfall, 2), `short years: rule ${rule.shortYears.join(', ') || 'none'}; optimised ${q.shortYears.join(', ') || 'none'}`)}
           {row('Mining ends in year', String(rule.lastMiningYear), String(q.lastMiningYear))}
-          {row('Largest year, Mbcm', Mx(maxBcm(rule)), Mx(maxBcm(q)), `BCM cap for both ${Mx(q.cap)} Mbcm/yr`)}
+          {row('Largest year TMM, Mbcm', Mx(maxBcm(rule)), Mx(maxBcm(q)), `TMM cap for both ${Mx(q.cap)} Mbcm/yr`)}
           {row('Largest stockpile, Mt clean', Mx(rule.peakStock, 2), Mx(q.peakStock, 2))}
         </tbody>
       </table>
@@ -115,7 +116,7 @@ function Compare({ o, rule }: { o: OptResult; rule: ScheduleResult }) {
       <details>
         <summary>Year by year, rule vs optimised</summary>
         <table className="t" style={{ fontSize: 12, marginTop: 8 }}>
-          <thead><tr><th>Year</th><th>Mbcm rule</th><th>Mbcm opt</th><th>Mt clean rule</th><th>Mt clean opt</th><th>DCF rule</th><th>DCF opt</th></tr></thead>
+          <thead><tr><th>Year</th><th>TMM Mbcm rule</th><th>TMM Mbcm opt</th><th>Clean coal Mt rule</th><th>Clean coal Mt opt</th><th>DCF rule</th><th>DCF opt</th></tr></thead>
           <tbody>{Array.from({ length: n }, (_, i) => {
             const a = rule.years[i], b = q.years[i];
             const f = (v: number | undefined, d = 1) => (v == null ? '–' : n1(v / 1e6, d));
@@ -131,7 +132,7 @@ function niceStep(hi: number) {
   const raw = hi / 5, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
   return [1, 2, 2.5, 5, 10].map((m) => m * mag).find((m) => m >= raw)!;
 }
-const RULE = '#9a948a', OPT = '#1f6fb2';
+const RULE = '#9a948a', OPT = '#1f6fb2', MORE = '#2e9d5b', LESS = '#e08a2e';
 
 /** Where the NPV gain comes from: cumulative discounted cash flow of both schedules, and the yearly difference. */
 function DcfChart({ rule, opt }: { rule: ScheduleResult; opt: ScheduleResult }) {
@@ -209,23 +210,27 @@ function PairBars({ title, rule, opt, get, d, cap, target }: { title: string; ru
     <div className="card">
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', font: '11px system-ui' }} onMouseLeave={() => setHover(null)}>
         <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>{title}</text>
-        <g transform={`translate(${W - R - 210}, 4)`}><rect width={10} height={10} rx={2} fill={RULE} /><text x={14} y={9} fill="#444">Rule schedule</text>
-          <rect x={110} width={10} height={10} rx={2} fill={OPT} /><text x={124} y={9} fill="#444">Optimised</text></g>
+        <g transform={`translate(${W - R - 520}, 4)`}><rect width={10} height={10} rx={2} fill={RULE} /><text x={14} y={9} fill="#444">Rule schedule</text>
+          <rect x={100} width={10} height={10} rx={2} fill={OPT} /><text x={114} y={9} fill="#444">Optimised</text>
+          <rect x={190} width={10} height={10} rx={2} fill={MORE} /><text x={204} y={9} fill="#444">optimised more than rule</text>
+          <rect x={360} width={10} height={10} rx={2} fill={LESS} /><text x={374} y={9} fill="#444">optimised less than rule</text></g>
         {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke={v === 0 ? '#999' : '#e6e2da'} /><text x={L - 6} y={Y(v) + 4} textAnchor="end" fill="#666">{n0(v)}</text></g>)}
-        {cap && <><line x1={L} x2={W - R} y1={Y(cap / 1e6)} y2={Y(cap / 1e6)} stroke="#333" strokeDasharray="4 3" /><text x={L + 4} y={Y(cap / 1e6) - 4} fill="#333">BCM cap for both {n1(cap / 1e6)}</text></>}
+        {cap && <><line x1={L} x2={W - R} y1={Y(cap / 1e6)} y2={Y(cap / 1e6)} stroke="#333" strokeDasharray="4 3" /><text x={L + 4} y={Y(cap / 1e6) - 4} fill="#333">TMM cap for both {n1(cap / 1e6)}</text></>}
         {target && <path d={tg.map((v, i) => (Number.isFinite(v) ? `${i && Number.isFinite(tg[i - 1]) ? 'L' : 'M'}${X(i)},${Y(v)}L${X(i + 1)},${Y(v)}` : '')).join('')} fill="none" stroke="#c0392b" strokeWidth={1.5} />}
         {a.map((_, i) => {
           const x = X(i) + cw / 2;
           return <g key={i} opacity={hover === null || hover === i ? 1 : 0.75}>
             <rect x={x - bw - 0.5} y={Y(a[i])} width={bw} height={Y(0) - Y(a[i])} fill={RULE} />
             <rect x={x + 0.5} y={Y(b[i])} width={bw} height={Y(0) - Y(b[i])} fill={OPT} />
+            {b[i] > a[i] + 1e-6 && <rect x={x + 0.5} y={Y(b[i])} width={bw} height={Y(a[i]) - Y(b[i])} fill={MORE} />}
+            {a[i] > b[i] + 1e-6 && <rect x={x - bw - 0.5} y={Y(a[i])} width={bw} height={Y(b[i]) - Y(a[i])} fill={LESS} />}
             {i % Math.ceil(n / 30) === 0 && <text x={x} y={H - B + 14} textAnchor="middle" fill="#666">{i + 1}</text>}
             <rect x={X(i)} y={T} width={cw} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(i)} />
           </g>;
         })}
         {hover !== null && (() => {
           const bx = Math.min(X(hover) + cw + 6, W - R - 190);
-          const lines = [`Year ${hover + 1}`, `rule ${n1(a[hover], d)}, optimised ${n1(b[hover], d)}`, ...(target && Number.isFinite(tg[hover]) ? [`target ${n1(tg[hover], d)}`] : [])];
+          const lines = [`Year ${hover + 1}`, `rule ${n1(a[hover], d)}, optimised ${n1(b[hover], d)}`, `difference ${b[hover] - a[hover] >= 0 ? '+' : '−'}${n1(Math.abs(b[hover] - a[hover]), d)}`, ...(target && Number.isFinite(tg[hover]) ? [`target ${n1(tg[hover], d)}`] : [])];
           return <g pointerEvents="none"><rect x={bx} y={T} width={184} height={16 * lines.length + 8} rx={4} fill="#fff" stroke="#ccc" />
             {lines.map((l, k) => <text key={k} x={bx + 8} y={T + 16 + k * 16} fill="#222" fontWeight={k ? 400 : 650}>{l}</text>)}</g>;
         })()}
