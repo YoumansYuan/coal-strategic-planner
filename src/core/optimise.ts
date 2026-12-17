@@ -42,7 +42,15 @@ export interface OptResult {
 /** Solves an LP-format model, optionally from a starting solution (column name -> value); returns values by name. */
 export type LpSolve = (lp: string, opts: Record<string, unknown>, start?: Map<string, number>) => { status: string; objective: number; values: Map<string, number>; gap?: number };
 
-export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: number, rule: ScheduleResult, solve: LpSolve, timeLimit = 60): OptResult {
+/**
+ * Scenarios for the two-stage stochastic version (SIP): per seam realisation, the clean t and the mining + haul cost
+ * of each unit (flat order: phase, then bench top first). The digging X, W is the same in every scenario (first
+ * stage); stockpile, plant feed and shortfall are per scenario (second stage). `riskDisc` discounts the shortfall
+ * penalty by year (geological risk discounting): later years are penalised less, so uncertain coal moves later.
+ */
+export interface SipScenarios { clean: ArrayLike<number>[]; dug: ArrayLike<number>[]; riskDisc: number }
+
+export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: number, rule: ScheduleResult, solve: LpSolve, timeLimit = 60, sip?: SipScenarios): OptResult {
   const t0 = performance.now();
   const units: Unit[][] = phaseUnits(r, inp, phaseOf, nP);
   const P = units.length;
@@ -73,15 +81,24 @@ export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
   const lines: string[] = [];
   const obj: string[] = [];
   const term = (c: number, v: string) => (Math.abs(c) < 1e-12 ? '' : `${c >= 0 ? '+' : '-'} ${Math.abs(c).toPrecision(10)} ${v}`);
+  const S = sip ? sip.clean.length : 0;
+  const sc = Array.from({ length: Math.max(1, S) }, (_, k) => k); // scenario indices (one, unnamed, when deterministic)
+  const vn = (n: string, k: number, y: number) => (S ? `${n}${k}_${y}` : `${n}${y}`);
+  const dugOf = (i: number) => (S ? sip!.dug.reduce((a, dd) => a + dd[i], 0) / S : flat[i].u.mining + flat[i].u.haul);
+  const cleanOf = (i: number, k: number) => (S ? sip!.clean[k][i] : flat[i].u.clean);
+  const penAt = (y: number) => (S ? pen / Math.pow(1 + Math.max(0, sip!.riskDisc), y) : pen);
+  const wS = S ? 1 / S : 1;
   for (let i = 0; i < flat.length; i++) {
-    const c = (flat[i].u.mining + flat[i].u.haul) / M;
+    const c = dugOf(i) / M;
     for (let y = 1; y <= H; y++) obj.push(term(-c * d(y) + (y < H ? c * d(y + 1) : 0), X(i, y)));
   }
-  for (let y = 1; y <= H; y++) {
-    obj.push(term((margin * d(y)) , `f${y}`)); // margin per t x feed (Mt) = M CAD
-    // penalties are not discounted: a short year late in the life counts as much as an early one
-    obj.push(term(-pen, `s${y}`));
-    obj.push(term(-pen, `l${y}`));
+  for (let y = 1; y <= H; y++) for (const k of sc) {
+    obj.push(term(wS * margin * d(y), vn('f', k, y))); // margin per t x feed (Mt) = M CAD
+    // penalties are not discounted by the interest rate: a short year late in the life counts as much as an early one
+    // (SIP: optionally by the geological risk discount rate)
+    obj.push(term(-wS * penAt(y), vn('s', k, y)));
+    obj.push(term(-wS * penAt(y), vn('l', k, y)));
+    if (S) obj.push(term(-wS * penAt(y), vn('o', k, y))); // stockpile above its limit (scenario with more coal than the plan)
   }
   let nr = 0;
   const row = (s: string) => { lines.push(` r${nr++}: ${s}`); };
@@ -116,13 +133,17 @@ export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
     // BCM cap
     const b = flat.map((f, i) => `${term(f.u.bcm / M, X(i, y))} ${y > 1 ? term(-f.u.bcm / M, X(i, y - 1)) : ''}`).join(' ');
     row(`${b} <= ${(cap / M).toPrecision(10)}`);
-    // stockpile balance: S_y - S_{y-1} - mined + feed = 0
-    const m = flat.map((f, i) => `${term(-f.u.clean / M, X(i, y))} ${y > 1 ? term(f.u.clean / M, X(i, y - 1)) : ''}`).join(' ');
-    row(`k${y} ${y > 1 ? `- k${y - 1}` : ''} ${m} + f${y} = 0`);
-    // the target counts while the rule schedule was still mining (afterwards the pit may simply be empty)
-    if (y < Lr) row(`f${y} + s${y} = ${(T(y) / M).toPrecision(10)}`);
-    else row(`f${y} <= ${(T(y) / M).toPrecision(10)}`);
-    if (rule.minStock > 0) row(`k${y} + l${y} >= ${(rule.minStock / M).toPrecision(10)}`);
+    for (const k of sc) {
+      const K = (yy: number) => vn('k', k, yy), F = vn('f', k, y);
+      // stockpile balance: S_y - S_{y-1} - mined + feed = 0
+      const m = flat.map((_, i) => `${term(-cleanOf(i, k) / M, X(i, y))} ${y > 1 ? term(cleanOf(i, k) / M, X(i, y - 1)) : ''}`).join(' ');
+      row(`${K(y)} ${y > 1 ? `- ${K(y - 1)}` : ''} ${m} + ${F} = 0`);
+      // the target counts while the rule schedule was still mining (afterwards the pit may simply be empty)
+      if (y < Lr) row(`${F} + ${vn('s', k, y)} = ${(T(y) / M).toPrecision(10)}`);
+      else row(`${F} <= ${(T(y) / M).toPrecision(10)}`);
+      if (rule.minStock > 0) row(`${K(y)} + ${vn('l', k, y)} >= ${(rule.minStock / M).toPrecision(10)}`);
+      if (S && Number.isFinite(rule.maxStock)) row(`${K(y)} - ${vn('o', k, y)} <= ${(rule.maxStock / M).toPrecision(10)}`);
+    }
   }
   // Time windows (sliding): each unit may finish at most `win` years earlier or later, and start at most `win` years
   // earlier, than in the current schedule. The first pass is centred on the rule schedule; each later pass is centred
@@ -141,12 +162,25 @@ export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
   if (centre) {
     let stock = 0;
     flat.forEach((_, i) => { for (let y = 1; y <= H; y++) { const c = centre![i][y - 1]; start.set(X(i, y), c); start.set(W(i, y), c >= 1 - 1e-9 ? 1 : 0); } });
-    for (let y = 1; y <= H; y++) {
+    if (!S) for (let y = 1; y <= H; y++) {
       const ry = rule.years[y - 1];
       const mined = ry ? ry.minedClean : 0, feed = ry ? ry.cleanT : 0;
       stock += mined - feed;
       start.set(`f${y}`, feed / M); start.set(`s${y}`, y < Lr ? Math.max(0, T(y) - feed) / M : 0);
       start.set(`k${y}`, Math.max(0, stock) / M); start.set(`l${y}`, Math.max(0, rule.minStock - stock) / M);
+    }
+    else for (const k of sc) {
+      // each scenario replays the rule schedule's digging: plant takes the target when it can
+      let st = 0;
+      for (let y = 1; y <= H; y++) {
+        let mined = 0;
+        flat.forEach((_, i) => { mined += cleanOf(i, k) * (centre![i][y - 1] - (y > 1 ? centre![i][y - 2] : 0)); });
+        const feed = Math.min(T(y), st + mined);
+        st += mined - feed;
+        start.set(vn('f', k, y), feed / M); start.set(vn('s', k, y), y < Lr ? Math.max(0, T(y) - feed) / M : 0);
+        start.set(vn('k', k, y), st / M); start.set(vn('l', k, y), Math.max(0, rule.minStock - st) / M);
+        start.set(vn('o', k, y), Number.isFinite(rule.maxStock) ? Math.max(0, st - rule.maxStock) / M : 0);
+      }
     }
   }
   let sol: ReturnType<LpSolve> = { status: 'Not run', objective: -Infinity, values: new Map() };
@@ -164,15 +198,17 @@ export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
         if (s <= 0) s = H; if (e <= 0) e = H;
       }
       for (let y = 1; y <= H; y++) {
-        const lo = centre && y >= e + win ? 1 : 0, hi = centre && y < s - win ? 0 : 1;
+        // the whole final pit is mined within the horizon
+        const lo = (centre && y >= e + win) || y === H ? 1 : 0, hi = centre && y < s - win ? 0 : 1;
         bounds.push(` ${lo} <= ${X(i, y)} <= ${Math.max(lo, hi)}`);
         if (centre && y < e - win) { bounds.push(` 0 <= ${W(i, y)} <= 0`); fixedBins++; }
         else if (centre && y >= e + win) { bounds.push(` 1 <= ${W(i, y)} <= 1`); fixedBins++; }
       }
     }
-    for (let y = 1; y <= H; y++) {
-      bounds.push(` 0 <= k${y} <= ${Number.isFinite(rule.maxStock) ? (rule.maxStock / M).toPrecision(10) : '1e30'}`);
-      bounds.push(` 0 <= f${y} <= 1e30`, ` 0 <= s${y} <= ${y < Lr ? '1e30' : '0'}`, ` 0 <= l${y} <= 1e30`);
+    for (let y = 1; y <= H; y++) for (const k of sc) {
+      bounds.push(` 0 <= ${vn('k', k, y)} <= ${!S && Number.isFinite(rule.maxStock) ? (rule.maxStock / M).toPrecision(10) : '1e30'}`);
+      bounds.push(` 0 <= ${vn('f', k, y)} <= 1e30`, ` 0 <= ${vn('s', k, y)} <= ${y < Lr ? '1e30' : '0'}`, ` 0 <= ${vn('l', k, y)} <= 1e30`);
+      if (S) bounds.push(` 0 <= ${vn('o', k, y)} <= 1e30`);
     }
     const lp = [head, 'Bounds', ...bounds, 'Binary', bins, 'End'].join('\n');
     const tp = performance.now();
@@ -220,7 +256,8 @@ export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
     });
     // plant takes the target from the stockpile (the solver's feed, capped by what is there)
     const avail = stock + yr.minedClean;
-    const feed = Math.min(T(y), avail, Math.max(0, col(`f${y}`) * M));
+    // deterministic: the solver's feed (capped by what is there); SIP: the plant takes the target when it can
+    const feed = S ? Math.min(T(y), avail) : Math.min(T(y), avail, Math.max(0, col(`f${y}`) * M));
     stock = avail - feed;
     yr.cleanT = feed; yr.romT = feed * romPerT; yr.revenue = feed * revPerT; yr.processing = feed * procPerT; yr.selling = feed * sellPerT;
     yr.stock = stock;
@@ -263,7 +300,7 @@ export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
     peakStock, lastMiningYear, lifeTarget: rule.lifeTarget, lifeOk: rule.lifeOk, unitYears: uy, unitCum: units.map((us, p) => us.map((_, k) => cum[id[p][k]].slice(1))), times: { ms: t2 - t1 },
   };
   return {
-    sched, status: sol.status, gap: sol.gap, objective: sol.objective * M, vars: 2 * flat.length * H + 4 * H, binaries: flat.length * H - fixedBins, passes, rows: nr, horizon: H,
+    sched, status: sol.status, gap: sol.gap, objective: sol.objective * M, vars: 2 * flat.length * H + (S ? 5 * S : 4) * H, binaries: flat.length * H - fixedBins, passes, rows: nr, horizon: H,
     rule: { npv: rule.npv, shortfall: rule.shortfall, shortYears: rule.shortYears, lastMiningYear: rule.lastMiningYear },
     penalty: pen, margin, marginSpread: spread, times: { build: t1 - t0, solve: t2 - t1, total: performance.now() - t0 }, leftBcm,
   };

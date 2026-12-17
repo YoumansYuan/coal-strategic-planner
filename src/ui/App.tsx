@@ -3,7 +3,7 @@ import type { Inputs } from '../core/types';
 import { DEFAULT_INPUTS, NOT_LG_KEYS, PB_KEYS, SHELL_KEYS, UNC_KEYS } from '../core/inputs';
 import { PushbacksPanel, type PbSummary } from './PushbacksPanel';
 import { SchedulePanel } from './SchedulePanel';
-import { OptimisePanel, type OptOut, type RiskOut } from './OptimisePanel';
+import { OptimisePanel, type OptOut, type RiskOut, type SipOut } from './OptimisePanel';
 import type { UncResult } from '../core/stochastic';
 import { UncertaintyPanel } from './UncertaintyPanel';
 import { countBlocks } from '../core/blocks';
@@ -75,6 +75,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   /** last optimiser result: kept here so it survives switching tabs */
   const [optOut, setOptOut] = useState<OptOut | null>(null);
   const [riskOut, setRiskOut] = useState<RiskOut | null>(null);
+  const [sipOut, setSipOut] = useState<SipOut | null>(null);
   const [autoRes, setAutoRes] = useState<AutoSummary | null>(null);
   const [autoBusy, setAutoBusy] = useState(false);
   const [shRes, setShRes] = useState<ShellSummary | null>(null);
@@ -172,7 +173,8 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
             setPbFactor(f);
             try { localStorage.setItem('csp.pbFactor', String(f)); } catch { /* ignore */ }
           }
-        } else if (m.type === 'optimise') { setBusy(null); setOptOut(m.none ? null : { res: m.res, rule: m.rule, viz: m.viz, ruleViz: m.ruleViz, key: m.key }); setRiskOut(null); }
+        } else if (m.type === 'optimise') { setBusy(null); setOptOut(m.none ? null : { res: m.res, rule: m.rule, viz: m.viz, ruleViz: m.ruleViz, key: m.key }); setRiskOut(null); setSipOut(null); }
+        else if (m.type === 'sip') { setBusy(null); setSipOut(m.none ? { none: m.none as string } : { res: m.res, check: m.check, viz: m.viz, key: m.key, sipKey: m.sipKey, solveMs: m.solveMs } as SipOut); }
         else if (m.type === 'schedRisk') { setBusy(null); setRiskOut(m.none ? { none: m.none as string } : { res: m.res, key: m.key, uncKey: m.uncKey }); }
         else if (m.type === 'error') { setError(m.text); setBusy(null); }
         listeners.current.forEach((fn) => fn(m));
@@ -306,7 +308,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
           ? <SchedulePanel site={site} setMode={(m) => setInp({ ...inp, schedMode: m })} pb={pbStale && busy ? null : pbRes} pbStale={pbStale} inp={inp} ask={ask} subscribe={subscribe} busy={busy} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'opt' && (site
-          ? <OptimisePanel out={optOut} risk={riskOut} uncRun={!!uRes} uncStale={uStale} site={site} pb={pbStale && busy ? null : pbRes} pbStale={pbStale} inp={inp} ask={ask} subscribe={subscribe} busy={busy} />
+          ? <OptimisePanel out={optOut} risk={riskOut} sip={sipOut} uncRun={!!uRes} uncStale={uStale} site={site} pb={pbStale && busy ? null : pbRes} pbStale={pbStale} inp={inp} ask={ask} subscribe={subscribe} busy={busy} />
           : <div className="card">Load a site model on the Data tab first.</div>)}
         {tab === 'unc' && (site
           ? (() => {

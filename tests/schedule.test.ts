@@ -7,7 +7,7 @@ import type { Deposit, Inputs } from '../src/core/types';
 import { runOptimise } from '../src/core/optimise';
 import { highsSolver } from '../src/core/highsSolve';
 import highsLoader from 'highs';
-import { flatCum, replay, riskPrep } from '../src/core/schedRisk';
+import { flatCum, replay, riskPrep, unitSums } from '../src/core/schedRisk';
 
 /** Synthetic deposit: sloping topo, one seam dipping to the east (default 20 deg, 3 m thick). */
 function testDeposit(nx = 24, ny = 16, dx = 25, dip = 20, thick = 3): Deposit {
@@ -170,4 +170,17 @@ describe('yearly schedule', () => {
     less.feed.forEach((f, y) => expect(f).toBeLessThanOrEqual((base.feed[y] ?? 0) + 1));
     expect(less.shortfall).toBeGreaterThanOrEqual(base.shortfall);
   });
+  it('stochastic schedule (SIP): one plan for all scenarios, whole pit mined, BCM cap kept, at least as good as the rule schedule on them', async () => {
+    const h = await (highsLoader as unknown as () => Promise<unknown>)();
+    const i2 = { ...inp, schedBcmCap: 0.4, optWindow: 1, optPenalty: 1 };
+    const rule = runSchedule(r, i2, plan.phaseOf, P);
+    const prep = riskPrep(r, i2, plan.phaseOf, P);
+    const sc = [1, 0.85, 1.1].map((f) => unitSums(prep, r.bm.coalBcm.map((c) => c * f)));
+    const o = runOptimise(r, i2, plan.phaseOf, P, rule, highsSolver(h), 10, { clean: sc.map((x) => x.clean), dug: sc.map((x) => x.dug), riskDisc: 0.1 });
+    expect(o.leftBcm).toBeLessThan(1);
+    for (const y of o.sched.years) expect(y.bcm).toBeLessThanOrEqual(rule.cap * (1 + 1e-6) + 1);
+    // the windows search only keeps improving the penalised average objective, starting from the rule schedule
+    for (let k = 1; k < o.passes.length; k++) expect(o.passes[k].objective).toBeGreaterThanOrEqual(o.passes[k - 1].objective - 1e-6 * Math.abs(o.passes[k - 1].objective));
+    expect(o.sched.unitCum).toBeTruthy();
+  }, 60000);
 });

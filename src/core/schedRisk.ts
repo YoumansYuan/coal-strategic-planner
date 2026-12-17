@@ -64,15 +64,22 @@ export interface Replay {
  * Replay a fixed schedule on one block coal array. `cum[u][y-1]` = fraction of flat unit u mined by the end of year y.
  * Targets after the schedule's last year repeat its last target.
  */
-export function replay(prep: RiskPrep, coal: Float64Array, cum: number[][], targets: number[], rate: number, F: number): Replay {
-  const { unitOf, nU, a0, a1, kc, net } = prep;
-  const cleanU = new Float64Array(nU), dugU = new Float64Array(nU);
+/** Clean t and mining + haul cost of each flat unit for one block coal array. */
+export function unitSums(prep: RiskPrep, coal: ArrayLike<number>): { clean: Float64Array; dug: Float64Array } {
+  const { unitOf, nU, a0, a1, kc } = prep;
+  const clean = new Float64Array(nU), dug = new Float64Array(nU);
   for (let b = 0; b < unitOf.length; b++) {
     const u = unitOf[b];
     if (u < 0) continue;
-    cleanU[u] += coal[b] * kc;
-    dugU[u] += a0[b] + coal[b] * a1[b];
+    clean[u] += coal[b] * kc;
+    dug[u] += a0[b] + coal[b] * a1[b];
   }
+  return { clean, dug };
+}
+
+export function replay(prep: RiskPrep, coal: Float64Array, cum: number[][], targets: number[], rate: number, F: number): Replay {
+  const { nU, net } = prep;
+  const { clean: cleanU, dug: dugU } = unitSums(prep, coal);
   let lastY = 0; // last year any unit is still being mined
   for (const c of cum) for (let y = 0; y < c.length; y++) if (c[y] - (y ? c[y - 1] : 0) > 1e-9) lastY = Math.max(lastY, y + 1);
   const at = (c: number[], y: number) => (y <= 0 ? 0 : c[Math.min(y, c.length) - 1] ?? 0);
@@ -117,11 +124,12 @@ export interface SchedRiskOne {
   years: { year: number; target: number; base: number; p10: number; p50: number; p90: number; shortN: number }[];
 }
 
-export interface SchedRiskResult { n: number; scheds: SchedRiskOne[]; ms: number }
+/** `offset`: first realisation used (0 = the Uncertainty tab's; n = as many new ones) */
+export interface SchedRiskResult { n: number; offset: number; scheds: SchedRiskOne[]; ms: number }
 
 export function runSchedRisk(
   ctx: UncContext, inp: Inputs, phaseOf: Uint8Array, nP: number,
-  scheds: { name: string; s: ScheduleResult }[], progress?: (msg: string) => void,
+  scheds: { name: string; s: ScheduleResult }[], progress?: (msg: string) => void, offset = 0,
 ): SchedRiskResult {
   const t0 = performance.now();
   const prep = riskPrep(ctx.r, inp, phaseOf, nP);
@@ -134,7 +142,7 @@ export function runSchedRisk(
   const reals: Replay[][] = [];
   for (let k = 0; k < n; k++) {
     progress?.(`Schedule risk: realisation ${k + 1} of ${n}`);
-    reals.push(run(realCoal(ctx, fields(ctx, k))));
+    reals.push(run(realCoal(ctx, fields(ctx, k + offset))));
   }
   const out = scheds.map((x, i) => {
     const rs = reals.map((rr) => rr[i]);
@@ -152,5 +160,5 @@ export function runSchedRisk(
       shortYears: rs.map((r) => r.shortYears), peakStock: rs.map((r) => r.peakStock), years,
     };
   });
-  return { n, scheds: out, ms: performance.now() - t0 };
+  return { n, offset, scheds: out, ms: performance.now() - t0 };
 }

@@ -72,6 +72,8 @@ export const DEFAULT_INPUTS: Inputs = {
   optPenalty: 1,
   optTime: 60,
   optWindow: 1,
+  sipTime: 180,
+  sipRiskDisc: 0,
   pbMinWidth: 60,
   pbFinalRf: 1,
   pbRfStep: 0.01,
@@ -87,11 +89,12 @@ export const SIGMA_PRESETS: { name: string; z0: number; z500: number }[] = [
 ];
 
 /** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
-export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'schedMode', 'schedTmm', 'schedLife', 'optPenalty', 'optTime', 'optWindow'];
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'schedMode', 'schedTmm', 'schedLife', 'optPenalty', 'optTime', 'optWindow', 'sipTime', 'sipRiskDisc'];
 export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost'];
 export const PB_KEYS: (keyof Inputs)[] = ['rfMin', 'discountRate', 'plantCapacity', 'pbFinalRf', 'nPushbacks', 'pbMinWidth', 'pbRfStep'];
 /** inputs of the schedule only (changing them reruns the schedule, not the pushbacks) */
 export const OPT_KEYS: (keyof Inputs)[] = ['optPenalty', 'optTime', 'optWindow'];
+export const SIP_KEYS: (keyof Inputs)[] = ['sipTime', 'sipRiskDisc'];
 export const SCHED_KEYS: (keyof Inputs)[] = ['schedMode', 'schedRamp', 'schedBcmCap', 'schedTmm', 'schedLife', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'plantCapacity', 'discountRate', 'fixedCost'];
 
 export interface Field {
@@ -244,6 +247,8 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
       { k: 'optPenalty', label: 'Coal shortfall penalty', unit: '× coal margin', step: 0.5, min: 0, help: 'Cost the optimiser puts on each clean t the plant is short of its target (and each t the stockpile ends below its minimum), as a multiple of the coal margin (revenue − processing − selling per clean t). 0 = only the lost time value of the coal counts; higher = keep the plant full even at a lower NPV. The penalty is not in the NPV shown.' },
       { k: 'optTime', label: 'Solver time limit', unit: 's', step: 10, min: 5, help: 'The solver stops after this time and keeps the best schedule found so far (the gap to the best possible is shown).' },
       { k: 'optWindow', label: 'Time window', unit: 'years', step: 1, min: 0, help: 'Each bench may finish at most this many years earlier or later than in the rule schedule (and start at most this many years earlier). Smaller = faster and closer to the rule schedule; larger = more freedom but slower.' },
+      { k: 'sipTime', label: 'Stochastic schedule (SIP) time limit', unit: 's', step: 30, min: 10, help: 'The SIP solves the same schedule for all the Uncertainty tab\'s realisations at once, so it is much slower than the optimiser (about 2 minutes on the real model at 40 m). It keeps the best schedule found when the time is up.' },
+      { k: 'sipRiskDisc', label: 'Geological risk discount', unit: 'per year', step: 0.05, min: 0, help: 'SIP only: the shortfall penalty of year t is divided by (1 + this)^t, so a short year later in the life costs less and the schedule mines the coal it is surest of first (Ramazan & Dimitrakopoulos). 0 = every year the same (as the optimiser).' },
     ],
   },
 ];

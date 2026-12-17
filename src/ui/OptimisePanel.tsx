@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Inputs } from '../core/types';
 import type { PbRule } from '../core/pushbacks';
-import { OPT_KEYS, SCHED_KEYS } from '../core/inputs';
+import { OPT_KEYS, SCHED_KEYS, SIP_KEYS } from '../core/inputs';
 import type { SchedViz, SchedYear, ScheduleResult } from '../core/schedule';
 import type { OptResult } from '../core/optimise';
 import type { SchedRiskOne, SchedRiskResult } from '../core/schedRisk';
@@ -26,10 +26,11 @@ const MODE: Record<string, string> = { coal: 'Meet the coal target', tmm: 'Const
 /** Step 6: max-NPV schedule of the same phases, with the Schedule tab's mode and inputs, run on request (HiGHS MIP). */
 export interface OptOut { res: OptResult; rule: ScheduleResult; viz: SchedViz; ruleViz: SchedViz; key: string }
 
+export type SipOut = { none: string } | { res: OptResult; check: SchedRiskResult; viz: SchedViz; key: string; sipKey: string; solveMs: number };
 export type RiskOut = { none: string } | { res: SchedRiskResult; key: string; uncKey: string };
 
-export function OptimisePanel({ out, risk, uncRun, uncStale, pb, pbStale, inp, ask, subscribe, busy, site }: {
-  out: OptOut | null; risk: RiskOut | null; uncRun: boolean; uncStale: boolean; pb: PbSummary | null; pbStale: boolean; inp: Inputs; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: string | null; site: LoadedSite;
+export function OptimisePanel({ out, risk, sip, uncRun, uncStale, pb, pbStale, inp, ask, subscribe, busy, site }: {
+  out: OptOut | null; risk: RiskOut | null; sip: SipOut | null; uncRun: boolean; uncStale: boolean; pb: PbSummary | null; pbStale: boolean; inp: Inputs; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: string | null; site: LoadedSite;
 }) {
   const rule = ((localStorage.getItem('csp.pbRule') as PbRule) || 'npv');
   const [none, setNone] = useState(false);
@@ -81,6 +82,8 @@ export function OptimisePanel({ out, risk, uncRun, uncStale, pb, pbStale, inp, a
       {o && out && <PairBars title="TMM per year (Mbcm)" rule={out.rule} opt={o.sched} get={(y) => y.bcm} d={1} cap={o.sched.cap} />}
       {o && out && <PairBars title="Clean coal to the plant per year (Mt), target as a red step" rule={out.rule} opt={o.sched} get={(y) => y.cleanT} d={2} target />}
       {o && out && <Risk risk={risk} uncRun={uncRun} uncStale={uncStale} optStale={!!stale} busy={busy} run={() => ask({ type: 'schedRisk' })} />}
+      {o && out && <Sip sip={sip} inp={inp} uncRun={uncRun} uncStale={uncStale} optStale={!!stale} busy={busy} P={P} site={site}
+        run={() => ask({ type: 'sip', sip: Object.fromEntries(SIP_KEYS.map((k) => [k, inp[k]])), key: JSON.stringify(SIP_KEYS.map((k) => inp[k])) })} />}
       {o && out && <ShiftMap rule={out.ruleViz} opt={out.viz} />}
       {o && out && <div><h2 style={{ margin: '4px 0 8px' }}>Optimised schedule: mining sequence</h2><Sequence res={o.sched} viz={out.viz} P={P} site={site} /></div>}
       {o && out && (
@@ -183,6 +186,68 @@ function Risk({ risk, uncRun, uncStale, optStale, busy, run }: { risk: RiskOut |
   );
 }
 
+/** Two-stage stochastic schedule: one digging plan for all the realisations, checked on as many new ones. */
+function Sip({ sip, inp, uncRun, uncStale, optStale, busy, run, P, site }: { sip: SipOut | null; inp: Inputs; uncRun: boolean; uncStale: boolean; optStale: boolean; busy: string | null; run: () => void; P: number; site: LoadedSite }) {
+  const r = sip && 'res' in sip ? sip : null;
+  const c = r?.check;
+  const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  const trio = (xs: number[], d = 0) => `${n1(pct(xs, 10) / 1e6, d)} / ${n1(pct(xs, 50) / 1e6, d)} / ${n1(pct(xs, 90) / 1e6, d)}`;
+  const half = (x: SchedRiskOne) => x.years.filter((y) => y.shortN * 2 >= c!.n).length;
+  const sipStale = r && r.sipKey !== JSON.stringify(SIP_KEYS.map((k) => inp[k]));
+  const [ru, op, st] = c ? c.scheds : [];
+  const hi = c ? Math.max(...c.scheds.flatMap((x) => x.years.map((y) => Math.max(y.p90, y.target, y.base)))) : 1;
+  return (
+    <div className="card">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <h3 style={{ margin: 0 }}>Stochastic schedule (SIP)</h3>
+        <span style={{ flex: 1 }} />
+        {!uncRun && <span className="muted">Run the Uncertainty tab first: the SIP uses its realisations</span>}
+        {uncRun && uncStale && <span style={{ color: 'var(--bad)' }}>Uncertainty inputs changed since its run: rerun it there first</span>}
+        {r && (optStale || sipStale) && <span style={{ color: 'var(--bad)' }}>Inputs changed since this run: run again</span>}
+        <button className="btn" onClick={run} disabled={!!busy || !uncRun}>Run stochastic schedule</button>
+      </div>
+      <p className="muted" style={{ fontSize: 13 }}>
+        One digging plan (what each bench mines each year) for <b>all</b> the Uncertainty tab's realisations at once: each realisation has its own stockpile, plant feed and shortfall,
+        and the plan maximises the average NPV minus the average shortfall penalty ({inp.optPenalty} × coal margin per clean t{inp.sipRiskDisc > 0 ? `, divided by ${n1(1 + inp.sipRiskDisc, 2)}^year (geological risk discount)` : ''}).
+        Same rules, TMM limit and time windows as the optimiser, starting from the rule schedule; at most {inp.sipTime} s (about 2 minutes on the real model at 40 m).
+        To be fair, all three schedules are then checked on <b>as many new realisations</b> (same σ, ranges and seed, not used by the SIP).
+      </p>
+      {sip && 'none' in sip && <p style={{ color: 'var(--bad)' }}>{sip.none}</p>}
+      {r && c && ru && op && st && <>
+        <p style={{ fontSize: 14 }}>
+          Average NPV on {c.n} new realisations: rule <b>{n0(mean(ru.npv) / 1e6)}</b>, optimised <b>{n0(mean(op.npv) / 1e6)}</b>, stochastic <b>{n0(mean(st.npv) / 1e6)}</b> CAD M.
+          {' '}The stochastic plan is worth <b>{n0((mean(st.npv) - mean(op.npv)) / 1e6)}</b> CAD M more than the optimised one (the course's VSS, estimated) and <b>{n0((mean(st.npv) - mean(ru.npv)) / 1e6)}</b> more than the rule schedule.
+          {' '}Years short in at least half of the realisations: {half(ru)} / {half(op)} / {half(st)}.
+        </p>
+        <table className="t" style={{ fontSize: 13 }}>
+          <thead><tr><th></th><th>Rule schedule</th><th>Optimised</th><th>Stochastic (SIP)</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>NPV on the base model, CAD M</td>{[ru, op, st].map((x, i) => <td key={i} style={{ textAlign: 'right' }}>{n0(x.base.npv / 1e6)}</td>)}<td className="muted note">the seam model as loaded</td></tr>
+            <tr><td>NPV average, new realisations, CAD M</td>{[ru, op, st].map((x, i) => <td key={i} style={{ textAlign: 'right' }}><b>{n0(mean(x.npv) / 1e6)}</b></td>)}<td className="muted note">what each plan is worth when the seams are uncertain</td></tr>
+            <tr><td>NPV P10 / P50 / P90, CAD M</td>{[ru, op, st].map((x, i) => <td key={i} style={{ textAlign: 'right' }}>{trio(x.npv)}</td>)}<td></td></tr>
+            <tr><td>Coal short of the target, Mt clean (base; P50)</td>{[ru, op, st].map((x, i) => <td key={i} style={{ textAlign: 'right' }}>{n1(x.base.shortfall / 1e6, 1)}; {n1(pct(x.shortfall, 50) / 1e6, 1)}</td>)}<td></td></tr>
+            <tr><td>Years short in at least half of the realisations</td>{[ru, op, st].map((x, i) => <td key={i} style={{ textAlign: 'right' }}>{half(x)}</td>)}<td></td></tr>
+            <tr><td>Largest stockpile, Mt clean (base; P90)</td>{[ru, op, st].map((x, i) => <td key={i} style={{ textAlign: 'right' }}>{n1(x.base.peakStock / 1e6, 2)}; {n1(pct(x.peakStock, 90) / 1e6, 2)}</td>)}<td className="muted note">the SIP keeps a buffer where coal is uncertain</td></tr>
+          </tbody>
+        </table>
+        <RiskBand x={st} n={c.n} hi={hi} colour={SIPC} />
+        <p className="muted" style={{ fontSize: 12 }}>
+          Solver: {r.res.status}; {r.res.passes.length} window pass{r.res.passes.length === 1 ? '' : 'es'} ({r.res.passes.map((p) => `${n0(p.objective / 1e6)} in ${n1(p.ms / 1000)} s`).join(' → ')}; objective = average NPV before fixed cost minus average penalties, CAD M);
+          {' '}{r.res.rows.toLocaleString()} rows, {r.res.vars.toLocaleString()} variables; {n1(r.solveMs / 1000)} s solve, {n1(c.ms / 1000)} s check. Realisations used: 1–{c.offset}; checked on {c.offset + 1}–{c.offset + c.n}. σ values are assumptions until geology gives numbers.
+          {r.res.leftBcm > 1 && <span style={{ color: 'var(--bad)' }}> {Mx(r.res.leftBcm)} Mbcm left unmined at the end of the horizon.</span>}
+        </p>
+        <details>
+          <summary style={{ cursor: 'pointer' }}><b>Stochastic schedule: mining sequence and full results</b></summary>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 12 }}>
+            <Sequence res={r.res.sched} viz={r.viz} P={P} site={site} />
+            <Results res={r.res.sched} P={P} inp={inp} viz={null} site={site} />
+          </div>
+        </details>
+      </>}
+    </div>
+  );
+}
+
 /** Clean coal to the plant per year over the realisations: P10–P90 band, P50 line, base model dashed, target as a red step; row of short counts. */
 function RiskBand({ x, n, hi: hiV, colour }: { x: SchedRiskOne; n: number; hi: number; colour: string }) {
   const [hover, setHover] = useState<number | null>(null);
@@ -234,6 +299,7 @@ function niceStep(hi: number) {
   const raw = hi / 5, mag = Math.pow(10, Math.floor(Math.log10(raw || 1)));
   return [1, 2, 2.5, 5, 10].map((m) => m * mag).find((m) => m >= raw)!;
 }
+const SIPC = '#7b3fa0';
 const RULE = '#9a948a', OPT = '#1f6fb2', MORE = '#2e9d5b', LESS = '#e08a2e';
 
 /** Where the NPV gain comes from: cumulative discounted cash flow of both schedules, and the yearly difference. */

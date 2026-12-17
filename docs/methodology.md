@@ -1224,13 +1224,13 @@ The rule schedule ({{sec:schedwhat}}) mines in a fixed priority (coal first, the
 :::steps
 A. Sequential optimisation :: Ultimate pit (LG or pseudoflow), then phases from nested pits, then a bench schedule (LP / MIP). The app's Pit limit, Pit shells, Pushbacks and Schedule tabs.
 B. Deterministic MIP :: Optimise the schedule directly for NPV under mining, processing, blending and slope constraints ({{eq:Deterministic schedule MIP}}). One input model, no risk. **Built: the Optimiser tab** ({{sec:optunits}}).
-C. Risk analysis of a traditional plan :: Run a fixed plan through simulated orebodies (P10 / P50 / P90). The app's Uncertainty tab does this for pits ({{sec:uncstagea}}); for the optimised schedule it is the next step.
+C. Risk analysis of a traditional plan :: Run a fixed plan through simulated orebodies (P10 / P50 / P90). The app's Uncertainty tab does this for pits ({{sec:uncstagea}}); **built for the schedules** on the Optimiser tab ({{sec:optrisk}}).
 D. Probabilistic schedule :: Mine blocks with a high probability of being ore early ("geological risk discounting") and keep the mining smooth with window constraints ({{eq:Smoothing windows}}).
 E. Simulated annealing :: Perturb a schedule to cut the deviations from ore and waste targets over all simulations ({{eq:Annealing acceptance}}).
-F. Two-stage stochastic integer programme (SIP) :: One schedule, valued on all simulations at once, with penalties for missing the targets in each ({{eq:Two-stage SIP schedule}}).
+F. Two-stage stochastic integer programme (SIP) :: One schedule, valued on all simulations at once, with penalties for missing the targets in each ({{eq:Two-stage SIP schedule}}). **Built: Optimiser tab** ({{eq:Stochastic phase-bench schedule}}).
 :::
 
-Plan agreed with the user (2026-12-16/17): the deterministic optimiser on the pushback phases (B) in the schedule mode picked on the Schedule tab, with the shells and phases unchanged; then a risk check of that schedule on the seam realisations (C); only then a stochastic version (F). C and F are not built yet.
+Plan agreed with the user (2026-12-16/17): the deterministic optimiser on the pushback phases (B) in the schedule mode picked on the Schedule tab, with the shells and phases unchanged; then a risk check of that schedule on the seam realisations (C); only then a stochastic version (F). All three are built (C and F on 2026-12-17, user: "做sip吧").
 
 ## Deterministic schedule MIP {#optmip}
 kw: MIP mixed integer programming objective NPV reserve processing capacity mining capacity blending slope constraint
@@ -1316,7 +1316,7 @@ The mean of $NPV_s$ is the course's EVS for a plan made on one model ({{eq:Value
 ## Two-stage stochastic schedule (SIP) {#optsip}
 kw: SIP stochastic integer programming two stage recourse deviation penalty geological risk discount VSS EVPI expected value
 
-Code: not built · [@M413, L6, L7 and notes 11.5–11.6] [@RD13] [@BL11]
+Code: `optimise.ts` (`runOptimise` with scenarios), `schedRisk.ts` (`unitSums`, check) · [@M413, L6, L7 and notes 11.5–11.6] [@RD13] [@BL11]
 
 :::eq Two-stage SIP schedule [@RD13]
 $$\max \sum_{t=1}^{P} \Big[ \sum_{i=1}^{N} E\{(NPV)_i^t\}\, b_i^t \;-\; \frac{1}{M}\sum_{s=1}^{M} \big( c_u^t\, d_{su}^t + c_l^t\, d_{sl}^t \big) \Big],\qquad c^t = \frac{c^0}{(1+d)^t}$$
@@ -1327,7 +1327,22 @@ $$\max \sum_{t=1}^{P} \Big[ \sum_{i=1}^{N} E\{(NPV)_i^t\}\, b_i^t \;-\; \frac{1}
 | $d$ | geological risk discount rate | /yr | |
 | $M$, $P$, $N$ | simulations, periods, blocks | – | |
 The deviations come from one target constraint per period and simulation, such as $\sum_i O_{is}\, b_i^t - d_{su}^t + d_{sl}^t = \text{target}_t$. Penalties that fall with time ($c^t$ discounted at $d$) push the blocks whose output is uncertain to later years, when more is known ("geological risk discounting"). The slides write the expected NPV term and the penalty sum without the $1/M$; it only scales the penalties.
-For this coal pit the target would be the clean coal of the year (and later the blend), the scenarios the seam realisations of {{sec:uncseam}}, and $b$ the phase-bench fractions of {{eq:Phase-bench schedule MIP}}.
+For this coal pit the target is the clean coal of the year (later maybe the blend), the scenarios the seam realisations of {{sec:uncseam}}, and $b$ the phase-bench fractions of {{eq:Phase-bench schedule MIP}}: see {{eq:Stochastic phase-bench schedule}}.
+:::
+
+:::eq! Stochastic phase-bench schedule
+$$\max \frac{1}{M}\sum_{s=1}^{M} \sum_{t=1}^{H} \Big[ \frac{m\,P_{t,s} - \sum_{u} C^{dug}_{u,s}(y_{u,t} - y_{u,t-1})}{(1+i)^t} - \frac{\pi\,(s_{t,s} + l_{t,s} + o_{t,s})}{(1+d)^t} \Big]$$
+$$H_{t,s} = H_{t-1,s} + \sum_u Q^{clean}_{u,s} (y_{u,t} - y_{u,t-1}) - P_{t,s},\quad P_{t,s} + s_{t,s} = T_t \ (t < L),\quad H_{t,s} - o_{t,s} \le H_{max},\quad H_{t,s} + l_{t,s} \ge H_{min}$$
+| $y_{u,t}$, $w_{u,t}$ | digging: the **same in every realisation** (first stage), with every rule of {{eq:Phase-bench schedule MIP}} | – | decision |
+| $Q^{clean}_{u,s}$, $C^{dug}_{u,s}$ | clean t and mining + haul cost of unit $u$ in realisation $s$ | t, CAD | {{eq:Schedule replay on a realisation}} |
+| $P_{t,s}$, $H_{t,s}$, $s_{t,s}$, $l_{t,s}$ | plant feed, stockpile, shortfall, stockpile below its minimum, per realisation (second stage) | t clean | decision |
+| $o_{t,s}$ | stockpile above its limit in realisation $s$ (a realisation with more coal than planned must not make the plan infeasible) | t clean | slack, $\ge 0$ |
+| $M$ | realisations: the Uncertainty tab's | – | Realisations (Inputs) |
+| $d$ | geological risk discount rate | /yr | Geological risk discount (Inputs, default 0) |
+| $\pi$, $m$, $i$, $T_t$, $L$, $H$ | as in {{eq:Phase-bench schedule MIP}} | | |
+This is {{eq:Two-stage SIP schedule}} on the phase-bench units: the digging is decided once, the stockpile and plant react in each realisation. The same sliding time windows ({{eq:Sliding time windows}}) start from the rule schedule; the model is about 20 times bigger than the optimiser's (one stockpile per realisation), so it takes minutes, not seconds (real model 40 m, 20 realisations, 2026-12-17: about 110 s in Node, 4 passes). The yearly result shown for the base model takes the plant feed as min(target, stockpile).
+
+To compare fairly, the rule, optimised and stochastic schedules are then replayed ({{eq:Schedule replay on a realisation}}) on $M$ **new** realisations (numbers $M+1$ to $2M$, same σ, ranges and seed), not the ones the SIP was solved on. The difference of the average NPVs of the stochastic and the optimised schedule estimates the course's VSS ({{eq:Value of the stochastic solution}}). On the real model (40 m, Mid σ, 2026-12-17) the SIP kept the optimised schedule's base-model NPV and was short in at least half of the new realisations in as few years as the rule schedule, keeping a stockpile buffer.
 :::
 
 :::eq Expected block value [@M413, L7]

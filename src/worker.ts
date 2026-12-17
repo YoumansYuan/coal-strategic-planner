@@ -10,7 +10,7 @@ import type { PitLimit } from './core/limit';
 import { autoDesign, type AutoDesign } from './core/autoDesign';
 import { runPushbacks, type PushbackResult } from './core/pushbacks';
 import { runSchedule, schedViz, type ScheduleResult } from './core/schedule';
-import { runSchedRisk } from './core/schedRisk';
+import { riskPrep, runSchedRisk, unitSums } from './core/schedRisk';
 import { runOptimise } from './core/optimise';
 import { highsSolver } from './core/highsSolve';
 import highsLoader from 'highs';
@@ -279,6 +279,34 @@ self.onmessage = (e: MessageEvent) => {
       const res = runSchedRisk(unc.ctx, lastOpt.inp, plan.phaseOf, plan.phases.length,
         [{ name: 'Rule schedule', s: lastOpt.rule }, { name: 'Optimised', s: lastOpt.opt }], (text) => postMessage({ type: 'progress', text }));
       postMessage({ type: 'schedRisk', res, key: lastOpt.key, uncKey: unc.key });
+    } else if (m.type === 'sip') {
+      const plan = lastOpt && pb?.plans[lastOpt.plan];
+      if (!unc) { postMessage({ type: 'sip', none: 'Run the Uncertainty tab first (the stochastic schedule uses its realisations).' }); return; }
+      if (!last || !plan || !lastOpt || !highs) { postMessage({ type: 'sip', none: 'Run the optimiser first.' }); return; }
+      const lo = lastOpt;
+      const inp = { ...lo.inp, ...(m.sip as Partial<Inputs>) };
+      highs.then((h) => {
+        const ctx = unc!.ctx;
+        const prep = riskPrep(last!.r, inp, plan.phaseOf, plan.phases.length);
+        const n = Math.max(1, Math.round(ctx.p.n));
+        const clean: Float64Array[] = [], dug: Float64Array[] = [];
+        for (let k = 0; k < n; k++) {
+          postMessage({ type: 'progress', text: `Stochastic schedule: realisation ${k + 1} of ${n}` });
+          const u = unitSums(prep, realCoal(ctx, fields(ctx, k)));
+          clean.push(u.clean); dug.push(u.dug);
+        }
+        postMessage({ type: 'progress', text: `Stochastic schedule: solving for ${n} realisations at once (at most ${inp.sipTime} s)` });
+        const t0 = performance.now();
+        const res = runOptimise(last!.r, inp, plan.phaseOf, plan.phases.length, lo.rule, highsSolver(h), inp.sipTime, { clean, dug, riskDisc: inp.sipRiskDisc });
+        const solveMs = performance.now() - t0;
+        // check all three schedules on as many NEW realisations (not the ones the SIP was solved on)
+        const check = runSchedRisk(ctx, inp, plan.phaseOf, plan.phases.length,
+          [{ name: 'Rule schedule', s: lo.rule }, { name: 'Optimised', s: lo.opt }, { name: 'Stochastic (SIP)', s: res.sched }],
+          (text) => postMessage({ type: 'progress', text: 'New realisations: ' + text }), n);
+        const viz = schedViz(last!.r, plan.phaseOf, res.sched);
+        const { unitCum: _c, ...sched } = res.sched;
+        postMessage({ type: 'sip', res: { ...res, sched }, check, viz, key: lo.key, sipKey: m.key, solveMs });
+      }).catch((err) => postMessage({ type: 'error', text: 'Stochastic schedule: ' + (err instanceof Error ? err.message : String(err)) }));
     } else if (m.type === 'pbCompare') {
       pbCompare();
     } else if (m.type === 'uncMap') {

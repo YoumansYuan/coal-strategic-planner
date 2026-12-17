@@ -117,6 +117,8 @@ export interface Inputs {
   optPenalty: number; // penalty per clean t short of the target, as a multiple of the coal margin (revenue - processing - selling per clean t)
   optTime: number; // s, solver time limit
   optWindow: number; // years a bench may move earlier / later than in the rule schedule
+  sipTime: number; // s, time limit of the stochastic (SIP) schedule
+  sipRiskDisc: number; // per year, geological risk discount of the SIP shortfall penalty (0 = none)
 }
 
 /** Block = one column x one bench slab, clipped by topography. */
