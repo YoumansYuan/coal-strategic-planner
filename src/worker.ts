@@ -9,7 +9,7 @@ import { fields, realCoal, runUncertainty, uncContext, type UncContext } from '.
 import type { PitLimit } from './core/limit';
 import { autoDesign, type AutoDesign } from './core/autoDesign';
 import { runPushbacks, type PushbackResult } from './core/pushbacks';
-import { runSchedule } from './core/schedule';
+import { runSchedule, schedViz } from './core/schedule';
 
 /** What the LG pit depends on: inputs except the shell / display ones, and the boundary. */
 const lgKey = (inp: Inputs, limit: PitLimit | null) => JSON.stringify([Object.fromEntries(Object.entries(inp).filter(([k]) => !NOT_LG_KEYS.includes(k as keyof Inputs))), limit]);
@@ -235,7 +235,10 @@ self.onmessage = (e: MessageEvent) => {
       if (!last || !pb || !plan) { postMessage({ type: 'schedule', none: true, seq: m.seq }); return; }
       // block values from the LG run's inputs; the schedule inputs (ramp, cap, lag, sinking, capacity, rate, fixed cost) from this message
       const res = runSchedule(last.r, { ...last.inp, ...(m.sched as Partial<Inputs>) }, plan.phaseOf, plan.phases.length);
-      postMessage({ type: 'schedule', res, seq: m.seq });
+      const t0 = performance.now();
+      const viz = schedViz(last.r, plan.phaseOf, res);
+      res.times.vizMs = performance.now() - t0;
+      postMessage({ type: 'schedule', res, viz, seq: m.seq });
     } else if (m.type === 'pbCompare') {
       pbCompare();
     } else if (m.type === 'uncMap') {

@@ -55,6 +55,8 @@ export interface ScheduleResult {
   /** checks on the result: largest benches started by a phase in a year, smallest lag kept (benches) */
   maxSink: number; minLag: number;
   mode: 'coal' | 'tmm' | 'life';
+  /** mining capacity input (BCM/yr); `cap` is the most a year mines in this schedule (= the level in the coal / life modes) */
+  bcmCap: number;
   /** clean coal rate of the year targets at full production (plant capacity, or the fixed life rate), t/yr */
   coalRate: number;
   /** stockpile limits used (t clean) and the years that ended below the minimum / mined less than the TMM, while mining went on */
@@ -63,7 +65,9 @@ export interface ScheduleResult {
   peakStock: number; lastMiningYear: number;
   /** fixed life mode: the life asked for and whether any TMM meets it (if not, the TMM that gives the shortest life) */
   lifeTarget: number; lifeOk: boolean;
-  times: { ms: number };
+  /** per phase, per bench unit (top first): bench index e and the first / last year it is mined (0 = never) */
+  unitYears: { e: number; start: number; end: number }[][];
+  times: { ms: number; vizMs?: number };
 }
 
 interface Unit { e: number; bcm: number; waste: number; rom: number; clean: number; rev: number; mining: number; haul: number; proc: number; sell: number }
@@ -108,6 +112,7 @@ function simulate(units: Unit[][], o: SimOpts, full: boolean) {
   // current (unfinished) bench elevation index of phase p; -Infinity when finished
   const curE = (p: number) => (done(p) ? -Infinity : units[p][idx[p]].e);
   let lastFloor = new Array(P).fill(NaN);
+  const uy = full ? units.map((us) => us.map((u) => ({ e: u.e, start: 0, end: 0 }))) : [];
   for (let y = 1; y <= 400; y++) {
     const allMined = left.every((n) => n === 0);
     if (allMined && stock.clean <= 1e-6) break;
@@ -156,6 +161,7 @@ function simulate(units: Unit[][], o: SimOpts, full: boolean) {
         if (!phaseStart[p]) phaseStart[p] = y;
         if (full && p > 0 && !done(p - 1)) minLag = Math.min(minLag, u.e - curE(p - 1) - 1);
       }
+      if (full) { const r = uy[p][idx[p]]; if (!r.start) r.start = y; r.end = y; }
       frac[p] += g;
       yr.bcm += g * u.bcm; yr.wasteBcm += g * u.waste; yr.minedClean += g * u.clean; yr.bcmByPhase[p] += g * u.bcm;
       yr.mining += g * u.mining; yr.haul += g * u.haul;
@@ -186,7 +192,7 @@ function simulate(units: Unit[][], o: SimOpts, full: boolean) {
   const npv = years.reduce((a, r) => a + r.dcf, 0);
   let lastMiningYear = 0, peakStock = 0;
   for (const r of years) { if (r.bcm > 0) lastMiningYear = r.year; peakStock = Math.max(peakStock, r.stock); }
-  return { years, shortfall, shortYears, lowStockYears, belowTmmYears, npv, phaseStart, phaseEnd, maxSink, minLag, lastMiningYear, peakStock };
+  return { years, shortfall, shortYears, lowStockYears, belowTmmYears, npv, phaseStart, phaseEnd, maxSink, minLag, lastMiningYear, peakStock, unitYears: uy };
 }
 
 export function runSchedule(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: number): ScheduleResult {
@@ -202,16 +208,20 @@ export function runSchedule(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
     cap: Math.max(1, inp.schedBcmCap * 1e6), level: 0, minStock, maxStock, lag: Math.max(0, Math.round(inp.schedLag)), sink: Math.max(1, Math.round(inp.schedSink)),
     rate: inp.discountRate, F: inp.fixedCost * 1e6, zBase: r.bm.zBase, bh: r.bm.bh,
   };
-  /** meet-the-coal-target: the lowest BCM level that loses no coal against the cap (bisection) */
+  /** meet-the-coal-target: the lowest BCM level (bisection) whose schedule has at most `allow` more short years than
+   *  the schedule at the cap. A few hard years are flagged rather than raising the BCM of every year for them. */
+  const allow = Math.max(0, Math.round(inp.schedShortYears ?? 0));
   const coalPlan = (o: SimOpts, steps = 40): SimOpts => {
     const atCap = simulate(units, { ...o, level: o.cap }, false);
     const tol = Math.max(1, 1e-4 * capT);
+    const ok = (s: ReturnType<typeof simulate>) => (allow > 0 ? s.shortYears.length <= atCap.shortYears.length + allow : s.shortfall <= atCap.shortfall + tol);
+    // every year mines (up to) the level: no year jumps to the cap to save its coal; those years are flagged
     let lo = 0, hi = o.cap;
     for (let it = 0; it < steps && hi - lo > 1e4; it++) {
       const mid = (lo + hi) / 2;
-      if (simulate(units, { ...o, level: mid }, false).shortfall <= atCap.shortfall + tol) hi = mid; else lo = mid;
+      if (ok(simulate(units, { ...o, level: mid, cap: mid }, false))) hi = mid; else lo = mid;
     }
-    return { ...o, level: hi };
+    return { ...o, level: hi, cap: hi };
   };
   const mode: ScheduleResult['mode'] = inp.schedMode === 'tmm' || inp.schedMode === 'life' ? inp.schedMode : 'coal';
   const lifeTarget = Math.max(1, Math.round(inp.schedLife));
@@ -238,8 +248,54 @@ export function runSchedule(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
   return {
     years: s.years, level: opts.level, cap: opts.cap, npv: s.npv, shortfall: s.shortfall, shortYears: s.shortYears,
     phaseStart: s.phaseStart, phaseEnd: s.phaseEnd, maxSink: s.maxSink, minLag: Number.isFinite(s.minLag) ? s.minLag : NaN,
-    mode, coalRate, minStock, maxStock, lowStockYears: s.lowStockYears, belowTmmYears: mode === 'tmm' ? s.belowTmmYears : [],
-    peakStock: s.peakStock, lastMiningYear: s.lastMiningYear, lifeTarget, lifeOk,
+    mode, bcmCap: base.cap, coalRate, minStock, maxStock, lowStockYears: s.lowStockYears, belowTmmYears: mode === 'tmm' ? s.belowTmmYears : [],
+    peakStock: s.peakStock, lastMiningYear: s.lastMiningYear, lifeTarget, lifeOk, unitYears: s.unitYears,
     times: { ms: performance.now() - t0 },
   };
+}
+
+/** Mining sequence for the plan view: in-pit blocks grouped by column (CSR, top block first) with the phase and the
+ *  first / last schedule year of the block's phase bench. A block counts as mined at the end of its bench's last year. */
+export interface SchedViz {
+  /** grid columns of the cropped window: x0, y0 offset in the full grid, nx, ny size */
+  x0: number; y0: number; nx: number; ny: number;
+  /** column of the window (j * nx + i) -> start in the block lists; length nx*ny+1 */
+  start: Int32Array;
+  phase: Uint8Array; y1: Uint16Array; y2: Uint16Array;
+  /** bench elevation (m, bench floor) of each listed block */
+  z: Float32Array;
+  years: number;
+  /** column size, m */
+  dx: number;
+}
+
+export function schedViz(r: LgResult, phaseOf: Uint8Array, res: ScheduleResult): SchedViz {
+  const { bm } = r;
+  const g = bm.grid;
+  const yrs = new Map<number, { start: number; end: number }>();
+  res.unitYears.forEach((us, p) => us.forEach((u) => yrs.set(p * 100000 + u.e, u)));
+  let x0 = g.nx, y0 = g.ny, x1 = -1, y1 = -1;
+  for (let b = 0; b < bm.n; b++) {
+    if (phaseOf[b] === 255) continue;
+    const c = bm.col[b], i = c % g.nx, j = (c - i) / g.nx;
+    if (i < x0) x0 = i; if (i > x1) x1 = i; if (j < y0) y0 = j; if (j > y1) y1 = j;
+  }
+  if (x1 < 0) return { x0: 0, y0: 0, nx: 0, ny: 0, start: new Int32Array(1), phase: new Uint8Array(0), y1: new Uint16Array(0), y2: new Uint16Array(0), z: new Float32Array(0), years: res.years.length, dx: g.dx };
+  const nx = x1 - x0 + 1, ny = y1 - y0 + 1;
+  const cnt = new Int32Array(nx * ny + 1);
+  const win = (b: number) => { const c = bm.col[b], i = c % g.nx, j = (c - i) / g.nx; return (j - y0) * nx + (i - x0); };
+  for (let b = 0; b < bm.n; b++) if (phaseOf[b] !== 255) cnt[win(b) + 1]++;
+  for (let c = 0; c < nx * ny; c++) cnt[c + 1] += cnt[c];
+  const n = cnt[nx * ny];
+  const ids = new Int32Array(n), fill = cnt.slice(0, nx * ny);
+  for (let b = 0; b < bm.n; b++) if (phaseOf[b] !== 255) ids[fill[win(b)]++] = b;
+  const phase = new Uint8Array(n), a1 = new Uint16Array(n), a2 = new Uint16Array(n), z = new Float32Array(n);
+  for (let c = 0; c < nx * ny; c++) {
+    const seg = Array.from(ids.subarray(cnt[c], cnt[c + 1])).sort((p, q) => bm.k[q] - bm.k[p]); // top first
+    seg.forEach((b, t) => {
+      const o = cnt[c] + t, p = phaseOf[b], u = yrs.get(p * 100000 + bm.k[b]);
+      phase[o] = p; a1[o] = u?.start ?? 0; a2[o] = u?.end ?? 0; z[o] = bm.zBase + bm.k[b] * bm.bh;
+    });
+  }
+  return { x0, y0, nx, ny, start: cnt, phase, y1: a1, y2: a2, z, years: res.years.length, dx: g.dx };
 }

@@ -1095,9 +1095,9 @@ The pushbacks ({{sec:pbwhat}}) give the order; the schedule decides how much of 
 
 :::steps
 1. Units :: Every phase is split by bench: one unit = all blocks of a phase on one bench.
-2. Each year :: Mine allowed units in phase order until the year's coal target is covered, then pre-strip up to an even BCM level, never above the cap.
+2. Each year :: Mine allowed units in phase order until the year's coal target is covered, then pre-strip up to an even BCM level, never above that level.
 3. Plant :: Coal goes to a ROM stockpile; the plant takes the year's target from it.
-4. Even level :: The level is the lowest one that feeds the plant as well as the cap allows (bisection).
+4. Even level :: The level is the lowest one (bisection) that feeds the plant in all but a few more years than the mining capacity could; those few years are flagged, not chased.
 :::
 
 ## Units and rules {#schedrules}
@@ -1130,21 +1130,23 @@ $$T_y = K \cdot r_y,\qquad r_y = \begin{cases} \text{ramp-up value } y & y \le n
 :::
 
 :::eq Mining in a year
-$$\text{mine while}\ \ \neg\big(M_y + H_{y-1} \ge T_y + H_{min} \ \text{and}\ V_y \ge \lambda\big)\ \ \text{and}\ \ V_y < V_{cap}$$
+$$\text{mine while}\ \ \neg\big(M_y + H_{y-1} \ge T_y + H_{min} \ \text{and}\ V_y \ge \lambda\big)\ \ \text{and}\ \ V_y < \bar V$$
 | $V_y$, $M_y$ | BCM and clean coal mined so far in year $y$ | BCM, t | |
 | $H_{y-1}$ | clean coal in the stockpile at the start of the year | t | |
 | $H_{min}$, $H_{max}$ | stockpile minimum and maximum at year end | t clean | Inputs: ROM stockpile minimum / maximum |
 | $\lambda$ | even BCM level | BCM/yr | {{eq:Even BCM level}} |
-| $V_{cap}$ | mining capacity | BCM/yr | Inputs: Mining capacity |
+| $\bar V$ | most a year may mine: $\lambda$ in the coal-target and fixed-life modes, $V_{TMM}$ in the constant TMM mode | BCM/yr | |
 While coal is still needed (the plant's target plus the stockpile minimum) the lowest allowed phase is mined (each unit only as far as needed). Once the coal is covered, the year pre-strips up to $\lambda$: the allowed unit with the least clean coal per BCM first, and only while the stockpile stays at most $H_{max}$ above what the plant takes (Inputs: ROM stockpile maximum). The same limit holds when the last unit mined for coal is mined on towards $\lambda$: the year-end stockpile never passes $H_{max}$.
 :::
 
 :::eq Even BCM level
-$$\lambda = \min\big\{\, \lambda' \le V_{cap} : D(\lambda') \le D(V_{cap}) + \varepsilon \,\big\},\qquad D = \sum_{y\,:\ \text{mining not finished}} (T_y - P_y)$$
-| $D(\lambda')$ | clean coal short of the targets when the schedule runs at level $\lambda'$ | t | |
-| $P_y$ | clean coal to the plant in year $y$ | t | {{eq:Plant and stockpile}} |
+$$\lambda = \min\big\{\, \lambda' \le V_{cap} : n_{short}(\lambda') \le n_{short}(V_{cap}) + k \,\big\}\quad (k > 0),\qquad \lambda = \min\big\{\, \lambda' \le V_{cap} : D(\lambda') \le D(V_{cap}) + \varepsilon \,\big\}\quad (k = 0)$$
+| $n_{short}(\lambda')$ | years short of the coal target (while mining goes on) when every year mines at most $\lambda'$ | – | {{eq:Plant and stockpile}} |
+| $k$ | short years allowed above the schedule at the mining capacity | years | Inputs: Short years accepted for an even BCM |
+| $D(\lambda')$ | clean coal short of the targets at level $\lambda'$: $\sum_{y\,:\ \text{mining not finished}} (T_y - P_y)$ | t | |
+| $V_{cap}$ | mining capacity | BCM/yr | Inputs: Mining capacity |
 | $\varepsilon$ | tolerance, $10^{-4} K$ | t | fixed |
-Found by bisection (40 steps). A higher level only pre-strips more; the lowest level that loses no coal against the cap gives the flattest BCM. Years can still go above $\lambda$ (up to the cap) when the coal target needs it.
+Found by bisection (40 steps). Every year mines at most $\lambda$: no year jumps up to the capacity to save its own coal. With $k > 0$ a few hard years (for example the ramp-up years, or a year where the bench lag holds the next phase back) are allowed to fall short and are flagged, instead of raising the BCM of every other year for them. $k = 0$ keeps the old rule: no more coal lost than at the capacity.
 :::
 
 :::eq Plant and stockpile
@@ -1181,6 +1183,17 @@ Found by bisection. The lowest rate that still finishes by year $L$ gives the mo
 :::
 
 The meet-the-coal-target mode is the one of {{sec:schedyear}} with $C = K$.
+
+## Mining sequence view {#schedviz}
+kw: mining sequence plan view year slider play animation
+
+Code: `src/core/schedule.ts` (`schedViz`), `src/ui/SchedulePanel.tsx` (`Sequence`)
+
+:::eq Year a block is mined
+$$y^{first}_b = \min\{\, y : f_{p,e,y} > 0 \,\},\qquad y^{last}_b = \max\{\, y : f_{p,e,y} > 0 \,\},\qquad b \in U_{p,e}$$
+| $f_{p,e,y}$ | fraction of unit $U_{p,e}$ mined in year $y$ | – | {{eq:Phase bench unit}} |
+A unit is mined as a fraction, so its blocks have no own position inside the bench: every block of a unit takes the unit's first and last year. In the plan view at the end of year $y$ a column is drawn in its phase colour when it has a block with $y^{first}_b \le y \le y^{last}_b$ (being mined that year), pale when its blocks down to some bench have $y^{last}_b \le y$ (mined earlier; colour of the deepest bench mined), and grey when nothing is mined yet. The view is built with each schedule run (tens of milliseconds) and follows the inputs.
+:::
 
 :::warn
 Not in the schedule yet: ramps and pit exits, coal blending and quality, waste dump capacity and haul by destination, and the bench width per year. The phase order is fixed by the pushbacks; the schedule does not change it.

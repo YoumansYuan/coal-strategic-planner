@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runLg } from '../src/core/lg';
 import { runPushbacks } from '../src/core/pushbacks';
-import { parseRamp, runSchedule } from '../src/core/schedule';
+import { parseRamp, runSchedule, schedViz } from '../src/core/schedule';
 import { DEFAULT_INPUTS } from '../src/core/inputs';
 import type { Deposit, Inputs } from '../src/core/types';
 
@@ -100,5 +100,27 @@ describe('yearly schedule', () => {
     const impossible = runSchedule(r, { ...inp, schedMode: 'life', schedLife: 1 }, plan.phaseOf, P);
     expect(impossible.lifeOk).toBe(false);
     expect(impossible.coalRate).toBeCloseTo(inp.plantCapacity * 1e6, 0);
+  });
+  it('even level: no year above it; allowing short years lowers it by at most that many more short years', () => {
+    const a = runSchedule(r, { ...inp, schedBcmCap: 0.4, schedShortYears: 0 }, plan.phaseOf, P);
+    const b = runSchedule(r, { ...inp, schedBcmCap: 0.4, schedShortYears: 2 }, plan.phaseOf, P);
+    const atCap = runSchedule(r, { ...inp, schedBcmCap: 0.4, schedShortYears: 0, schedMode: 'tmm', schedTmm: 0.4 }, plan.phaseOf, P);
+    for (const s of [a, b]) for (const y of s.years) expect(y.bcm).toBeLessThanOrEqual(s.level * (1 + 1e-9) + 1);
+    expect(b.level).toBeLessThanOrEqual(a.level + 1);
+    expect(a.level).toBeLessThanOrEqual(0.4e6 + 1);
+    expect(b.shortYears.length).toBeLessThanOrEqual(atCap.shortYears.length + 2);
+  });
+  it('sequence view: every in-pit block has the years of its phase bench, mined top down in each column', () => {
+    const s = runSchedule(r, { ...inp, schedBcmCap: 0.4 }, plan.phaseOf, P);
+    const v = schedViz(r, plan.phaseOf, s);
+    let inPit = 0;
+    for (let b = 0; b < r.bm.n; b++) if (plan.phaseOf[b] !== 255) inPit++;
+    expect(v.phase.length).toBe(inPit);
+    for (let c = 0; c < v.nx * v.ny; c++)
+      for (let o = v.start[c]; o < v.start[c + 1]; o++) {
+        expect(v.y1[o]).toBeGreaterThan(0);
+        expect(v.y2[o]).toBeGreaterThanOrEqual(v.y1[o]);
+        if (o > v.start[c]) { expect(v.z[o]).toBeLessThan(v.z[o - 1]); expect(v.y2[o]).toBeGreaterThanOrEqual(v.y2[o - 1]); }
+      }
   });
 });

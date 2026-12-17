@@ -65,6 +65,7 @@ export const DEFAULT_INPUTS: Inputs = {
   schedSink: 3,
   schedMaxStock: 2,
   schedMinStock: 0,
+  schedShortYears: 2,
   schedMode: 'coal',
   schedTmm: 100,
   schedLife: 25,
@@ -83,11 +84,11 @@ export const SIGMA_PRESETS: { name: string; z0: number; z500: number }[] = [
 ];
 
 /** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
-export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedMode', 'schedTmm', 'schedLife'];
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'schedMode', 'schedTmm', 'schedLife'];
 export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost'];
 export const PB_KEYS: (keyof Inputs)[] = ['rfMin', 'discountRate', 'plantCapacity', 'pbFinalRf', 'nPushbacks', 'pbMinWidth', 'pbRfStep'];
 /** inputs of the schedule only (changing them reruns the schedule, not the pushbacks) */
-export const SCHED_KEYS: (keyof Inputs)[] = ['schedMode', 'schedRamp', 'schedBcmCap', 'schedTmm', 'schedLife', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'plantCapacity', 'discountRate', 'fixedCost'];
+export const SCHED_KEYS: (keyof Inputs)[] = ['schedMode', 'schedRamp', 'schedBcmCap', 'schedTmm', 'schedLife', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'plantCapacity', 'discountRate', 'fixedCost'];
 
 export interface Field {
   k: keyof Inputs;
@@ -217,6 +218,7 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
   {
     title: 'Schedule mode: meet the coal target',
     fields: [
+      { k: 'schedShortYears', label: 'Short years accepted for an even BCM', unit: 'years', min: 0, help: 'The even BCM level is the lowest level whose schedule has at most this many more years short of coal than the schedule at the mining capacity. Those few years are flagged instead of raising the BCM of every year to save them. 0 = the level that loses no coal against the capacity.' },
       { k: 'schedBcmCap', label: 'Mining capacity (BCM per year)', unit: 'Mbcm/yr', step: 5, min: 1, help: 'Most BCM (coal + waste) mined in a year, in the meet-the-coal-target and fixed life modes. If the coal target cannot be met under it, the coal comes later and the life gets longer.' },
     ],
   },
