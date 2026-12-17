@@ -1291,6 +1291,28 @@ $$w_{u,t} = 0 \ \text{ for } t < F_u - \delta,\qquad w_{u,t} = y_{u,t} = 1 \ \te
 The full model has about 9 300 binaries; with the rule schedule as the starting solution HiGHS did not improve on it in 60 s (real model, 40 m). Fixing each unit outside a window around its current years leaves about 550 free binaries, which solve to optimal in a few seconds. The solve is repeated, each time centred on and started from the last answer, until a pass gains less than 0.01% or the time limit is reached (a local search; the gap shown is that of the last window, not of the full model). On the tab the optimised schedule is compared with the rule schedule: cumulative and yearly discounted cash flow, Mbcm and coal per year, and a plan of what moved: per column, the change in the average mining year of its benches, $\Delta_c = \bar t^{opt}_c - \bar t^{rule}_c$ with $\bar t_c$ the mean over the column's benches of (first year + last year) / 2 (light grey for $|\Delta_c| < 0.25$ yr). Similar in spirit to the sliding time window heuristic for open-pit scheduling [@CG11]. On the real model (40 m, 2026-12-17) ±1 year took 3 passes and about 7 s and gained a little under 1% NPV over the rule schedule with less coal short; ±3 years in one pass took 45 s for the same result.
 :::
 
+## Risk check of the schedule {#optrisk}
+kw: risk check schedule realisation P10 P50 P90 shortfall coal to the plant stockpile fixed digging EVS
+
+Code: `schedRisk.ts` (`runSchedRisk`, `replay`) · [@M413, L4 and L7] (risk analysis of a traditional design) · realisations of {{sec:uncseam}}
+
+The rule and the optimised schedules are made on one seam model. The risk check keeps what each schedule digs each year and replays it on every seam realisation of the Uncertainty tab (same σ, ranges and seed): only the coal in the blocks changes.
+
+:::eq Schedule replay on a realisation
+$$Q^{clean}_{u,s} = k \sum_{b \in u} c_{b,s},\qquad C^{dug}_{u,s} = \sum_{b \in u} (a_b + a'_b\, c_{b,s})$$
+$$H_{t,s} = H_{t-1,s} + \sum_u Q^{clean}_{u,s} (y_{u,t} - y_{u,t-1}) - P_{t,s},\qquad P_{t,s} = \min(T_t,\ H_{t-1,s} + \textstyle\sum_u Q^{clean}_{u,s} (y_{u,t} - y_{u,t-1}))$$
+$$NPV_s = \sum_t \frac{m\,P_{t,s} - \sum_u C^{dug}_{u,s} (y_{u,t} - y_{u,t-1}) - F}{(1+i)^t}$$
+| $c_{b,s}$ | coal BCM of block $b$ in realisation $s$ | BCM | {{sec:uncseam}} |
+| $k$ | clean t per coal BCM: density × recovery × yield / (1 − dilution) | t/BCM | Inputs |
+| $a_b$, $a'_b$ | block's mining + haul cost with no coal, and its change per coal BCM | CAD, CAD/BCM | {{eq:Block value}} |
+| $y_{u,t}$ | fraction of unit $u$ mined by the end of year $t$: **fixed**, from the schedule | – | {{eq:Phase-bench schedule MIP}} |
+| $T_t$, $m$, $F$, $i$ | coal target, coal margin per clean t, fixed cost per year, discount rate | | as in the schedule |
+| $P_{t,s}$, $H_{t,s}$ | coal to the plant and stockpile at year end in realisation $s$ | t clean | |
+A year is short when $P_{t,s} < T_t$ while mining still goes on. The replay has no stockpile limit: a year with more coal than planned leaves it on the stockpile (the tab shows the largest stockpile, P90). With $c_{b,s}$ = the base model the replay gives the schedule's own NPV and shortfall (checked). The tab shows, for both schedules, NPV, clean coal mined, coal short and short years as P10 / P50 / P90 over the realisations, and per year the P10–P90 band of coal to the plant with the base model, the target and the number of realisations short.
+
+The mean of $NPV_s$ is the course's EVS for a plan made on one model ({{eq:Value of the stochastic solution}}): what a two-stage SIP ({{sec:optsip}}) would have to beat. A schedule tuned on one model with no stockpile buffer meets the target only when the seams come in as modelled; the check shows how often they do not.
+:::
+
 ## Two-stage stochastic schedule (SIP) {#optsip}
 kw: SIP stochastic integer programming two stage recourse deviation penalty geological risk discount VSS EVPI expected value
 

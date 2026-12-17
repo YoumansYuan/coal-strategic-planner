@@ -4,6 +4,8 @@ import type { PbRule } from '../core/pushbacks';
 import { OPT_KEYS, SCHED_KEYS } from '../core/inputs';
 import type { SchedViz, SchedYear, ScheduleResult } from '../core/schedule';
 import type { OptResult } from '../core/optimise';
+import type { SchedRiskOne, SchedRiskResult } from '../core/schedRisk';
+import { pct } from '../core/stochastic';
 import type { PbSummary } from './PushbacksPanel';
 import { Results, Sequence } from './SchedulePanel';
 import type { LoadedSite } from './site';
@@ -24,8 +26,10 @@ const MODE: Record<string, string> = { coal: 'Meet the coal target', tmm: 'Const
 /** Step 6: max-NPV schedule of the same phases, with the Schedule tab's mode and inputs, run on request (HiGHS MIP). */
 export interface OptOut { res: OptResult; rule: ScheduleResult; viz: SchedViz; ruleViz: SchedViz; key: string }
 
-export function OptimisePanel({ out, pb, pbStale, inp, ask, subscribe, busy, site }: {
-  out: OptOut | null; pb: PbSummary | null; pbStale: boolean; inp: Inputs; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: string | null; site: LoadedSite;
+export type RiskOut = { none: string } | { res: SchedRiskResult; key: string; uncKey: string };
+
+export function OptimisePanel({ out, risk, uncRun, uncStale, pb, pbStale, inp, ask, subscribe, busy, site }: {
+  out: OptOut | null; risk: RiskOut | null; uncRun: boolean; uncStale: boolean; pb: PbSummary | null; pbStale: boolean; inp: Inputs; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: string | null; site: LoadedSite;
 }) {
   const rule = ((localStorage.getItem('csp.pbRule') as PbRule) || 'npv');
   const [none, setNone] = useState(false);
@@ -76,6 +80,7 @@ export function OptimisePanel({ out, pb, pbStale, inp, ask, subscribe, busy, sit
       {o && out && <DcfChart rule={out.rule} opt={o.sched} />}
       {o && out && <PairBars title="TMM per year (Mbcm)" rule={out.rule} opt={o.sched} get={(y) => y.bcm} d={1} cap={o.sched.cap} />}
       {o && out && <PairBars title="Clean coal to the plant per year (Mt), target as a red step" rule={out.rule} opt={o.sched} get={(y) => y.cleanT} d={2} target />}
+      {o && out && <Risk risk={risk} uncRun={uncRun} uncStale={uncStale} optStale={!!stale} busy={busy} run={() => ask({ type: 'schedRisk' })} />}
       {o && out && <ShiftMap rule={out.ruleViz} opt={out.viz} />}
       {o && out && <div><h2 style={{ margin: '4px 0 8px' }}>Optimised schedule: mining sequence</h2><Sequence res={o.sched} viz={out.viz} P={P} site={site} /></div>}
       {o && out && (
@@ -125,6 +130,103 @@ function Compare({ o, rule }: { o: OptResult; rule: ScheduleResult }) {
         </table>
       </details>
     </div>
+  );
+}
+
+/** Risk check: the rule and optimised schedules (digging fixed) replayed on the Uncertainty tab's seam realisations. */
+function Risk({ risk, uncRun, uncStale, optStale, busy, run }: { risk: RiskOut | null; uncRun: boolean; uncStale: boolean; optStale: boolean; busy: string | null; run: () => void }) {
+  const r = risk && 'res' in risk ? risk.res : null;
+  const [a, b] = r ? r.scheds : [];
+  const P = (xs: number[], q: number) => pct(xs, q);
+  const trio = (xs: number[], d = 0, sc = 1e6) => `${n1(P(xs, 10) / sc, d)} / ${n1(P(xs, 50) / sc, d)} / ${n1(P(xs, 90) / sc, d)}`;
+  const shortHalf = (x: SchedRiskOne) => x.years.filter((y) => y.shortN * 2 >= r!.n).length;
+  const hi = r ? Math.max(...r.scheds.flatMap((x) => x.years.map((y) => Math.max(y.p90, y.target, y.base)))) : 1;
+  return (
+    <div className="card">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <h3 style={{ margin: 0 }}>Risk check on the seam realisations</h3>
+        <span style={{ flex: 1 }} />
+        {!uncRun && <span className="muted">Run the Uncertainty tab first: the check uses its realisations</span>}
+        {uncRun && uncStale && <span style={{ color: 'var(--bad)' }}>Uncertainty inputs changed since its run: rerun it there first</span>}
+        {r && optStale && <span style={{ color: 'var(--bad)' }}>Inputs changed: run the optimiser, then this check again</span>}
+        <button className="btn" onClick={run} disabled={!!busy || !uncRun}>Run risk check</button>
+      </div>
+      <p className="muted" style={{ fontSize: 13 }}>
+        Both schedules keep their digging (what is mined each year is fixed); only the coal in the blocks changes, one seam realisation at a time
+        (the Uncertainty tab's realisations: same σ, ranges and seed). Each realisation goes through the same stockpile and plant (plant takes the year's target from the stockpile when it can).
+        Shows how much each schedule's coal to the plant and NPV move with the geology. A few seconds.
+      </p>
+      {risk && 'none' in risk && <p style={{ color: 'var(--bad)' }}>{risk.none}</p>}
+      {r && a && b && <>
+        <p style={{ fontSize: 14 }}>
+          On the base model the optimised schedule adds <b>{n0((b.base.npv - a.base.npv) / 1e6)}</b> CAD M of NPV; on the {r.n} realisations the median gain is <b>{n0((P(b.npv, 50) - P(a.npv, 50)) / 1e6)}</b> CAD M.
+          {' '}Coal short of the target (P50): rule <b>{n1(P(a.shortfall, 50) / 1e6, 1)}</b> Mt, optimised <b>{n1(P(b.shortfall, 50) / 1e6, 1)}</b> Mt.
+          {' '}Years short in at least half of the realisations: rule <b>{shortHalf(a)}</b>, optimised <b>{shortHalf(b)}</b>
+          {b.base.peakStock < a.base.peakStock * 0.5 && shortHalf(b) > shortHalf(a) ? ': the optimised schedule carries almost no stockpile, so a little less coal in a year goes straight to the plant (many years a little short), where the rule schedule\'s stockpile absorbs it and a few years are short by more.' : '.'}
+        </p>
+        <table className="t" style={{ fontSize: 13 }}>
+          <thead><tr><th></th><th>Rule schedule</th><th>Optimised</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>NPV on the base model, CAD M</td><td style={{ textAlign: 'right' }}>{n0(a.base.npv / 1e6)}</td><td style={{ textAlign: 'right' }}>{n0(b.base.npv / 1e6)}</td><td className="muted note">same as the tables above (check)</td></tr>
+            <tr><td>NPV P10 / P50 / P90, CAD M</td><td style={{ textAlign: 'right' }}>{trio(a.npv)}</td><td style={{ textAlign: 'right' }}><b>{trio(b.npv)}</b></td><td className="muted note">P10 = 10% of the realisations are lower</td></tr>
+            <tr><td>Clean coal mined, Mt (base; P10 / P50 / P90)</td><td style={{ textAlign: 'right' }}>{n1(a.base.minedClean / 1e6)}; {trio(a.minedClean, 1)}</td><td style={{ textAlign: 'right' }}>{n1(b.base.minedClean / 1e6)}; {trio(b.minedClean, 1)}</td><td className="muted note">same pit for both</td></tr>
+            <tr><td>Coal short of the target, Mt clean (base; P10 / P50 / P90)</td><td style={{ textAlign: 'right' }}>{n1(a.base.shortfall / 1e6, 2)}; {trio(a.shortfall, 2)}</td><td style={{ textAlign: 'right' }}><b>{n1(b.base.shortfall / 1e6, 2)}; {trio(b.shortfall, 2)}</b></td><td className="muted note">while mining goes on</td></tr>
+            <tr><td>Short years (base; P50)</td><td style={{ textAlign: 'right' }}>{a.base.shortYears}; {n0(P(a.shortYears, 50))}</td><td style={{ textAlign: 'right' }}>{b.base.shortYears}; {n0(P(b.shortYears, 50))}</td><td></td></tr>
+            <tr><td>Largest stockpile, Mt clean (base; P90)</td><td style={{ textAlign: 'right' }}>{n1(a.base.peakStock / 1e6, 2)}; {n1(P(a.peakStock, 90) / 1e6, 2)}</td><td style={{ textAlign: 'right' }}>{n1(b.base.peakStock / 1e6, 2)}; {n1(P(b.peakStock, 90) / 1e6, 2)}</td><td className="muted note">no stockpile limit in the replay: extra coal waits there</td></tr>
+          </tbody>
+        </table>
+        <RiskBand x={a} n={r.n} hi={hi} colour={RULE} />
+        <RiskBand x={b} n={r.n} hi={hi} colour={OPT} />
+        <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>{n1(r.ms / 1000)} s for {r.n} realisations. The σ values on the Uncertainty tab are assumptions until geology gives numbers.</p>
+      </>}
+    </div>
+  );
+}
+
+/** Clean coal to the plant per year over the realisations: P10–P90 band, P50 line, base model dashed, target as a red step; row of short counts. */
+function RiskBand({ x, n, hi: hiV, colour }: { x: SchedRiskOne; n: number; hi: number; colour: string }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const ys = x.years, N = ys.length;
+  const W = 1100, H = 230, L = 56, R = 12, T = 28, B = 46;
+  const st = niceStep(hiV / 1e6), hi = Math.ceil(hiV / 1e6 / st) * st;
+  const cw = (W - L - R) / Math.max(1, N);
+  const X = (i: number) => L + i * cw + cw / 2;
+  const Y = (v: number) => T + ((hi - v / 1e6) * (H - T - B)) / hi;
+  const ticks: number[] = [];
+  for (let v = 0; v <= hi + 1e-9; v += st) ticks.push(v);
+  const band = ys.map((y, i) => `${i ? 'L' : 'M'}${X(i)},${Y(y.p90)}`).join('') + ys.slice().reverse().map((y, j) => `L${X(N - 1 - j)},${Y(y.p10)}`).join('') + 'Z';
+  const line = (f: (y: (typeof ys)[number]) => number) => ys.map((y, i) => `${i ? 'L' : 'M'}${X(i)},${Y(f(y))}`).join('');
+  const tgt = ys.map((y, i) => `${i ? 'L' : 'M'}${X(i) - cw / 2},${Y(y.target)}L${X(i) + cw / 2},${Y(y.target)}`).join('');
+  const rowY = H - 20;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', font: '11px system-ui', marginTop: 8 }} onMouseLeave={() => setHover(null)}>
+      <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>{x.name}: clean coal to the plant per year (Mt)</text>
+      <g transform={`translate(${W - R - 470}, 4)`}>
+        <rect width={14} height={10} fill={colour} opacity={0.25} /><text x={18} y={9} fill="#444">P10–P90</text>
+        <line x1={80} x2={96} y1={5} y2={5} stroke={colour} strokeWidth={2} /><text x={100} y={9} fill="#444">P50</text>
+        <line x1={140} x2={156} y1={5} y2={5} stroke="#222" strokeDasharray="3 2" /><text x={160} y={9} fill="#444">base model</text>
+        <line x1={240} x2={256} y1={5} y2={5} stroke="#c0392b" strokeWidth={1.5} /><text x={260} y={9} fill="#444">target</text>
+        <text x={320} y={9} fill="#444">bottom row: short in k of {n}</text>
+      </g>
+      {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={Y(v * 1e6)} y2={Y(v * 1e6)} stroke={v === 0 ? '#999' : '#e6e2da'} /><text x={L - 6} y={Y(v * 1e6) + 4} textAnchor="end" fill="#666">{n0(v)}</text></g>)}
+      <path d={band} fill={colour} opacity={0.25} />
+      <path d={tgt} fill="none" stroke="#c0392b" strokeWidth={1.5} />
+      <path d={line((y) => y.base)} fill="none" stroke="#222" strokeDasharray="3 2" strokeWidth={1.2} />
+      <path d={line((y) => y.p50)} fill="none" stroke={colour} strokeWidth={2} />
+      {ys.map((y, i) => <g key={i}>
+        {i % Math.ceil(N / 30) === 0 && <text x={X(i)} y={rowY - 10} textAnchor="middle" fill="#666">{i + 1}</text>}
+        <rect x={X(i) - cw / 2 + 1} y={rowY - 4} width={cw - 2} height={14} rx={2} fill={y.shortN ? '#c0392b' : '#eee'} opacity={y.shortN ? 0.15 + (0.85 * y.shortN) / n : 1} />
+        {y.shortN > 0 && cw > 14 && <text x={X(i)} y={rowY + 7} textAnchor="middle" fontSize={9.5} fill={y.shortN * 2 >= n ? '#fff' : '#222'}>{y.shortN}</text>}
+        <rect x={X(i) - cw / 2} y={T} width={cw} height={H - T - 6} fill="transparent" onMouseEnter={() => setHover(i)} />
+      </g>)}
+      {hover !== null && (() => {
+        const y = ys[hover];
+        const bx = Math.min(X(hover) + cw, W - R - 210);
+        const lines = [`Year ${y.year}`, `target ${n1(y.target / 1e6, 2)}`, `base model ${n1(y.base / 1e6, 2)}`, `P10 / P50 / P90 ${n1(y.p10 / 1e6, 2)} / ${n1(y.p50 / 1e6, 2)} / ${n1(y.p90 / 1e6, 2)}`, `short in ${y.shortN} of ${n}`];
+        return <g pointerEvents="none"><line x1={X(hover)} x2={X(hover)} y1={T} y2={H - B} stroke="#888" /><rect x={bx} y={T} width={204} height={16 * lines.length + 8} rx={4} fill="#fff" stroke="#ccc" />
+          {lines.map((l, k) => <text key={k} x={bx + 8} y={T + 16 + k * 16} fill="#222" fontWeight={k ? 400 : 650}>{l}</text>)}</g>;
+      })()}
+    </svg>
   );
 }
 

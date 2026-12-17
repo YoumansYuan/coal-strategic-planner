@@ -7,6 +7,7 @@ import type { Deposit, Inputs } from '../src/core/types';
 import { runOptimise } from '../src/core/optimise';
 import { highsSolver } from '../src/core/highsSolve';
 import highsLoader from 'highs';
+import { flatCum, replay, riskPrep } from '../src/core/schedRisk';
 
 /** Synthetic deposit: sloping topo, one seam dipping to the east (default 20 deg, 3 m thick). */
 function testDeposit(nx = 24, ny = 16, dx = 25, dip = 20, thick = 3): Deposit {
@@ -154,4 +155,19 @@ describe('yearly schedule', () => {
     expect(o.objective).toBeGreaterThanOrEqual(objOf(rule) - 1e-4 * Math.abs(objOf(rule)));
     expect(objOf(q)).toBeCloseTo(o.objective, -3);
   }, 60000);
+  it('risk check: the base model replays the schedule\'s own NPV and shortfall; less coal never feeds the plant more', () => {
+    const i2 = { ...inp, schedBcmCap: 0.4, fixedCost: 0.01 };
+    const s = runSchedule(r, i2, plan.phaseOf, P);
+    const prep = riskPrep(r, i2, plan.phaseOf, P);
+    const cum = flatCum(prep, s);
+    const tg = s.years.map((y) => y.target);
+    const base = replay(prep, r.bm.coalBcm, cum, tg, i2.discountRate, i2.fixedCost * 1e6);
+    expect(base.npv).toBeCloseTo(s.npv, -2);
+    expect(base.shortfall).toBeCloseTo(s.shortfall, -2);
+    expect(base.minedClean / tot.clean).toBeCloseTo(1, 6);
+    const less = replay(prep, r.bm.coalBcm.map((c) => c * 0.8), cum, tg, i2.discountRate, i2.fixedCost * 1e6);
+    expect(less.minedClean / tot.clean).toBeCloseTo(0.8, 6);
+    less.feed.forEach((f, y) => expect(f).toBeLessThanOrEqual((base.feed[y] ?? 0) + 1));
+    expect(less.shortfall).toBeGreaterThanOrEqual(base.shortfall);
+  });
 });

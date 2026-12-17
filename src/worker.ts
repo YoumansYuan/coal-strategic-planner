@@ -9,7 +9,8 @@ import { fields, realCoal, runUncertainty, uncContext, type UncContext } from '.
 import type { PitLimit } from './core/limit';
 import { autoDesign, type AutoDesign } from './core/autoDesign';
 import { runPushbacks, type PushbackResult } from './core/pushbacks';
-import { runSchedule, schedViz } from './core/schedule';
+import { runSchedule, schedViz, type ScheduleResult } from './core/schedule';
+import { runSchedRisk } from './core/schedRisk';
 import { runOptimise } from './core/optimise';
 import { highsSolver } from './core/highsSolve';
 import highsLoader from 'highs';
@@ -30,6 +31,8 @@ let pbAuto: { pb: PushbackResult; msg: object } | null = null;
 let finalAuto: { shells: ShellResult; idx: number; a: AutoDesign; msg: object } | null = null;
 let shellsKey = '';
 let unc: { ctx: UncContext; key: string } | null = null;
+/** last optimiser run (schedules with their unit fractions), for the risk check */
+let lastOpt: { rule: ScheduleResult; opt: ScheduleResult; plan: number; inp: Inputs; key: string } | null = null;
 let auto: AutoDesign | null = null;
 let pb: PushbackResult | null = null;
 let pbRf = 1;
@@ -55,6 +58,7 @@ function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
     shells = null;
     unc = null;
     pb = null;
+    lastOpt = null;
   }
   const g = r.dep.grid;
   const ncol = g.nx * g.ny;
@@ -218,6 +222,7 @@ self.onmessage = (e: MessageEvent) => {
       const inp = m.inp as Inputs;
       if (!last || last.key !== lgKey(inp, m.limit ?? null)) lgRun(m);
       pb = null;
+      lastOpt = null;
       const res = runPushbacks(last!.r, inp, (text) => postMessage({ type: 'progress', text }));
       pb = res;
       pbRf = inp.pbFinalRf;
@@ -263,9 +268,17 @@ self.onmessage = (e: MessageEvent) => {
         const opt = runOptimise(last!.r, inp, plan.phaseOf, plan.phases.length, rule, highsSolver(h), inp.optTime);
         const viz = schedViz(last!.r, plan.phaseOf, opt.sched);
         const ruleViz = schedViz(last!.r, plan.phaseOf, rule);
-        delete rule.unitCum;
-        postMessage({ type: 'optimise', res: opt, rule, viz, ruleViz, seq: m.seq, key: m.key });
+        lastOpt = { rule, opt: opt.sched, plan: m.plan as number, inp, key: m.key as string };
+        const strip = (s: ScheduleResult) => { const { unitCum: _c, ...rest } = s; return rest; };
+        postMessage({ type: 'optimise', res: { ...opt, sched: strip(opt.sched) }, rule: strip(rule), viz, ruleViz, seq: m.seq, key: m.key });
       }).catch((err) => { highs = null; postMessage({ type: 'error', text: 'Optimiser: ' + (err instanceof Error ? err.message : String(err)) }); });
+    } else if (m.type === 'schedRisk') {
+      const plan = lastOpt && pb?.plans[lastOpt.plan];
+      if (!unc) { postMessage({ type: 'schedRisk', none: 'Run the Uncertainty tab first (the risk check uses its realisations).' }); return; }
+      if (!last || !plan || !lastOpt) { postMessage({ type: 'schedRisk', none: 'Run the optimiser first.' }); return; }
+      const res = runSchedRisk(unc.ctx, lastOpt.inp, plan.phaseOf, plan.phases.length,
+        [{ name: 'Rule schedule', s: lastOpt.rule }, { name: 'Optimised', s: lastOpt.opt }], (text) => postMessage({ type: 'progress', text }));
+      postMessage({ type: 'schedRisk', res, key: lastOpt.key, uncKey: unc.key });
     } else if (m.type === 'pbCompare') {
       pbCompare();
     } else if (m.type === 'uncMap') {

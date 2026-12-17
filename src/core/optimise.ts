@@ -260,7 +260,7 @@ export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
   const sched: ScheduleResult = {
     years, level: cap, cap, npv, shortfall, shortYears, phaseStart, phaseEnd, maxSink, minLag: Number.isFinite(minLag) ? minLag : NaN,
     mode: rule.mode, bcmCap: rule.bcmCap, coalRate: C, minStock: rule.minStock, maxStock: rule.maxStock, lowStockYears, belowTmmYears,
-    peakStock, lastMiningYear, lifeTarget: rule.lifeTarget, lifeOk: rule.lifeOk, unitYears: uy, times: { ms: t2 - t1 },
+    peakStock, lastMiningYear, lifeTarget: rule.lifeTarget, lifeOk: rule.lifeOk, unitYears: uy, unitCum: units.map((us, p) => us.map((_, k) => cum[id[p][k]].slice(1))), times: { ms: t2 - t1 },
   };
   return {
     sched, status: sol.status, gap: sol.gap, objective: sol.objective * M, vars: 2 * flat.length * H + 4 * H, binaries: flat.length * H - fixedBins, passes, rows: nr, horizon: H,

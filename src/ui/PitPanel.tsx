@@ -128,7 +128,7 @@ export function PitPanel({ res, auto, autoBusy, inp, site, ask, subscribe, busy,
           Value = sum of block values (revenue − selling − processing − mining − haul), no discounting, no fixed costs, no tax. Both pits are valued with the same blocks and inputs. The bench design rows are measured on a 5 m grid with the seams and topo interpolated between the site model columns, so compare the bench design with "LG pit, same tally" (blocks = volume / block volume).
           Run: {n0(res.counts.blocks)} blocks, {n0(res.counts.positive)} with positive value, {n0(res.counts.solved)} in their slope cones solved with {n0(res.counts.arcs)} precedence arcs;
           {' '}{n0(res.counts.forbidden)} blocks can't be mined because their slope would need ground outside the model.
-          {limit ? <>Pit limit boundary: <b>{limit.name}</b> (columns outside it can't be mined). </> : 'No pit limit boundary. '}
+          {' '}{limit ? <>Pit limit boundary: <b>{limit.name}</b> (columns outside it can't be mined). </> : 'No pit limit boundary. '}
           Highwall {res.hw.toFixed(1)}°, FW rule on {Math.round((100 * res.fwCols) / res.cols)}% of columns ({res.patterns} slope patterns).
           Time {fmtTime(t.total / 1000)} (blocks {fmtTime(t.blocks / 1000)}, slopes {fmtTime((t.slopes + t.arcs) / 1000)}, min cut {fmtTime(t.solve / 1000)}).
         </p>
