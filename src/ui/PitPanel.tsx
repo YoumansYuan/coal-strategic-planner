@@ -107,13 +107,13 @@ export function PitPanel({ res, auto, autoBusy, inp, site, ask, subscribe, busy,
             {rows.map(([l, s, note]) => s && (
               <tr key={l} style={{ fontWeight: l === 'LG pit' || l === 'Design pit shell' ? 650 : undefined }}>
                 <td>{l}</td><td>{n0(s.blocks)}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.coalT)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td>
-                <td>{Number.isFinite(stripRatio(s, srMode, wasteDensity)) ? stripRatio(s, srMode, wasteDensity).toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+                <td>{Number.isFinite(stripRatio(s, srMode, wasteDensity)) ? stripRatio(s, srMode, wasteDensity).toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted note">{note}</td>
               </tr>
             ))}
             {autoRows.map(([l, s, note]) => (
               <tr key={l} style={{ fontWeight: l.startsWith('Bench') ? 650 : undefined, borderTop: l.startsWith('Bench') ? '2px solid #ddd' : undefined }}>
                 <td>{l}</td><td>{n0(s.blocks)}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.coalT)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td>
-                <td>{Number.isFinite(stripRatio(s, srMode, wasteDensity)) ? stripRatio(s, srMode, wasteDensity).toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+                <td>{Number.isFinite(stripRatio(s, srMode, wasteDensity)) ? stripRatio(s, srMode, wasteDensity).toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted note">{note}</td>
               </tr>
             ))}
             {!auto && <tr><td colSpan={10} className="muted">{autoBusy ? '⏳ Building the bench design…' : <button className="btn" onClick={() => ask({ type: 'auto' })}>Build bench design</button>}</td></tr>}

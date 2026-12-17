@@ -122,5 +122,16 @@ describe('yearly schedule', () => {
         expect(v.y2[o]).toBeGreaterThanOrEqual(v.y1[o]);
         if (o > v.start[c]) { expect(v.z[o]).toBeLessThan(v.z[o - 1]); expect(v.y2[o]).toBeGreaterThanOrEqual(v.y2[o - 1]); }
       }
+    // window topo and origin match the deposit grid (the 3D and section views use them)
+    const g = r.dep.grid;
+    expect(v.topo.length).toBe(v.nx * v.ny);
+    expect(v.ex).toBeCloseTo(g.x0 + v.x0 * g.dx);
+    expect(v.ny0).toBeCloseTo(g.y0 + v.y0 * g.dx);
+    for (let j = 0; j < v.ny; j++) for (let i = 0; i < v.nx; i++) {
+      const t = r.dep.topo[(v.y0 + j) * g.nx + v.x0 + i];
+      if (Number.isFinite(t)) expect(v.topo[j * v.nx + i]).toBeCloseTo(t, 3);
+      const c = j * v.nx + i;
+      if (v.start[c + 1] > v.start[c] && Number.isFinite(t)) expect(v.z[v.start[c]]).toBeLessThan(t); // top block floor below topo
+    }
   });
 });

@@ -1189,7 +1189,7 @@ Found by bisection. The lowest rate that still finishes by year $L$ gives the mo
 The meet-the-coal-target mode is the one of {{sec:schedyear}} with $C = K$.
 
 ## Mining sequence view {#schedviz}
-kw: mining sequence plan view year slider play animation
+kw: mining sequence plan view section 3D year slider play animation
 
 Code: `src/core/schedule.ts` (`schedViz`), `src/ui/SchedulePanel.tsx` (`Sequence`)
 
@@ -1197,6 +1197,16 @@ Code: `src/core/schedule.ts` (`schedViz`), `src/ui/SchedulePanel.tsx` (`Sequence
 $$y^{first}_b = \min\{\, y : f_{p,e,y} > 0 \,\},\qquad y^{last}_b = \max\{\, y : f_{p,e,y} > 0 \,\},\qquad b \in U_{p,e}$$
 | $f_{p,e,y}$ | fraction of unit $U_{p,e}$ mined in year $y$ | – | {{eq:Phase bench unit}} |
 A unit is mined as a fraction, so its blocks have no own position inside the bench: every block of a unit takes the unit's first and last year. In the plan view at the end of year $y$ a column is drawn in its phase colour when it has a block with $y^{first}_b \le y \le y^{last}_b$ (being mined that year), pale when its blocks down to some bench have $y^{last}_b \le y$ (mined earlier; colour of the deepest bench mined), and grey when nothing is mined yet. The view is built with each schedule run (tens of milliseconds) and follows the inputs.
+:::
+
+:::eq Year-end surface of a column
+$$z_c(y) = \begin{cases} z^{floor}_{d} & \text{if some block of } c \text{ has } y^{last}_b \le y;\ d = \text{deepest such block} \\ \min(z^{topo}_c,\ z^{floor}_{top} + h) & \text{otherwise} \end{cases}$$
+| $z_c(y)$ | surface of column $c$ at the end of year $y$ | m | – |
+| $z^{floor}_d$ | bench floor of block $d$ | m | – |
+| $z^{topo}_c$ | topo of the column | m | – |
+| $z^{floor}_{top}$ | bench floor of the column's top block in the final pit | m | – |
+| $h$ | bench height | m | Inputs: Bench height |
+The same year bar drives three pictures. The plan colours each column as above. The section (north–south or west–east, through any column of the plan) draws every final-pit block of the line: full phase colour when mined in that year, pale when still to mine, nothing when mined earlier; the black line is $z_c(y)$, the brown line the topo, the dashed line the final pit bottom. The 3D view draws one flat block top per column at $z_c(y)$ with vertical faces between neighbours (and down from the topo at the pit edge), coloured like the plan. Its geometry is built once per schedule; moving the bar only moves the tops and recolours them, so dragging stays smooth. These are pictures of the schedule, not a mine design: the columns are the run's blocks (no benches, ramps or berms inside a column).
 :::
 
 :::warn

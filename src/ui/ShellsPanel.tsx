@@ -145,7 +145,7 @@ function PitChart({ sh, hover, setHover, bestIdx, finalIdx, kind }: { sh: ShellS
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', maxWidth: W, font: '11px system-ui', color: '#555' }} onMouseLeave={() => setHover(null)}>
       <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>{title}</text>
       {series.length > 1 && series.map((s, i) => (
-        <g key={s.name} transform={`translate(${W - R - 170 + i * 88}, 10)`}>
+        <g key={s.name} transform={`translate(${L + i * 150}, 25)`}>
           <line x1={0} x2={14} y1={0} y2={0} stroke={s.color} strokeWidth={2} /><circle cx={7} cy={0} r={4} fill={s.color} stroke="#fff" strokeWidth={2} />
           <text x={19} y={4} fill="#444">{s.name}</text>
         </g>
@@ -169,8 +169,8 @@ function PitChart({ sh, hover, setHover, bestIdx, finalIdx, kind }: { sh: ShellS
             {sr.v.map((v, s) => <circle key={s} cx={X(s)} cy={Y(v)} r={(s === bestIdx && sr.name === 'Nested-shell order' ? 5.5 : 4) * (S > 40 ? 0.6 : 1)} fill={sr.color} stroke="#fff" strokeWidth={S > 40 ? 1 : 2} />)}
           </g>
         ))}
-      {kind === 'npv' && bestIdx >= 0 && <text x={X(bestIdx)} y={Y(series[0].v[bestIdx]) - 10} textAnchor={bestIdx > S * 0.85 ? 'end' : bestIdx < S * 0.15 ? 'start' : 'middle'} fill="#222" fontWeight={650}>★ highest nested-shell order {fmt(series[0].v[bestIdx])}</text>}
-      {finalIdx >= 0 && <g><line x1={X(finalIdx)} x2={X(finalIdx)} y1={T - 10} y2={H - B} stroke="#d81b60" strokeWidth={1.5} strokeDasharray="4 3" /><text x={X(finalIdx) + (finalIdx > S * 0.7 ? -5 : 5)} y={T - 4} textAnchor={finalIdx > S * 0.7 ? 'end' : 'start'} fill="#d81b60" fontWeight={650} stroke="#fff" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">final pit RF {sh.rfs[finalIdx].toFixed(2)}</text></g>}
+      {kind === 'npv' && bestIdx >= 0 && <text x={X(bestIdx)} y={Y(series[0].v[bestIdx]) + (finalIdx >= 0 && Math.abs(X(finalIdx) - X(bestIdx)) < 160 ? 18 : -10)} stroke="#fff" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke" textAnchor={bestIdx > S * 0.85 ? 'end' : bestIdx < S * 0.15 ? 'start' : 'middle'} fill="#222" fontWeight={650}>★ highest nested-shell order {fmt(series[0].v[bestIdx])}</text>}
+      {finalIdx >= 0 && <g><line x1={X(finalIdx)} x2={X(finalIdx)} y1={T - 10} y2={H - B} stroke="#d81b60" strokeWidth={1.5} strokeDasharray="4 3" /><text x={X(finalIdx) + (finalIdx > S * 0.7 ? -5 : 5)} y={T - 1} textAnchor={finalIdx > S * 0.7 ? 'end' : 'start'} fill="#d81b60" fontWeight={650} stroke="#fff" strokeWidth={4} strokeLinejoin="round" paintOrder="stroke">final pit RF {sh.rfs[finalIdx].toFixed(2)}</text></g>}
       {sh.rfs.map((_, s) => <rect key={s} x={X(s) - (W - L - R) / S / 2} y={T} width={(W - L - R) / S} height={H - T - B} fill="transparent" onMouseEnter={() => setHover(s)} />)}
       {hover !== null && (() => {
         const lines = [`Shell ${hover + 1} · RF ${sh.rfs[hover].toFixed(2)}`, ...series.map((s) => `${s.name}: ${fmt(s.v[hover])} ${unit}`), `${n1(sh.life[hover], 1)} years`];
@@ -256,7 +256,7 @@ function ShellSection({ lg, sh, limit, ask, subscribe, busy, finalRf, wasteDensi
               <thead><tr><th>Pit</th><th>Total Mbcm</th><th>Waste Mbcm</th><th>ROM Mt</th><th>Clean Mt</th><th>SR <select value={srMode} onChange={(e) => setSrMode(e.target.value as SrMode)} style={{ font: 'inherit', fontSize: 12 }}>{SR_MODES.map((md) => <option key={md.k} value={md.k}>{md.label}</option>)}</select></th><th>Value CAD M (undiscounted)</th><th>NPV nested-shell order CAD M</th><th>NPV whole-pit top-down CAD M</th><th></th></tr></thead>
               <tbody>{rows.map(([l, s, note], q) => s && (
                 <tr key={l} style={{ fontWeight: q < 2 || q === 5 ? 650 : undefined, borderTop: q === 5 ? '2px solid #ddd' : undefined }}>
-                  <td>{l}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td><td>{srv(s)}</td><td>{n0(s.value / 1e6)}</td>{(() => { const v = q === 0 ? cmp.npv?.pit : q === 1 ? cmp.npv?.design : null; return v ? <><td>{n0(v.best / 1e6)}</td><td>{n0(v.worst / 1e6)}</td></> : <><td className="muted">–</td><td className="muted">–</td></>; })()}<td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+                  <td>{l}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.romT)}</td><td>{Mx(s.cleanT)}</td><td>{srv(s)}</td><td>{n0(s.value / 1e6)}</td>{(() => { const v = q === 0 ? cmp.npv?.pit : q === 1 ? cmp.npv?.design : null; return v ? <><td>{n0(v.best / 1e6)}</td><td>{n0(v.worst / 1e6)}</td></> : <><td className="muted">–</td><td className="muted">–</td></>; })()}<td className="muted note">{note}</td>
                 </tr>
               ))}</tbody>
             </table>

@@ -42,7 +42,7 @@ export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity,
         </div>
         <p className="muted" style={{ marginBottom: 0 }}>
           The final pit ({inp.pbFinalRf >= 1 ? 'RF 1.0 = the LG pit' : `the RF ${inp.pbFinalRf} shell`}) is cut into {inp.nPushbacks} phases, mined inside out, each phase top bench down. Phases come from nested shells from RF {inp.rfMin} to {Math.min(1, inp.pbFinalRf)} in steps of {inp.pbRfStep}; a shell increment with more clean coal than the pit's total / {inp.nPushbacks} is cut into slices along strike, and both strike directions are tried.
-          Minimum pushback width {inp.pbMinWidth} m on every bench. Same clock as the shells tab: {k.plantCapacity} Mt clean coal per year, {(k.discountRate * 100).toFixed(1)}% discount, no BCM limit yet (that is the schedule, next step).
+          Minimum pushback width {inp.pbMinWidth} m on every bench. Same clock as the shells tab: {k.plantCapacity} Mt clean coal per year, {(k.discountRate * 100).toFixed(1)}% discount, no BCM limit (the Schedule tab adds the mining capacity, bench lag and stockpile).
           Runs the LG pit first if the inputs changed{lg ? '' : ' (no LG run yet)'}.
         </p>
         {busy && <p>⏳ {busy}</p>}
@@ -147,7 +147,7 @@ function YearlyBcm({ rows }: { rows: YearRow[] }) {
           );
         })()}
       </svg>
-      <p className="muted" style={{ marginBottom: 0 }}>Each phase strips its own waste when its coal is mined (no pre-stripping, no BCM limit), so the BCM per year jumps where a phase with a high strip ratio starts. Levelling this is the job of the schedule (next step: BCM limit per year, phases overlapping with a bench lag).</p>
+      <p className="muted" style={{ marginBottom: 0 }}>Each phase strips its own waste when its coal is mined (no pre-stripping, no BCM limit), so the BCM per year jumps where a phase with a high strip ratio starts. The Schedule tab levels it (BCM limit per year, phases overlapping with a bench lag, pre-stripping into a stockpile).</p>
     </div>
   );
 }
@@ -195,14 +195,14 @@ function PbVsDesign({ pb, site, limit, ask, subscribe, busy }: { pb: PbSummary; 
               <tr><th>Mbcm</th><th>% of final pit</th><th>% of design</th><th>Mt</th><th>% of final pit</th><th>% of design</th><th>km²</th><th>% of final pit</th><th>% of design</th></tr>
             </thead>
             <tbody>
-              <tr style={{ fontWeight: 650 }}><td>Final pit</td><td>{Mx(R.pit.bcm)}</td><td>100%</td><td>{pct(R.pit.bcm, d.bcm)}</td><td>{Mx(R.pit.cleanT)}</td><td>100%</td><td>{pct(R.pit.cleanT, d.cleanT)}</td><td>{n1(areaF / 1e6, 2)}</td><td>100%</td><td>{pct(areaF, areaD)}</td><td className="muted" style={{ textAlign: 'left' }}>blocks of the pushbacks' final pit</td></tr>
-              <tr style={{ fontWeight: 650 }}><td>Design pit shell</td><td>{Mx(d.bcm)}</td><td>{pct(d.bcm, R.pit.bcm)}</td><td>100%</td><td>{Mx(d.cleanT)}</td><td>{pct(d.cleanT, R.pit.cleanT)}</td><td>100%</td><td>{n1(areaD / 1e6, 2)}</td><td>{pct(areaD, areaF)}</td><td>100%</td><td className="muted" style={{ textAlign: 'left' }}>blocks whose centre is inside the Hexagon design shell</td></tr>
+              <tr style={{ fontWeight: 650 }}><td>Final pit</td><td>{Mx(R.pit.bcm)}</td><td>100%</td><td>{pct(R.pit.bcm, d.bcm)}</td><td>{Mx(R.pit.cleanT)}</td><td>100%</td><td>{pct(R.pit.cleanT, d.cleanT)}</td><td>{n1(areaF / 1e6, 2)}</td><td>100%</td><td>{pct(areaF, areaD)}</td><td className="muted note">blocks of the pushbacks' final pit</td></tr>
+              <tr style={{ fontWeight: 650 }}><td>Design pit shell</td><td>{Mx(d.bcm)}</td><td>{pct(d.bcm, R.pit.bcm)}</td><td>100%</td><td>{Mx(d.cleanT)}</td><td>{pct(d.cleanT, R.pit.cleanT)}</td><td>100%</td><td>{n1(areaD / 1e6, 2)}</td><td>{pct(areaD, areaF)}</td><td>100%</td><td className="muted note">blocks whose centre is inside the Hexagon design shell</td></tr>
               {rows.map(([l, st, ar, note], q) => (
                 <tr key={l} style={{ borderTop: q === 0 ? '2px solid #ddd' : undefined }}>
                   <td>{l}</td><td>{Mx(st.bcm)}</td><td>{pct(st.bcm, R.pit.bcm)}</td><td>{pct(st.bcm, d.bcm)}</td>
                   <td>{Mx(st.cleanT)}</td><td>{pct(st.cleanT, R.pit.cleanT)}</td><td>{pct(st.cleanT, d.cleanT)}</td>
                   <td>{n1(ar / 1e6, 2)}</td><td>{pct(ar, areaF)}</td><td>{pct(ar, areaD)}</td>
-                  <td className="muted" style={{ textAlign: 'left' }}>{note}</td>
+                  <td className="muted note">{note}</td>
                 </tr>
               ))}
             </tbody>
