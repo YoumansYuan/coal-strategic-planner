@@ -256,7 +256,7 @@ function Sip({ sip, inp, uncRun, uncStale, optStale, busy, run, P, site }: { sip
 }
 
 /** Clean coal to the plant per year over the realisations: P10–P90 band, P50 line, base model dashed, target as a red step; row of short counts. */
-function RiskBand({ x, n, hi: hiV, colour }: { x: SchedRiskOne; n: number; hi: number; colour: string }) {
+export function RiskBand({ x, n, hi: hiV, colour }: { x: SchedRiskOne; n: number; hi: number; colour: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const ys = x.years, N = ys.length;
   const W = 1100, H = 230, L = 56, R = 12, T = 28, B = 46;
@@ -367,13 +367,13 @@ function DcfChart({ rule, opt }: { rule: ScheduleResult; opt: ScheduleResult }) 
 }
 
 /** One measure per year, rule (grey) and optimised (blue) side by side. */
-function PairBars({ title, rule, opt, get, d, cap, target }: { title: string; rule: ScheduleResult; opt: ScheduleResult; get: (y: SchedYear) => number; d: number; cap?: number; target?: boolean }) {
+export function PairBars({ title, rule, opt, get, d, cap, target, names = ['Rule schedule', 'Optimised'], h: H = 220 }: { title: string; rule: ScheduleResult; opt: ScheduleResult; get: (y: SchedYear) => number; d: number; cap?: number; target?: boolean; names?: [string, string]; h?: number }) {
   const [hover, setHover] = useState<number | null>(null);
   const n = Math.max(rule.years.length, opt.years.length);
   const a = Array.from({ length: n }, (_, i) => (rule.years[i] ? get(rule.years[i]) / 1e6 : 0));
   const b = Array.from({ length: n }, (_, i) => (opt.years[i] ? get(opt.years[i]) / 1e6 : 0));
   const tg = Array.from({ length: n }, (_, i) => (opt.years[i] ?? rule.years[i])?.target / 1e6);
-  const W = 1100, H = 220, L = 56, R = 12, T = 28, B = 26;
+  const W = 1100, L = 56, R = 12, T = 28, B = 26;
   const hiV = Math.max(...a, ...b, cap ? cap / 1e6 : 0, ...(target ? tg.filter(Number.isFinite) : []), 1e-6);
   const st = niceStep(hiV), hi = Math.ceil(hiV / st) * st;
   const cw = (W - L - R) / Math.max(1, n), bw = Math.max(1.5, Math.min(12, cw * 0.36));
@@ -385,10 +385,10 @@ function PairBars({ title, rule, opt, get, d, cap, target }: { title: string; ru
     <div className="card">
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', font: '11px system-ui' }} onMouseLeave={() => setHover(null)}>
         <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>{title}</text>
-        <g transform={`translate(${W - R - 520}, 4)`}><rect width={10} height={10} rx={2} fill={RULE} /><text x={14} y={9} fill="#444">Rule schedule</text>
-          <rect x={100} width={10} height={10} rx={2} fill={OPT} /><text x={114} y={9} fill="#444">Optimised</text>
-          <rect x={190} width={10} height={10} rx={2} fill={MORE} /><text x={204} y={9} fill="#444">optimised more than rule</text>
-          <rect x={360} width={10} height={10} rx={2} fill={LESS} /><text x={374} y={9} fill="#444">optimised less than rule</text></g>
+        <g transform={`translate(${W - R - 520}, 4)`}><rect width={10} height={10} rx={2} fill={RULE} /><text x={14} y={9} fill="#444">{names[0]}</text>
+          <rect x={110} width={10} height={10} rx={2} fill={OPT} /><text x={124} y={9} fill="#444">{names[1]}</text>
+          <rect x={210} width={10} height={10} rx={2} fill={MORE} /><text x={224} y={9} fill="#444">more than {names[0].toLowerCase()}</text>
+          <rect x={380} width={10} height={10} rx={2} fill={LESS} /><text x={394} y={9} fill="#444">less than {names[0].toLowerCase()}</text></g>
         {ticks.map((v) => <g key={v}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke={v === 0 ? '#999' : '#e6e2da'} /><text x={L - 6} y={Y(v) + 4} textAnchor="end" fill="#666">{n0(v)}</text></g>)}
         {cap && <><line x1={L} x2={W - R} y1={Y(cap / 1e6)} y2={Y(cap / 1e6)} stroke="#333" strokeDasharray="4 3" /><text x={L + 4} y={Y(cap / 1e6) - 4} fill="#333">TMM cap for both {n1(cap / 1e6)}</text></>}
         {target && <path d={tg.map((v, i) => (Number.isFinite(v) ? `${i && Number.isFinite(tg[i - 1]) ? 'L' : 'M'}${X(i)},${Y(v)}L${X(i + 1)},${Y(v)}` : '')).join('')} fill="none" stroke="#c0392b" strokeWidth={1.5} />}
@@ -405,7 +405,7 @@ function PairBars({ title, rule, opt, get, d, cap, target }: { title: string; ru
         })}
         {hover !== null && (() => {
           const bx = Math.min(X(hover) + cw + 6, W - R - 190);
-          const lines = [`Year ${hover + 1}`, `rule ${n1(a[hover], d)}, optimised ${n1(b[hover], d)}`, `difference ${b[hover] - a[hover] >= 0 ? '+' : '−'}${n1(Math.abs(b[hover] - a[hover]), d)}`, ...(target && Number.isFinite(tg[hover]) ? [`target ${n1(tg[hover], d)}`] : [])];
+          const lines = [`Year ${hover + 1}`, `${names[0]} ${n1(a[hover], d)}, ${names[1]} ${n1(b[hover], d)}`, `difference ${b[hover] - a[hover] >= 0 ? '+' : '−'}${n1(Math.abs(b[hover] - a[hover]), d)}`, ...(target && Number.isFinite(tg[hover]) ? [`target ${n1(tg[hover], d)}`] : [])];
           return <g pointerEvents="none"><rect x={bx} y={T} width={184} height={16 * lines.length + 8} rx={4} fill="#fff" stroke="#ccc" />
             {lines.map((l, k) => <text key={k} x={bx + 8} y={T + 16 + k * 16} fill="#222" fontWeight={k ? 400 : 650}>{l}</text>)}</g>;
         })()}

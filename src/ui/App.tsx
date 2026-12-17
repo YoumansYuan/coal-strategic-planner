@@ -286,7 +286,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         });
         const bad = steps.filter((x) => x.state !== 'ok').length;
         const rule = ((localStorage.getItem('csp.pbRule') as PbRule) || 'npv');
-        const go = () => { setReportGate(false); setBusy('Preparing the report'); ask({ type: 'report', plan: pbRes && !pbStale ? pbRes.chosen[rule] : -1, sched: Object.fromEntries(SCHED_KEYS.map((k) => [k, inp[k]])) }); };
+        const go = () => { setReportGate(false); setBusy('Preparing the report'); ask({ type: 'report', plan: pbRes && !pbStale ? pbRes.chosen[rule] : -1, sched: Object.fromEntries(SCHED_KEYS.map((k) => [k, inp[k]])), finalRf: inp.pbFinalRf }); };
         return (
           <div className="modal-back" onClick={() => setReportGate(false)}>
             <div className="card modal" onClick={(e) => e.stopPropagation()}>

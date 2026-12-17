@@ -10,19 +10,22 @@ import type { PbRule } from '../core/pushbacks';
 import { shellColor, type AutoSummary, type LgSummary } from './PitPanel';
 import type { ShellSummary } from './ShellsPanel';
 import type { PbSummary } from './PushbacksPanel';
-import type { OptOut, RiskOut, SipOut } from './OptimisePanel';
+import { PairBars, RiskBand, type OptOut, type RiskOut, type SipOut } from './OptimisePanel';
 
 /**
  * Printable report (tabloid, 17 × 11 in, landscape): what each step did to the pit, against the design pit shell.
  * Built in the browser from the results the tabs already hold plus `ReportData` from the worker; nothing leaves the page.
  */
 
+export type Bench = { u: Float32Array; z: Float32Array } | null;
+export interface RepSection {
+  axis: 'ew' | 'ns'; index: number; n: number; dx: number; zBase: number; bh: number;
+  topo: Float32Array; design: Float32Array; lg: Float32Array; sh: Float32Array | null; pb: Float32Array | null;
+  lgBench: Bench; shBench: Bench; pbBench: Bench;
+  blocks: { q: Int16Array; k: Int16Array; ph: Uint8Array } | null;
+}
 export interface ReportData {
-  section: {
-    row: number; y: number; dx: number; x0: number;
-    topo: Float32Array; design: Float32Array; lg: Float32Array; fin: Float32Array;
-    lgBench: { u: Float32Array; z: Float32Array } | null; finBench: { u: Float32Array; z: Float32Array } | null;
-  };
+  ew: RepSection; ns: RepSection; shellRf: number | null;
   cmp: { rows: { pit: PitStats; design: PitStats | null; both: PitStats; finalOnly: PitStats; designOnly: PitStats; surface: PitStats }; area: { both: number; finalOnly: number; designOnly: number }; rf: number } | null;
   sched: ScheduleResult | null;
   viz: SchedViz | null;
@@ -38,12 +41,12 @@ export interface ReportInput {
 export interface StepStatus { name: string; tab: string; state: 'ok' | 'missing' | 'stale'; note: string }
 
 const n0 = (x: number) => (Number.isFinite(x) ? (Math.round(x) || 0).toLocaleString() : '–');
-const n1 = (x: number, d = 1) => (Number.isFinite(x) ? x.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : '–');
+const n1 = (x: number, d = 1) => (Number.isFinite(x) ? (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }) : '–');
 const Mx = (x: number, d = 1) => n1(x / 1e6, d);
 const sgn = (x: number, d = 1) => (Number.isFinite(x) ? `${x >= 0 ? '+' : '−'}${n1(Math.abs(x), d)}` : '–');
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
 const wpt = (s: PitStats) => (s.cleanT > 0 ? s.wasteBcm / s.cleanT : NaN);
-const DESIGN = '#d35400', LGC = '#1f6fb2', FIN = '#7b3fa0', TOPO = '#6b5b45', BOTH = '#c8bfae';
+const RULEC = '#9a948a', DESIGN = '#d35400', LGC = '#1f6fb2', FIN = '#7b3fa0', TOPO = '#6b5b45', BOTH = '#c8bfae';
 const FOOT = 'Coal Strategic Planner · confidential: contains site data';
 
 export function ReportView({ r, onClose }: { r: ReportInput; onClose: () => void }) {
@@ -52,10 +55,12 @@ export function ReportView({ r, onClose }: { r: ReportInput; onClose: () => void
     <Summary key="s" r={r} date={date} />,
     <LgPage key="lg" r={r} />,
     <ShellsPage key="sh" r={r} />,
+    <FinalPage key="fin" r={r} />,
     <UncPage key="u" r={r} />,
     <PbPage key="pb" r={r} />,
     <SchedPage key="sc" r={r} />,
     <OptPage key="o" r={r} />,
+    <RiskPage key="rk" r={r} />,
     <InputsPage key="i" r={r} />,
   ];
   return createPortal(
@@ -81,7 +86,7 @@ function Missing({ what }: { what: string }) {
   return <div className="rmissing">Not run when this report was made: {what}. Run it on its tab and make the report again.</div>;
 }
 
-type PRow = { name: string; s: PitStats | null; note?: string; bold?: boolean; area?: number };
+type PRow = { name: string; s: PitStats | null; note?: string; bold?: boolean; area?: number; noDelta?: boolean };
 function PitTable({ rows, base }: { rows: PRow[]; base: PitStats | null }) {
   return (
     <table className="rt">
@@ -89,7 +94,7 @@ function PitTable({ rows, base }: { rows: PRow[]; base: PitStats | null }) {
       <tbody>{rows.map((x, i) => x.s ? (
         <tr key={i} className={x.bold ? 'b' : ''}>
           <td>{x.name}</td><td>{Mx(x.s.bcm)}</td><td>{Mx(x.s.wasteBcm)}</td><td>{Mx(x.s.cleanT)}</td><td>{n1(wpt(x.s), 2)}</td><td>{n0(x.s.value / 1e6)}</td>
-          {base && <><td>{x.s === base ? '' : sgn((x.s.bcm - base.bcm) / 1e6)}</td><td>{x.s === base ? '' : sgn((x.s.cleanT - base.cleanT) / 1e6)}</td><td>{x.s === base ? '' : sgn((x.s.value - base.value) / 1e6, 0)}</td></>}
+          {base && <><td>{x.s === base || x.noDelta ? '' : sgn((x.s.bcm - base.bcm) / 1e6)}</td><td>{x.s === base || x.noDelta ? '' : sgn((x.s.cleanT - base.cleanT) / 1e6)}</td><td>{x.s === base || x.noDelta ? '' : sgn((x.s.value - base.value) / 1e6, 0)}</td></>}
           <td className="note">{x.note}</td>
         </tr>) : <tr key={i}><td>{x.name}</td><td colSpan={base ? 9 : 6} className="note">{x.note ?? 'not run'}</td></tr>)}
       </tbody>
@@ -187,7 +192,7 @@ function LgPage({ r }: { r: ReportInput }) {
           <PitTable rows={rows} base={null} />
           {a && <p>Bench design surface: floor ≤ {r.inp.floorMaxDip}° {n1(a.floor / 1e6, 2)} km² · trench floor {n1(a.trench / 1e6, 2)} km² · blast footwall {n1(a.footwall / 1e6, 2)} km² · benched highwall {n1(a.highwall / 1e6, 2)} km².</p>}
           <h2>W–E section through the pit</h2>
-          <SectionSvg r={r} w={980} h={430} />
+          <SectionSvg sec={r.data?.ew} lines={[{ name: 'LG pit', color: LGC, floor: r.data?.ew.lg ?? null, bench: r.data?.ew.lgBench ?? null }]} w={980} h={430} />
         </div>
         <div>
           <h2>Plan: LG pit vs design</h2>
@@ -232,6 +237,43 @@ function ShellsPage({ r }: { r: ReportInput }) {
   );
 }
 
+function FinalPage({ r }: { r: ReportInput }) {
+  const sh = r.sh, fi = finalIdx(r), x = r.res, data = r.data;
+  const title = '2b. The final pit chosen vs the design pit shell';
+  if (!sh || fi < 0 || !x) return <><Head title={title} /><Missing what="Pit shells (RF) with the final pit RF picked" /></>;
+  const rf = sh.rfs[fi], fin = sh.pits[fi], d = x.design;
+  const cmp = data?.cmp && Math.abs(data.cmp.rf - rf) < 1e-6 ? data.cmp : null;
+  const line = (sec: RepSection | undefined): SecLine[] => (sec ? [{ name: `final pit (RF ${n1(rf, 2)})`, color: FIN, floor: sec.sh, bench: sec.shBench }] : []);
+  const inFin = (c: number) => sh.planShell[c] !== 255 && sh.planShell[c] <= fi;
+  return (
+    <>
+      <Head title={title} sub={`The nested shell at RF ${n1(rf, 2)} (price × ${n1(rf, 2)}) is the final pit for pushbacks and the schedule. Sections through the row and the column with the most final pit columns; solid line = bench design of the final pit, dashed = its blocks.`} />
+      <div className="rgrid2">
+        <div>
+          <SectionSvg sec={data?.ew} lines={line(data?.ew)} w={980} h={370} />
+          <SectionSvg sec={data?.ns} lines={line(data?.ns)} w={980} h={370} />
+        </div>
+        <div>
+          <PitTable base={d} rows={[
+            { name: 'Design pit shell', s: d, bold: true },
+            { name: `Final pit (RF ${n1(rf, 2)})`, s: fin, bold: true },
+            ...(cmp ? [
+              { name: '   in both', s: cmp.rows.both, noDelta: true, note: `${n1(cmp.area.both / 1e6, 2)} km²` },
+              { name: '   only in the final pit', s: cmp.rows.finalOnly, noDelta: true, note: `${n1(cmp.area.finalOnly / 1e6, 2)} km²` },
+              { name: '   only in the design', s: cmp.rows.designOnly, noDelta: true, note: `${n1(cmp.area.designOnly / 1e6, 2)} km²` },
+              { name: 'Final pit as a bench design', s: cmp.rows.surface, note: '5 m surface' },
+            ] : []),
+          ]} />
+          {!cmp && <p className="note">Run Pushbacks at this RF for the in both / only in / bench design rows.</p>}
+          <h2>Plan: final pit vs design</h2>
+          <PlanImg grid={x.grid} w={600} h={470} fill={(c) => (inFin(c) ? ((x.plan[c] & 1) ? BOTH : FIN) : (x.plan[c] & 1) ? '#f2c9a8' : null)} keep={(c) => inFin(c) || (x.plan[c] & 1) === 1} outline={{ mask: (c) => (x.plan[c] & 1) === 1, color: DESIGN }} />
+          <Legend items={[[BOTH, 'both'], [FIN, 'only in the final pit'], ['#f2c9a8', 'only in the design'], [DESIGN, 'design pit shell (line)']]} />
+        </div>
+      </div>
+    </>
+  );
+}
+
 function UncPage({ r }: { r: ReportInput }) {
   const u = r.unc;
   if (!u) return <><Head title="3. Geological uncertainty" /><Missing what="Uncertainty" /></>;
@@ -258,6 +300,23 @@ function UncPage({ r }: { r: ReportInput }) {
               <td>{n0(x.base.npv / 1e6)}</td><td>{d(x.npv, x.base.npv, 10)} / {d(x.npv, x.base.npv, 50)} / {d(x.npv, x.base.npv, 90)}</td></tr>)}</tbody>
           </table>
           <p className="note">Whole model clean coal P10 / P50 / P90: {d(u.modelClean.real, u.modelClean.base, 10)} / {d(u.modelClean.real, u.modelClean.base, 50)} / {d(u.modelClean.real, u.modelClean.base, 90)}. GSC 88-21 puts whole-resource quantities within about ±10% (measured), ±20% (indicated), ±50% (inferred); a much smaller spread here means the σ or ranges are probably too small. Ask geology which category the model is.</p>
+          {(() => {
+            const fi = finalIdx(r);
+            const sh = u.shells && fi >= 0 && fi < u.shells.rfs.length ? u.shells : null;
+            const rel = (xs: number[], b: number) => xs.map((v) => (100 * (v - b)) / Math.max(1e-9, Math.abs(b)));
+            const coal = u.pits.map((x) => ({ name: x.name, v: rel(x.cleanT, x.base.cleanT) }));
+            const npv = u.pits.map((x) => ({ name: x.name, v: rel(x.npv, x.base.npv) }));
+            if (sh && !u.pits.some((x) => x.name.startsWith('Final pit'))) {
+              coal.push({ name: `Final pit shell (RF ${n1(sh.rfs[fi], 2)})`, v: rel(sh.cleanT.map((q) => q[fi]), sh.base.cleanT[fi]) });
+              npv.push({ name: `Final pit shell (RF ${n1(sh.rfs[fi], 2)})`, v: rel(sh.worst.map((q) => q[fi]), sh.base.worst[fi]) });
+            }
+            coal.push({ name: 'Whole seam model', v: rel(u.modelClean.real, u.modelClean.base) });
+            return <>
+              <RangeChart title="Clean coal: change from the base model (%)" rows={coal} w={980} />
+              <RangeChart title="NPV (whole-pit top-down): change from the base model (%)" rows={npv} w={980} />
+              <p className="note">Each dot is one realisation; bar = P10 to P90, tick = P50; 0 = the seam model as loaded.</p>
+            </>;
+          })()}
           <p className="note">Stage B (expected-value LG pit) vs the base LG pit: in both {Mx(u.stageB.both.bcm, 0)} Mbcm; Stage B only {Mx(u.stageB.bOnly.bcm, 0)} Mbcm ({Mx(u.stageB.bOnly.cleanT)} Mt clean); LG only {Mx(u.stageB.lgOnly.bcm, 0)} Mbcm ({Mx(u.stageB.lgOnly.cleanT)} Mt clean).</p>
         </div>
         <div>
@@ -277,11 +336,9 @@ function PbPage({ r }: { r: ReportInput }) {
   if (!x || !r.res) return <><Head title="4. Pushbacks (phases)" /><Missing what="Pushbacks" /></>;
   const { plan } = x;
   const P = plan.phases.length;
-  const cmp = r.data?.cmp;
-  const d = r.res.design;
   return (
     <>
-      <Head title="4. Pushbacks (phases) and the final pit vs design" sub={`${P} phases inside the final pit (RF ${n1(Math.min(1, r.inp.pbFinalRf || 1), 2)}), ${x.rule === 'npv' ? 'boundaries for the highest NPV' : 'about equal clean coal per phase'}, mined ${plan.dirLabel}; minimum width ${r.inp.pbMinWidth} m.`} />
+      <Head title="4. Pushbacks (phases)" sub={`${P} phases inside the final pit (RF ${n1(Math.min(1, r.inp.pbFinalRf || 1), 2)}), ${x.rule === 'npv' ? 'boundaries for the highest NPV' : 'about equal clean coal per phase'}, mined ${plan.dirLabel}; minimum width ${r.inp.pbMinWidth} m.`} />
       <div className="rgrid2">
         <div>
           <table className="rt">
@@ -289,17 +346,8 @@ function PbPage({ r }: { r: ReportInput }) {
             <tbody>{plan.phases.map((s, q) => <tr key={q}><td><i className="sw" style={{ background: shellColor(q, P) }} />{q + 1}</td><td>{n1(plan.phaseRf[q], 2)}</td><td>{Mx(s.bcm)}</td><td>{Mx(s.wasteBcm)}</td><td>{Mx(s.cleanT)}</td><td>{n1(wpt(s), 2)}</td><td>{n0(s.value / 1e6)}</td><td>{n1(plan.years[q], 1)}</td></tr>)}</tbody>
           </table>
           <p>NPV in phase order {n0(plan.npv / 1e6)} CAD M (nested-shell order {n0(r.pb!.best / 1e6)}, whole-pit top-down {n0(r.pb!.worst / 1e6)}).</p>
-          {cmp && d ? <>
-            <h2>Final pit vs design pit shell</h2>
-            <PitTable base={null} rows={[
-              { name: 'In both', s: cmp.rows.both, note: `${n1(cmp.area.both / 1e6, 2)} km²` },
-              { name: 'Only in our final pit', s: cmp.rows.finalOnly, note: `${n1(cmp.area.finalOnly / 1e6, 2)} km² · we mine it, the design does not` },
-              { name: 'Only in the design', s: cmp.rows.designOnly, note: `${n1(cmp.area.designOnly / 1e6, 2)} km² · the design mines it, we do not` },
-              { name: 'Our final pit', s: cmp.rows.pit, bold: true }, { name: 'Design pit shell', s: d, bold: true },
-              { name: 'Our final pit as a bench design', s: cmp.rows.surface },
-            ]} />
-            <p>Difference (final − design): TMM {sgn((cmp.rows.pit.bcm - d.bcm) / 1e6)} Mbcm, waste {sgn((cmp.rows.pit.wasteBcm - d.wasteBcm) / 1e6)} Mbcm, clean coal {sgn((cmp.rows.pit.cleanT - d.cleanT) / 1e6)} Mt, value {sgn((cmp.rows.pit.value - d.value) / 1e6, 0)} CAD M.</p>
-          </> : <p className="note">No design pit shell or comparison available.</p>}
+          {r.data && (['ew', 'ns'] as const).map((k) => <SectionSvg key={k} sec={r.data![k]} phases={P} lines={[{ name: 'final pit', color: '#222', floor: null, bench: r.data![k].pbBench }]} w={980} h={300} />)}
+          <p className="note">Blocks coloured by phase (same colours as the plan); black line = bench design of the final pit.</p>
         </div>
         <div>
           <h2>Plan: first phase to mine each column</h2>
@@ -329,6 +377,8 @@ function SchedPage({ r }: { r: ReportInput }) {
           </tbody></table>
           <BarChart title="TMM per year by phase (Mbcm)" w={980} h={300} n={Y} stacks={Array.from({ length: P }, (_, p) => ({ color: shellColor(p, P), v: s.years.map((y) => y.bcmByPhase[p] / 1e6) }))} cap={s.cap / 1e6} />
           <BarChart title="Clean coal to the plant per year (Mt) · red step = target" w={980} h={240} n={Y} stacks={[{ color: LGC, v: s.years.map((y) => y.cleanT / 1e6) }]} target={s.years.map((y) => y.target / 1e6)} />
+          <LineChart title={`ROM stockpile at year end (Mt clean), limits ${r.inp.schedMinStock}–${r.inp.schedMaxStock}`} w={980} h={200} xs={s.years.map((y) => y.year)} xLabel="Year" series={[{ name: 'Stockpile', color: FIN, v: s.years.map((y) => y.stock / 1e6) }]} />
+          {s.shortYears.length > 0 && <p className="note">Short years: {s.shortYears.join(', ')}. The schedule flags them rather than raising every year's TMM (lag, sinking rate and the stockpile limit decide how far ahead coal can be exposed).</p>}
         </div>
         <div>
           <h2>Plan: year each column starts to be mined</h2>
@@ -342,52 +392,87 @@ function SchedPage({ r }: { r: ReportInput }) {
 
 function OptPage({ r }: { r: ReportInput }) {
   const o = r.opt;
-  if (!o || !r.res) return <><Head title="6. Optimised and stochastic schedules" /><Missing what="Optimiser (and the risk check / stochastic schedule)" /></>;
-  const risk = r.risk && 'res' in r.risk ? r.risk.res : null;
-  const sip = r.sip && 'res' in r.sip ? r.sip : null;
-  const c = sip?.check ?? null;
-  const sets = c ? c.scheds : risk ? risk.scheds : null;
-  const schs: { name: string; s: ScheduleResult; color: string }[] = [{ name: 'Rule schedule', s: o.rule, color: '#9a948a' }, { name: 'Optimised', s: o.res.sched, color: LGC }];
-  if (sip) schs.push({ name: 'Stochastic (SIP)', s: sip.res.sched, color: FIN });
-  const H = Math.max(...schs.map((x) => x.s.years.length));
+  const title = '6. Optimised schedule (max NPV)';
+  if (!o || !r.res) return <><Head title={title} /><Missing what="Optimiser" /></>;
+  const q = o.res.sched, ru = o.rule;
+  const H = Math.max(q.years.length, ru.years.length);
   const cum = (s: ScheduleResult) => { let a = 0; return Array.from({ length: H }, (_, i) => (a += (s.years[i]?.dcf ?? 0) / 1e6)); };
-  const half = (x: { years: { shortN: number }[] }, n: number) => x.years.filter((y) => y.shortN * 2 >= n).length;
+  const cq = cum(q), cr = cum(ru);
   const shift = (() => {
     if (!o.viz || !o.ruleViz) return null;
     const a = vizYears(o.viz, r.res!.grid, 'mid'), b = vizYears(o.ruleViz, r.res!.grid, 'mid');
     return a.map((v, i) => (v > 0 && b[i] > 0 ? v - b[i] : NaN));
   })();
+  const maxBcm = (s: ScheduleResult) => Math.max(...s.years.map((y) => y.bcm));
   return (
     <>
-      <Head title="6. Optimised and stochastic schedules" sub={`Same phases, rules and TMM limit as the rule schedule. Optimiser: max-NPV MIP (HiGHS) with a shortfall penalty of ${r.inp.optPenalty} × coal margin, ±${r.inp.optWindow} year windows.${sip ? ' Stochastic (SIP): one digging plan for all seam realisations.' : ''}`} />
+      <Head title={title} sub={`Same phases, rules and TMM limit as the rule schedule. HiGHS MIP on phase × bench units, coal shortfall penalised at ${r.inp.optPenalty} × the coal margin, ±${r.inp.optWindow} year windows around the rule schedule.`} />
       <div className="rgrid2">
         <div>
           <table className="rt">
-            <thead><tr><th></th>{schs.map((x) => <th key={x.name}>{x.name}</th>)}</tr></thead>
+            <thead><tr><th></th><th>Rule schedule</th><th>Optimised</th><th>Change</th></tr></thead>
             <tbody>
-              <tr><td>NPV, base model, CAD M</td>{schs.map((x) => <td key={x.name}>{n0(x.s.npv / 1e6)}</td>)}</tr>
-              {sets && <tr><td>NPV average on realisations, CAD M</td>{schs.map((_, i) => <td key={i}><b>{sets[i] ? n0(mean(sets[i].npv) / 1e6) : '–'}</b></td>)}</tr>}
-              {sets && <tr><td>NPV P10 / P90, CAD M</td>{schs.map((_, i) => <td key={i}>{sets[i] ? `${n0(pct(sets[i].npv, 10) / 1e6)} / ${n0(pct(sets[i].npv, 90) / 1e6)}` : '–'}</td>)}</tr>}
-              <tr><td>Coal short, base model, Mt clean</td>{schs.map((x) => <td key={x.name}>{Mx(x.s.shortfall)}</td>)}</tr>
-              {sets && <tr><td>Coal short P50 on realisations, Mt clean</td>{schs.map((_, i) => <td key={i}>{sets[i] ? Mx(pct(sets[i].shortfall, 50)) : '–'}</td>)}</tr>}
-              {sets && <tr><td>Years short in at least half of the realisations</td>{schs.map((_, i) => <td key={i}>{sets[i] ? half(sets[i], (c ?? risk)!.n) : '–'}</td>)}</tr>}
-              <tr><td>Largest stockpile, base, Mt clean</td>{schs.map((x) => <td key={x.name}>{Mx(x.s.peakStock, 2)}</td>)}</tr>
-              <tr><td>Mining ends in year</td>{schs.map((x) => <td key={x.name}>{x.s.lastMiningYear}</td>)}</tr>
+              <tr className="b"><td>NPV, CAD M</td><td>{n0(ru.npv / 1e6)}</td><td>{n0(q.npv / 1e6)}</td><td>{sgn((q.npv - ru.npv) / 1e6, 0)}</td></tr>
+              <tr><td>Coal short of the target, Mt clean</td><td>{Mx(ru.shortfall)}</td><td>{Mx(q.shortfall)}</td><td>{sgn((q.shortfall - ru.shortfall) / 1e6)}</td></tr>
+              <tr><td>Short years</td><td>{ru.shortYears.join(', ') || 'none'}</td><td>{q.shortYears.join(', ') || 'none'}</td><td></td></tr>
+              <tr><td>Largest year TMM, Mbcm</td><td>{Mx(maxBcm(ru))}</td><td>{Mx(maxBcm(q))}</td><td></td></tr>
+              <tr><td>Largest stockpile, Mt clean</td><td>{Mx(ru.peakStock, 2)}</td><td>{Mx(q.peakStock, 2)}</td><td></td></tr>
+              <tr><td>Mining ends in year</td><td>{ru.lastMiningYear}</td><td>{q.lastMiningYear}</td><td></td></tr>
             </tbody>
           </table>
-          <p className="note">{c ? `Realisation results on ${c.n} new realisations (not the ones the SIP was solved on).` : risk ? `Realisation results: risk check on the ${risk.n} Uncertainty tab realisations.` : 'Risk check and stochastic schedule not run: base model only.'} σ values are assumptions until geology gives numbers.</p>
-          <LineChart title="Cumulative discounted cash flow minus the rule schedule, base model (CAD M)" w={980} h={250} xs={Array.from({ length: H }, (_, i) => i + 1)} xLabel="Year" series={schs.map((x) => { const a = cum(x.s), b = cum(o.rule); return { name: x.name, color: x.color, v: a.map((v, i) => v - b[i]) }; })} />
-          {sip && (() => {
-            const a = o.res.sched.years, b = sip.res.sched.years;
-            const same = a.length === b.length && a.every((y, i) => Math.abs(y.bcm - b[i].bcm) < 1e3 && Math.abs(y.cleanT - b[i].cleanT) < 1e3);
-            return same ? <p className="note">The optimised and stochastic lines coincide above: on the base model both move the same TMM and feed the plant the same clean coal every year. They differ in how much coal goes to the stockpile (below), which is what protects the plan when the seams differ.</p> : null;
-          })()}
-          <LineChart title="ROM stockpile at year end, base model (Mt clean)" w={980} h={230} xs={Array.from({ length: H }, (_, i) => i + 1)} xLabel="Year" series={schs.map((x) => ({ name: x.name, color: x.color, v: Array.from({ length: H }, (_, i) => (x.s.years[i]?.stock ?? NaN) / 1e6) }))} />
+          <PairBars title="TMM per year (Mbcm)" rule={ru} opt={q} get={(y) => y.bcm} d={1} cap={q.cap} h={230} />
+          <PairBars title="Clean coal to the plant per year (Mt), target as a red step" rule={ru} opt={q} get={(y) => y.cleanT} d={2} target h={230} />
+          <LineChart title="Cumulative discounted cash flow: optimised minus rule (CAD M)" w={980} h={200} xs={Array.from({ length: H }, (_, i) => i + 1)} xLabel="Year" series={[{ name: 'Optimised − rule', color: LGC, v: cq.map((v, i) => v - cr[i]) }]} />
         </div>
         <div>
           <h2>Plan: optimised vs rule, change of the mining year</h2>
-          {shift && <PlanImg grid={r.res.grid} w={600} h={520} fill={(cc) => (Number.isNaN(shift[cc]) ? null : Math.abs(shift[cc]) < 0.25 ? '#e4e0d8' : shift[cc] < 0 ? blend('#2166ac', Math.min(1, -shift[cc] / 3)) : blend('#b2182b', Math.min(1, shift[cc] / 3)))} keep={(cc) => !Number.isNaN(shift[cc])} />}
+          {shift && <PlanImg grid={r.res.grid} w={600} h={560} fill={(cc) => (Number.isNaN(shift[cc]) ? null : Math.abs(shift[cc]) < 0.25 ? '#e4e0d8' : shift[cc] < 0 ? blend('#2166ac', Math.min(1, -shift[cc] / 3)) : blend('#b2182b', Math.min(1, shift[cc] / 3)))} keep={(cc) => !Number.isNaN(shift[cc])} />}
           <Legend items={[['#2166ac', 'mined earlier (up to 3+ years)'], ['#e4e0d8', 'about the same'], ['#b2182b', 'mined later']]} />
+          <p className="note">Mid year of mining per column, optimised minus rule schedule.</p>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function RiskPage({ r }: { r: ReportInput }) {
+  const o = r.opt;
+  const title = '7. Risk check and stochastic schedule (SIP)';
+  if (!o) return <><Head title={title} /><Missing what="Optimiser" /></>;
+  const risk = r.risk && 'res' in r.risk ? r.risk.res : null;
+  const sip = r.sip && 'res' in r.sip ? r.sip : null;
+  const c = sip?.check ?? null;
+  const set = c ?? risk;
+  if (!set) return <><Head title={title} /><Missing what="Risk check (Optimiser tab, needs Uncertainty)" /></>;
+  const cols = [RULEC, LGC, FIN];
+  const names = set.scheds.map((x) => x.name);
+  const half = (x: { years: { shortN: number }[] }) => x.years.filter((y) => y.shortN * 2 >= set.n).length;
+  const hi = Math.max(...set.scheds.flatMap((x) => x.years.map((y) => Math.max(y.p90, y.target, y.base))));
+  return (
+    <>
+      <Head title={title} sub={`Each schedule's digging is fixed and replayed on ${set.n} seam realisations${c ? ' (new ones: not used to build the SIP)' : ' (the Uncertainty tab ones)'}; the plant takes what the stockpile holds, up to the target. σ values are assumptions until geology gives numbers.${sip ? ' SIP: one digging plan chosen for all realisations at once, each with its own stockpile.' : ''}`} />
+      <div className="rgrid2">
+        <div>
+          {set.scheds.map((x, i) => <RiskBand key={i} x={x} n={set.n} hi={hi} colour={cols[i] ?? LGC} />)}
+          <p className="note">Band = P10 to P90 of the clean coal fed to the plant each year; dashed = base model; red step = target; bottom row = in how many realisations the year is short.</p>
+        </div>
+        <div>
+          <table className="rt">
+            <thead><tr><th></th>{names.map((nm) => <th key={nm}>{nm}</th>)}</tr></thead>
+            <tbody>
+              <tr><td>NPV, base model, CAD M</td>{set.scheds.map((x, i) => <td key={i}>{n0(x.base.npv / 1e6)}</td>)}</tr>
+              <tr className="b"><td>NPV average on realisations</td>{set.scheds.map((x, i) => <td key={i}>{n0(mean(x.npv) / 1e6)}</td>)}</tr>
+              <tr><td>NPV P10 / P90</td>{set.scheds.map((x, i) => <td key={i}>{n0(pct(x.npv, 10) / 1e6)} / {n0(pct(x.npv, 90) / 1e6)}</td>)}</tr>
+              <tr><td>Coal short, P50, Mt clean</td>{set.scheds.map((x, i) => <td key={i}>{Mx(pct(x.shortfall, 50))}</td>)}</tr>
+              <tr><td>Years short in ≥ half the realisations</td>{set.scheds.map((x, i) => <td key={i}>{half(x)}</td>)}</tr>
+              <tr><td>Largest stockpile, base, Mt clean</td>{set.scheds.map((x, i) => <td key={i}>{Mx(x.base.peakStock, 2)}</td>)}</tr>
+            </tbody>
+          </table>
+          <RangeChart title="NPV on each realisation (CAD M)" unit="" zero={null} w={600} rows={set.scheds.map((x, i) => ({ name: x.name, v: x.npv.map((v) => v / 1e6), color: cols[i] }))} />
+          {sip && <LineChart title="ROM stockpile at year end, base model (Mt clean)" w={600} h={230} xs={Array.from({ length: Math.max(o.rule.years.length, sip.res.sched.years.length) }, (_, i) => i + 1)} xLabel="Year"
+            series={[{ name: 'Rule', color: RULEC, s: o.rule }, { name: 'Optimised', color: LGC, s: o.res.sched }, { name: 'SIP', color: FIN, s: sip.res.sched }].map((x) => ({ name: x.name, color: x.color, v: Array.from({ length: Math.max(o.rule.years.length, sip.res.sched.years.length) }, (_, i) => (x.s.years[i]?.stock ?? NaN) / 1e6) }))} />}
+          {sip && sip.res.sched.peakStock > o.res.sched.peakStock && <p className="note">The SIP keeps more coal on the stockpile than the optimised schedule; that buffer is what keeps years from running short when the seams differ.</p>}
+          {!sip && <p className="note">Stochastic schedule (SIP) not run.</p>}
         </div>
       </div>
     </>
@@ -505,21 +590,21 @@ function OutlinePlan({ r, w, h }: { r: ReportInput; w: number; h: number }) {
   );
 }
 
-function SectionSvg({ r, w, h }: { r: ReportInput; w: number; h: number }) {
-  const s = r.data?.section;
+type SecLine = { name: string; color: string; floor: Float32Array | null; bench: Bench };
+/** Section: topo, design pit shell (clipped to topo: the Hexagon surface also holds dumps), pit floors (dashed = blocks, solid = bench design), optional blocks coloured by phase. */
+function SectionSvg({ sec: s, lines, phases, w, h }: { sec: RepSection | undefined; lines: SecLine[]; phases?: number; w: number; h: number }) {
   if (!s) return null;
-  const n = s.topo.length;
-  // the Hexagon surface also carries dumps above the topo: keep only the dug part (below topo)
+  const n = s.n;
   const design = s.design.map((v, i) => (Number.isFinite(v) && Number.isFinite(s.topo[i]) ? Math.min(v, s.topo[i]) : v));
   let i0 = n, i1 = -1, zLo = Infinity, zHi = -Infinity;
   for (let i = 0; i < n; i++) {
-    const any = [s.design[i] < s.topo[i] ? 1 : NaN, s.lg[i], s.fin[i]].some((v) => Number.isFinite(v));
+    const any = s.design[i] < s.topo[i] || lines.some((l) => l.floor && Number.isFinite(l.floor[i]));
     if (any) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); }
   }
   if (i1 < 0) return null;
-  i0 = Math.max(0, i0 - 4); i1 = Math.min(n - 1, i1 + 4);
-  for (let i = i0; i <= i1; i++) for (const v of [s.topo[i], design[i], s.lg[i], s.fin[i]]) if (Number.isFinite(v)) { zLo = Math.min(zLo, v); zHi = Math.max(zHi, v); }
-  const L = 56, R = 12, T = 44, B = 30;
+  i0 = Math.max(0, i0 - 3); i1 = Math.min(n - 1, i1 + 3);
+  for (let i = i0; i <= i1; i++) for (const v of [s.topo[i], design[i], ...lines.map((l) => (l.floor ? l.floor[i] : NaN))]) if (Number.isFinite(v)) { zLo = Math.min(zLo, v); zHi = Math.max(zHi, v); }
+  const L = 56, R = 12, T = 44, B = 26;
   const X = (u: number) => L + ((u - i0) / (i1 + 1 - i0)) * (w - L - R);
   const Z = (z: number) => T + ((zHi + 20 - z) / (zHi - zLo + 40)) * (h - T - B);
   const path = (a: Float32Array, step = false) => {
@@ -527,13 +612,12 @@ function SectionSvg({ r, w, h }: { r: ReportInput; w: number; h: number }) {
     for (let i = i0; i <= i1; i++) {
       const v = a[i];
       if (!Number.isFinite(v)) { pen = false; continue; }
-      if (step) { d += `${pen ? 'L' : 'M'}${X(i)},${Z(v)}L${X(i + 1)},${Z(v)}`; }
-      else d += `${pen ? 'L' : 'M'}${X(i + 0.5)},${Z(v)}`;
+      d += step ? `${pen ? 'L' : 'M'}${X(i)},${Z(v)}L${X(i + 1)},${Z(v)}` : `${pen ? 'L' : 'M'}${X(i + 0.5)},${Z(v)}`;
       pen = true;
     }
     return d;
   };
-  const bench = (b: { u: Float32Array; z: Float32Array } | null) => {
+  const bench = (b: Bench) => {
     if (!b) return '';
     let d = '', pen = false;
     for (let q = 0; q < b.u.length; q++) {
@@ -543,27 +627,70 @@ function SectionSvg({ r, w, h }: { r: ReportInput; w: number; h: number }) {
     }
     return d;
   };
-  const ticks: number[] = [];
   const st = (zHi - zLo) > 600 ? 200 : 100;
+  const ticks: number[] = [];
   for (let z = Math.ceil(zLo / st) * st; z <= zHi; z += st) ticks.push(z);
   const lenKm = ((i1 + 1 - i0) * s.dx) / 1000;
+  const ve = (lenKm * 1000 / (w - L - R)) / ((zHi - zLo + 40) / (h - T - B));
+  const [a0, a1] = s.axis === 'ew' ? ['W', 'E'] : ['N', 'S'];
+  const legend: [string, string, boolean][] = [['topo', TOPO, false], ['design pit shell', DESIGN, false], ...lines.map((l) => [l.name, l.color, true] as [string, string, boolean])];
   return (
     <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', font: '12px system-ui' }}>
       {ticks.map((z) => <g key={z}><line x1={L} x2={w - R} y1={Z(z)} y2={Z(z)} stroke="#eee" /><text x={L - 6} y={Z(z) + 4} textAnchor="end" fill="#666">{z}</text></g>)}
+      {phases && s.blocks && (() => {
+        const out = [];
+        const b = s.blocks;
+        for (let t = 0; t < b.q.length; t++) {
+          const q = b.q[t];
+          if (q < i0 || q > i1) continue;
+          const z0 = s.zBase + b.k[t] * s.bh, z1 = Math.min(z0 + s.bh, Number.isFinite(s.topo[q]) ? s.topo[q] : z0 + s.bh);
+          if (z1 <= z0) continue;
+          out.push(<rect key={t} x={X(q)} y={Z(z1)} width={X(q + 1) - X(q) + 0.3} height={Z(z0) - Z(z1) + 0.3} fill={shellColor(b.ph[t], phases)} />);
+        }
+        return <g>{out}</g>;
+      })()}
       <path d={path(s.topo)} fill="none" stroke={TOPO} strokeWidth={1.5} />
       <path d={path(design)} fill="none" stroke={DESIGN} strokeWidth={2} />
-      <path d={path(s.lg, true)} fill="none" stroke={LGC} strokeWidth={1.2} strokeDasharray="4 3" />
-      <path d={bench(s.lgBench)} fill="none" stroke={LGC} strokeWidth={1.6} />
-      <path d={path(s.fin, true)} fill="none" stroke={FIN} strokeWidth={1.2} strokeDasharray="4 3" />
-      <path d={bench(s.finBench)} fill="none" stroke={FIN} strokeWidth={1.8} />
-      <text x={L} y={14} fill="#222" fontWeight={650}>W → E, {n1(lenKm, 1)} km, elevation m (vertical exaggeration about {n1((lenKm * 1000 / (w - L - R)) / ((zHi - zLo + 40) / (h - T - B)), 1)}×)</text>
-      <text x={L} y={h - 8} fill="#444">W</text><text x={w - R - 10} y={h - 8} fill="#444">E</text>
+      {lines.map((l, k) => <g key={k}>
+        {l.floor && <path d={path(l.floor, true)} fill="none" stroke={l.color} strokeWidth={1.1} strokeDasharray="4 3" />}
+        {l.bench && <path d={bench(l.bench)} fill="none" stroke={l.color} strokeWidth={1.8} />}
+      </g>)}
+      <text x={L} y={14} fill="#222" fontWeight={650}>{s.axis === 'ew' ? 'W–E' : 'N–S'} section, {n1(lenKm, 1)} km, elevation m (vertical exaggeration about {n1(ve, 1)}×)</text>
       <g transform={`translate(${L}, 22)`} fill="#444">
-        <line x1={0} x2={18} y1={6} y2={6} stroke={TOPO} strokeWidth={1.5} /><text x={22} y={10}>topo</text>
-        <line x1={70} x2={88} y1={6} y2={6} stroke={DESIGN} strokeWidth={2} /><text x={92} y={10}>design pit shell</text>
-        <line x1={200} x2={218} y1={6} y2={6} stroke={LGC} strokeWidth={1.6} /><text x={222} y={10}>LG bench design (dashed: blocks)</text>
-        <line x1={420} x2={438} y1={6} y2={6} stroke={FIN} strokeWidth={1.8} /><text x={442} y={10}>final pit bench design (dashed: blocks)</text>
+        {legend.map(([t, c, dash], k) => <g key={k} transform={`translate(${k * 200},0)`}><line x1={0} x2={18} y1={6} y2={6} stroke={c} strokeWidth={2} /><text x={22} y={10}>{t}{dash ? ' (dashed: blocks)' : ''}</text></g>)}
       </g>
+      <text x={L} y={h - 6} fill="#444">{a0}</text><text x={w - R - 10} y={h - 6} fill="#444">{a1}</text>
+    </svg>
+  );
+}
+
+function RangeChart({ title, rows, w, unit = '%', zero = 0 }: { title: string; rows: { name: string; v: number[]; color?: string }[]; w: number; unit?: string; zero?: number | null }) {
+  const L = 230, R = 170, T = 26, rowH = 30, B = 24;
+  const h = T + rows.length * rowH + B;
+  const all = rows.flatMap((x) => x.v.filter(Number.isFinite)).concat(zero == null ? [] : [zero]);
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (!(hi > lo)) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+  const X = (v: number) => L + ((v - lo) / (hi - lo)) * (w - L - R);
+  const step = niceStep(hi - lo);
+  const ticks: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+  const fmt = (v: number) => (step < 1 ? n1(v, step < 0.1 ? 2 : 1) : n0(v));
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', font: '12px system-ui', marginTop: 6 }}>
+      <text x={0} y={14} fontWeight={650} fill="#222">{title}</text>
+      {ticks.map((v) => <g key={v}><line x1={X(v)} x2={X(v)} y1={T} y2={h - B} stroke={Math.abs(v - (zero ?? NaN)) < 1e-9 ? '#888' : '#eee'} /><text x={X(v)} y={h - 8} textAnchor="middle" fill="#666">{fmt(v)}{unit}</text></g>)}
+      {rows.map((x, i) => {
+        const y = T + i * rowH + rowH / 2, c = x.color ?? LGC;
+        const p10 = pct(x.v, 10), p50 = pct(x.v, 50), p90 = pct(x.v, 90);
+        return <g key={i}>
+          <text x={L - 10} y={y + 4} textAnchor="end" fill="#222">{x.name}</text>
+          <rect x={X(p10)} y={y - 6} width={Math.max(1, X(p90) - X(p10))} height={12} rx={3} fill={c} opacity={0.22} />
+          {x.v.map((v, k) => <circle key={k} cx={X(v)} cy={y} r={2.6} fill={c} opacity={0.65} />)}
+          <line x1={X(p50)} x2={X(p50)} y1={y - 9} y2={y + 9} stroke="#111" strokeWidth={2} />
+          <text x={w - 4} y={y + 4} textAnchor="end" fill="#555" fontSize={11}>{fmt(p10)} / {fmt(p50)} / {fmt(p90)}{unit}</text>
+        </g>;
+      })}
     </svg>
   );
 }
