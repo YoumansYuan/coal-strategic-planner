@@ -27,7 +27,7 @@ let depName = '';
 let last: { r: LgResult; inp: Inputs; key: string; limit: PitLimit | null; src: Deposit } | null = null;
 let shells: ShellResult | null = null;
 /** bench design surface of the chosen final pit shell (cached per shells run and shell index) */
-let pbAuto: { pb: PushbackResult; msg: object } | null = null;
+let pbAuto: { pb: PushbackResult; msg: object; a?: AutoDesign } | null = null;
 let finalAuto: { shells: ShellResult; idx: number; a: AutoDesign; msg: object } | null = null;
 let shellsKey = '';
 let unc: { ctx: UncContext; key: string } | null = null;
@@ -172,7 +172,7 @@ function pbCompare() {
     rows: { pit: finish(fin), design: r.design ?? null, both: finish(both), finalOnly: finish(fOnly), designOnly: finish(dOnly), surface: a.stats },
     area, surf: { grid: a.grid, z, kind },
   };
-  pbAuto = { pb, msg };
+  pbAuto = { pb, msg, a };
   postMessage(msg);
 }
 
@@ -199,6 +199,41 @@ function autoSection(axis: 'ew' | 'ns', index: number, src: AutoDesign | null = 
     kind[q] = auto.kind[fj * f.nx + fi];
   }
   return { u, z, kind };
+}
+
+/** Data for the printed report that only the worker holds: final pit vs design, a W–E section through the pit and the rule schedule. */
+function reportData(planIdx: number, schedInp: Partial<Inputs>) {
+  if (!last) return null;
+  const { r } = last;
+  const g = r.dep.grid, ncol = g.nx * g.ny;
+  const plan = pb?.plans[planIdx] ?? null;
+  if (pb && (!pbAuto || pbAuto.pb !== pb)) pbCompare();
+  const cmp = pb && pbAuto && pbAuto.pb === pb ? pbAuto : null;
+  // final pit floor per column (the pushbacks' final pit)
+  const finalFloor = new Float64Array(ncol).fill(NaN);
+  if (plan) for (let b = 0; b < r.bm.n; b++) if (plan.phaseOf[b] !== 255) { const c = r.bm.col[b], z = r.bm.zBase + r.bm.k[b] * r.bm.bh; if (!(finalFloor[c] <= z)) finalFloor[c] = z; }
+  // section: the W–E row with the most pit columns
+  let best = -1, row = (g.ny / 2) | 0;
+  for (let j = 0; j < g.ny; j++) {
+    let n = 0;
+    for (let i = 0; i < g.nx; i++) { const c = j * g.nx + i; if (!Number.isNaN(r.lgFloor[c]) || !Number.isNaN(finalFloor[c])) n++; }
+    if (n > best) { best = n; row = j; }
+  }
+  const pick = (a: ArrayLike<number> | undefined) => Float32Array.from({ length: g.nx }, (_, i) => (a ? a[row * g.nx + i] : NaN));
+  const section = {
+    row, y: g.y0 + (row + 0.5) * g.dx, dx: g.dx, x0: g.x0,
+    topo: pick(r.dep.topo), design: pick(r.dep.pitShell), lg: pick(r.lgFloor), fin: pick(finalFloor),
+    lgBench: autoSection('ew', row, auto) ?? null, finBench: autoSection('ew', row, cmp?.a ?? null) ?? null,
+  };
+  // rule schedule with the Schedule tab's inputs
+  let sched: ScheduleResult | null = null, viz = null;
+  if (plan) {
+    const s = runSchedule(r, { ...last.inp, ...schedInp }, plan.phaseOf, plan.phases.length);
+    viz = schedViz(r, plan.phaseOf, s);
+    const { unitCum: _c, ...rest } = s;
+    sched = rest as ScheduleResult;
+  }
+  return { section, cmp: cmp ? (({ rows, area, rf }) => ({ rows, area, rf }))(cmp.msg as { rows: unknown; area: unknown; rf: number }) : null, sched, viz, haveAuto: !!auto };
 }
 
 self.onmessage = (e: MessageEvent) => {
@@ -307,6 +342,8 @@ self.onmessage = (e: MessageEvent) => {
         const { unitCum: _c, ...sched } = res.sched;
         postMessage({ type: 'sip', res: { ...res, sched }, check, viz, key: lo.key, sipKey: m.key, solveMs });
       }).catch((err) => postMessage({ type: 'error', text: 'Stochastic schedule: ' + (err instanceof Error ? err.message : String(err)) }));
+    } else if (m.type === 'report') {
+      postMessage({ type: 'report', data: reportData(m.plan as number, m.sched as Partial<Inputs>) });
     } else if (m.type === 'pbCompare') {
       pbCompare();
     } else if (m.type === 'uncMap') {

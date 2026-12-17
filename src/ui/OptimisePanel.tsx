@@ -29,6 +29,13 @@ export interface OptOut { res: OptResult; rule: ScheduleResult; viz: SchedViz; r
 export type SipOut = { none: string } | { res: OptResult; check: SchedRiskResult; viz: SchedViz; key: string; sipKey: string; solveMs: number };
 export type RiskOut = { none: string } | { res: SchedRiskResult; key: string; uncKey: string };
 
+/** Key of the inputs an optimiser run used (schedule + optimiser inputs, pushback rule, chosen plan). */
+export function optKey(inp: Inputs, pb: PbSummary | null) {
+  const rule = ((localStorage.getItem('csp.pbRule') as PbRule) || 'npv');
+  const idx = pb ? pb.chosen[rule] : -1;
+  return JSON.stringify([Object.fromEntries([...SCHED_KEYS, ...OPT_KEYS].map((k) => [k, inp[k]])), rule, pb?.plans[idx]?.npv]);
+}
+
 export function OptimisePanel({ out, risk, sip, uncRun, uncStale, pb, pbStale, inp, ask, subscribe, busy, site }: {
   out: OptOut | null; risk: RiskOut | null; sip: SipOut | null; uncRun: boolean; uncStale: boolean; pb: PbSummary | null; pbStale: boolean; inp: Inputs; ask: (m: object) => void; subscribe: (fn: (m: Msg) => void) => () => void; busy: string | null; site: LoadedSite;
 }) {
@@ -39,7 +46,7 @@ export function OptimisePanel({ out, risk, sip, uncRun, uncStale, pb, pbStale, i
   const keys = [...SCHED_KEYS, ...OPT_KEYS];
   const sched = Object.fromEntries(keys.map((k) => [k, inp[k]]));
   const idx = pb ? pb.chosen[rule] : -1;
-  const key = JSON.stringify([sched, rule, pb?.plans[idx]?.npv]);
+  const key = optKey(inp, pb);
   useEffect(() => subscribe((m) => {
     if (m.type !== 'optimise' || m.seq !== seq.current) return;
     setNone(!!m.none);

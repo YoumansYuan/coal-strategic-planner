@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Inputs } from '../core/types';
-import { DEFAULT_INPUTS, NOT_LG_KEYS, PB_KEYS, SHELL_KEYS, UNC_KEYS } from '../core/inputs';
+import { DEFAULT_INPUTS, NOT_LG_KEYS, PB_KEYS, SCHED_KEYS, SHELL_KEYS, SIP_KEYS, UNC_KEYS } from '../core/inputs';
+import type { PbRule } from '../core/pushbacks';
+import { ReportView, stepStatus, type ReportData } from './Report';
 import { PushbacksPanel, type PbSummary } from './PushbacksPanel';
 import { SchedulePanel } from './SchedulePanel';
-import { OptimisePanel, type OptOut, type RiskOut, type SipOut } from './OptimisePanel';
+import { OptimisePanel, optKey, type OptOut, type RiskOut, type SipOut } from './OptimisePanel';
 import type { UncResult } from '../core/stochastic';
 import { UncertaintyPanel } from './UncertaintyPanel';
 import { countBlocks } from '../core/blocks';
@@ -76,6 +78,8 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [optOut, setOptOut] = useState<OptOut | null>(null);
   const [riskOut, setRiskOut] = useState<RiskOut | null>(null);
   const [sipOut, setSipOut] = useState<SipOut | null>(null);
+  const [reportGate, setReportGate] = useState(false);
+  const [report, setReport] = useState<ReportData | null>(null);
   const [autoRes, setAutoRes] = useState<AutoSummary | null>(null);
   const [autoBusy, setAutoBusy] = useState(false);
   const [shRes, setShRes] = useState<ShellSummary | null>(null);
@@ -175,6 +179,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
           }
         } else if (m.type === 'optimise') { setBusy(null); setOptOut(m.none ? null : { res: m.res, rule: m.rule, viz: m.viz, ruleViz: m.ruleViz, key: m.key }); setRiskOut(null); setSipOut(null); }
         else if (m.type === 'sip') { setBusy(null); setSipOut(m.none ? { none: m.none as string } : { res: m.res, check: m.check, viz: m.viz, key: m.key, sipKey: m.sipKey, solveMs: m.solveMs } as SipOut); }
+        else if (m.type === 'report') { setBusy(null); setReport(m.data as ReportData); }
         else if (m.type === 'schedRisk') { setBusy(null); setRiskOut(m.none ? { none: m.none as string } : { res: m.res, key: m.key, uncKey: m.uncKey }); }
         else if (m.type === 'error') { setError(m.text); setBusy(null); }
         listeners.current.forEach((fn) => fn(m));
@@ -268,8 +273,37 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
           {!busy && stale && <span>Inputs changed since the last run</span>}
           {!busy && count && <span>{inp.blockSize} m blocks · {count.blocks.toLocaleString()} blocks · LG about {fmtTime(est)}</span>}
           <button className="btn" onClick={run} disabled={!!busy || !dep}>Run LG pit limit</button>
+          <button className="btn ghost" onClick={() => setReportGate(true)} disabled={!!busy || !site}>Report</button>
         </div>
       </header>
+      {reportGate && (() => {
+        const ok = optOut && optOut.key === optKey(inp, pbRes);
+        const steps = stepStatus({
+          res: !!res, lgStale: stale, auto: !!autoRes, sh: !!shRes, shStale, unc: !!uRes, uStale, pb: !!pbRes, pbStale,
+          opt: !!optOut, optStale: !ok || pbStale,
+          risk: !!riskOut && 'res' in riskOut, riskStale: !ok || uStale || (!!riskOut && 'res' in riskOut && riskOut.key !== optOut?.key),
+          sip: !!sipOut && 'res' in sipOut, sipStale: !ok || uStale || (!!sipOut && 'res' in sipOut && (sipOut.key !== optOut?.key || sipOut.sipKey !== JSON.stringify(SIP_KEYS.map((k) => inp[k])))),
+        });
+        const bad = steps.filter((x) => x.state !== 'ok').length;
+        const rule = ((localStorage.getItem('csp.pbRule') as PbRule) || 'npv');
+        const go = () => { setReportGate(false); setBusy('Preparing the report'); ask({ type: 'report', plan: pbRes && !pbStale ? pbRes.chosen[rule] : -1, sched: Object.fromEntries(SCHED_KEYS.map((k) => [k, inp[k]])) }); };
+        return (
+          <div className="modal-back" onClick={() => setReportGate(false)}>
+            <div className="card modal" onClick={(e) => e.stopPropagation()}>
+              <h2 style={{ marginTop: 0 }}>General report: steps run</h2>
+              <p className="muted" style={{ marginTop: 0 }}>The report shows what each step did to the pit against the design pit shell. Steps not run (or run with older inputs) are left out or marked in the report.</p>
+              <table className="kpi"><tbody>{steps.map((x) => (
+                <tr key={x.name}><td>{x.state === 'ok' ? '✓' : x.state === 'stale' ? '⚠' : '✗'}</td><td><b>{x.name}</b></td><td className="muted">{x.tab}</td>
+                  <td style={{ color: x.state === 'ok' ? 'var(--good, #2e7d32)' : 'var(--bad)' }}>{x.state === 'ok' ? 'done' : x.state === 'stale' ? 'inputs changed since the run: run again' : `not run: ${x.note}`}</td></tr>))}</tbody></table>
+              <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
+                <button onClick={() => setReportGate(false)}>Cancel</button>
+                <button className="btn" onClick={go} disabled={!res}>{bad ? `Make the report anyway (${bad} step${bad > 1 ? 's' : ''} missing or out of date)` : 'Make the report'}</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {report && site && <ReportView onClose={() => setReport(null)} r={{ siteName: site.model.name, inp, res: stale ? null : res, auto: stale ? null : autoRes, sh: shStale ? null : shRes, unc: uStale ? null : uRes, pb: pbStale ? null : pbRes, opt: optOut && optOut.key === optKey(inp, pbRes) && !pbStale ? optOut : null, risk: riskOut, sip: sipOut, data: report }} />}
       <main>
         {error && <div className="card" style={{ borderColor: 'var(--bad)', color: 'var(--bad)', marginBottom: 12 }}>{error}</div>}
         {tab === 'data' && (
