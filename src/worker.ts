@@ -17,7 +17,7 @@ const lgKey = (inp: Inputs, limit: PitLimit | null) => JSON.stringify([Object.fr
 // The worker keeps the last run so the page can ask for sections and block details without copying every block.
 let dep: Deposit | null = null;
 let depName = '';
-let last: { r: LgResult; inp: Inputs; key: string; limit: PitLimit | null } | null = null;
+let last: { r: LgResult; inp: Inputs; key: string; limit: PitLimit | null; src: Deposit } | null = null;
 let shells: ShellResult | null = null;
 /** bench design surface of the chosen final pit shell (cached per shells run and shell index) */
 let pbAuto: { pb: PushbackResult; msg: object } | null = null;
@@ -37,13 +37,19 @@ function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
   }
   if (!dep) throw new Error('No site model loaded.');
   const inp = m.inp as Inputs;
+  // the same inputs on the same site give the same block model: keep the shells, pushbacks and uncertainty that
+  // depend on it (pressing Run again on the LG tab used to drop the pushbacks the Schedule tab needs)
+  const key = lgKey(inp, m.limit ?? null);
+  const same = !!last && last.key === key && last.src === dep;
   last = null;
   auto = null;
   const r = runLg(dep, inp, (text) => postMessage({ type: 'progress', text }), m.limit ?? null);
-  last = { r, inp, key: lgKey(inp, m.limit ?? null), limit: m.limit ?? null };
-  shells = null;
-  unc = null;
-  pb = null;
+  last = { r, inp, key, limit: m.limit ?? null, src: dep };
+  if (!same) {
+    shells = null;
+    unc = null;
+    pb = null;
+  }
   const g = r.dep.grid;
   const ncol = g.nx * g.ny;
   // plan map: 0 none, 1 design only, 2 LG only, 3 both (per column, any block)

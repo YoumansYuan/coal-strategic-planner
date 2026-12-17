@@ -1133,7 +1133,7 @@ $$\text{mine while}\ \ \neg\big(M_y + H_{y-1} \ge T_y \ \text{and}\ V_y \ge \lam
 | $H_{y-1}$ | clean coal in the stockpile at the start of the year | t | |
 | $\lambda$ | even BCM level | BCM/yr | {{eq:Even BCM level}} |
 | $V_{cap}$ | mining capacity | BCM/yr | Inputs: Mining capacity |
-While coal is still needed the lowest allowed phase is mined (each unit only as far as needed). Once the coal is covered, the year pre-strips up to $\lambda$: the allowed unit with the least clean coal per BCM first, and only while the stockpile stays at most $H_{max}$ above what the plant takes (Inputs: ROM stockpile limit).
+While coal is still needed the lowest allowed phase is mined (each unit only as far as needed). Once the coal is covered, the year pre-strips up to $\lambda$: the allowed unit with the least clean coal per BCM first, and only while the stockpile stays at most $H_{max}$ above what the plant takes (Inputs: ROM stockpile limit). The same limit holds when the last unit mined for coal is mined on towards $\lambda$: the year-end stockpile never passes $H_{max}$.
 :::
 
 :::eq Even BCM level

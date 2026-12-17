@@ -123,7 +123,9 @@ function simulate(units: Unit[][], o: SimOpts, full: boolean) {
         const gCoal = coalMet ? 0 : u.clean > 0 ? (T - stock.clean - yr.minedClean) / u.clean : Infinity;
         const gLev = yr.bcm >= o.level ? 0 : (o.level - yr.bcm) / u.bcm;
         const room = T + o.maxStock - stock.clean - yr.minedClean;
-        const gStock = coalMet ? (u.clean > 0 ? Math.max(0, room) / u.clean : Infinity) : Infinity;
+        // room >= the coal still needed, so this never stops mining for the plant; it stops mining for the BCM level
+        // from pushing the stockpile past maxStock (also while coal is still needed)
+        const gStock = u.clean > 0 ? Math.max(0, room) / u.clean : Infinity;
         const gq = Math.max(0, Math.min(rem, gCap, gStock, Math.max(gCoal, gLev)));
         if (gq > eps) { p = q; g = gq; break; }
         if (!coalMet) break; // the lowest allowed phase is always taken while coal is needed

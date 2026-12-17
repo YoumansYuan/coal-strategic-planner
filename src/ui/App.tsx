@@ -178,9 +178,10 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     if (!site) return;
     setError(null);
     setBusy('Starting');
+    // the same LG inputs give the same pit: the worker keeps its shells, so keep their table too
+    if (!runInp || lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit)) setShRes(null);
     setRunInp(inp);
     setRunLimit(limit);
-    setShRes(null);
     started.current = performance.now();
     estRef.current = est;
     getWorker().postMessage({ type: 'run', model: site.model, inp, limit });

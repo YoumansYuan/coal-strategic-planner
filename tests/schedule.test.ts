@@ -46,6 +46,7 @@ describe('yearly schedule', () => {
       s.years.forEach((y, i) => {
         expect(y.bcm).toBeLessThanOrEqual(cap * 1e6 + 1);
         expect(y.cleanT).toBeLessThanOrEqual(y.target + 1);
+        expect(y.stock).toBeLessThanOrEqual(inp.schedMaxStock * 1e6 + 1);
         expect(y.target).toBeCloseTo((i === 0 ? 0.5 : 1) * inp.plantCapacity * 1e6, 0);
         expect(y.bcmByPhase.reduce((a, v) => a + v, 0)).toBeCloseTo(y.bcm, 0);
         for (let p = 0; p < P; p++) {
