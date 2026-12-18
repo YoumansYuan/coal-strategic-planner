@@ -11,6 +11,7 @@ import { autoDesign, type AutoDesign } from './core/autoDesign';
 import { runPushbacks, type PushbackResult } from './core/pushbacks';
 import { runSchedule, schedViz, type ScheduleResult } from './core/schedule';
 import { riskPrep, runSchedRisk, unitSums } from './core/schedRisk';
+import { priceMult, priceParams, uncSource, usesGeo, usesPrice } from './core/price';
 import { runOptimise } from './core/optimise';
 import { highsSolver } from './core/highsSolve';
 import highsLoader from 'highs';
@@ -30,7 +31,9 @@ let shells: ShellResult | null = null;
 let pbAuto: { pb: PushbackResult; msg: object; a?: AutoDesign } | null = null;
 let finalAuto: { shells: ShellResult; idx: number; a: AutoDesign; msg: object } | null = null;
 let shellsKey = '';
-let unc: { ctx: UncContext; key: string } | null = null;
+let unc: { ctx: UncContext; key: string; inp: Inputs } | null = null;
+/** The uncertainty choice and price paths of the Uncertainty run, laid over other inputs (risk check, SIP). */
+const uncOver = (i: Inputs): Inputs => (unc ? { ...i, uncSource: unc.inp.uncSource, uncSeed: unc.inp.uncSeed, priceStart: unc.inp.priceStart, priceMean: unc.inp.priceMean, priceSigma: unc.inp.priceSigma, priceHalfLife: unc.inp.priceHalfLife } : i);
 /** last optimiser run (schedules with their unit fractions), for the risk check */
 let lastOpt: { rule: ScheduleResult; opt: ScheduleResult; plan: number; inp: Inputs; key: string } | null = null;
 let auto: AutoDesign | null = null;
@@ -305,7 +308,7 @@ self.onmessage = (e: MessageEvent) => {
         postMessage({ type: 'shells', res: rest, quiet: true });
       }
       const u = stage(b, 1, () => runUncertainty(last!.r, shells!, inp, inp.uncMapReal, prog));
-      unc = { ctx: uncContext(last!.r, inp), key: JSON.stringify(inp) };
+      unc = { ctx: uncContext(last!.r, inp), key: JSON.stringify(inp), inp };
       postMessage({ type: 'unc', res: u });
     } else if (m.type === 'schedule') {
       const plan = pb?.plans[m.plan as number];
@@ -342,7 +345,7 @@ self.onmessage = (e: MessageEvent) => {
       const plan = lastOpt && pb?.plans[lastOpt.plan];
       if (!unc) { postMessage({ type: 'schedRisk', none: 'Run the Uncertainty tab first (the risk check uses its realisations).' }); return; }
       if (!last || !plan || !lastOpt) { postMessage({ type: 'schedRisk', none: 'Run the optimiser first.' }); return; }
-      const res = runSchedRisk(unc.ctx, lastOpt.inp, plan.phaseOf, plan.phases.length,
+      const res = runSchedRisk(unc.ctx, uncOver(lastOpt.inp), plan.phaseOf, plan.phases.length,
         [{ name: 'Rule schedule', s: lastOpt.rule }, { name: 'Optimised', s: lastOpt.opt }], prog);
       postMessage({ type: 'schedRisk', res, key: lastOpt.key, uncKey: unc.key });
     } else if (m.type === 'sip') {
@@ -350,20 +353,23 @@ self.onmessage = (e: MessageEvent) => {
       if (!unc) { postMessage({ type: 'sip', none: 'Run the Uncertainty tab first (the stochastic schedule uses its realisations).' }); return; }
       if (!last || !plan || !lastOpt || !highs) { postMessage({ type: 'sip', none: 'Run the optimiser first.' }); return; }
       const lo = lastOpt;
-      const inp = { ...lo.inp, ...(m.sip as Partial<Inputs>) };
+      const inp = uncOver({ ...lo.inp, ...(m.sip as Partial<Inputs>) });
       highs.then((h) => {
         const ctx = unc!.ctx;
         const prep = riskPrep(last!.r, inp, plan.phaseOf, plan.phases.length);
         const n = Math.max(1, Math.round(ctx.p.n));
-        const clean: Float64Array[] = [], dug: Float64Array[] = [];
+        const clean: Float64Array[] = [], dug: Float64Array[] = [], mult: Float64Array[] = [];
+        const src = uncSource(inp), pp = priceParams(inp);
+        const base = usesGeo(src) ? null : unitSums(prep, realCoal(ctx, null));
         for (let k = 0; k < n; k++) {
           prog(`Stochastic schedule: realisation ${k + 1} of ${n}`, 0.1 * k / n);
-          const u = unitSums(prep, realCoal(ctx, fields(ctx, k)));
+          const u = base ?? unitSums(prep, realCoal(ctx, fields(ctx, k)));
           clean.push(u.clean); dug.push(u.dug);
+          if (usesPrice(src)) mult.push(priceMult(pp, ctx.p.seed, k, 400));
         }
         prog(`Stochastic schedule: solving for ${n} realisations at once (at most ${inp.sipTime} s)`, 0.1, inp.sipTime, 0.92);
         const t0 = performance.now();
-        const res = runOptimise(last!.r, inp, plan.phaseOf, plan.phases.length, lo.rule, highsSolver(h), inp.sipTime, { clean, dug, riskDisc: inp.sipRiskDisc });
+        const res = runOptimise(last!.r, inp, plan.phaseOf, plan.phases.length, lo.rule, highsSolver(h), inp.sipTime, { clean, dug, riskDisc: inp.sipRiskDisc, mult: mult.length ? mult : undefined });
         const solveMs = performance.now() - t0;
         // check all three schedules on as many NEW realisations (not the ones the SIP was solved on)
         const check = runSchedRisk(ctx, inp, plan.phaseOf, plan.phases.length,

@@ -823,7 +823,7 @@ $$P_{BE,NPV}(s) = \frac{\sum_q k_{b_q} / (1+i)^{y_q} + PV_{fixed}(s)}{F \sum_q C
 The price at which that case's NPV is zero. The years are kept fixed when the price changes (the clock is clean coal, not money), which is why it is a single division. The pit itself is also kept: these are the break-evens of **this** pit, not of the pit that the break-even price would give.
 :::
 
-# Geological uncertainty
+# Uncertainty: geology and coal price
 :: Step 3: seam realisations, and what they do to the LG pit, the design pit and the nested shells (413 risk analysis).
 
 ## Why and what {#uncwhy}
@@ -971,6 +971,55 @@ $$\Delta_q = \frac{P_q\big(C^{(1)}_{tot}, \dots, C^{(N)}_{tot}\big) - C^{0}_{tot
 | $C^{0}_{tot}$ | the same in the base model | t | {{eq:Pit totals}} |
 | $P_q$ | percentile | t | {{eq:Percentiles}} |
 The app shows $\Delta_{10}, \Delta_{50}, \Delta_{90}$ next to the GSC ranges. If the seam model is mostly indicated or inferred and the spread is only a few percent, the assumed σ or ranges are too small, or the main risk is structural (faults, thrust repeats), which is not simulated.
+:::
+
+## Coal price paths {#uncprice}
+kw: price uncertainty mean reversion Ornstein-Uhlenbeck volatility half-life price path coking coal simulation MIME325
+
+Code: `price.ts` (`pricePath`, `priceMult`, `fitPrice`) · [@M325, lecture 5] [@BS01]
+
+The input "What is uncertain" chooses what changes from one realisation to the next: the seams ({{sec:uncseam}}), the coal price, or both (realisation $k$ = seam realisation $k$ + price path $k$). The same choice is used by the Uncertainty tab, the schedule risk check ({{sec:optrisk}}) and the stochastic schedule ({{sec:optsip}}).
+
+:::eq! Mean-reverting log price [@M325, lecture 5]
+$$x_t = \mu + \big(x_{t-1} - \mu\big)\,e^{-\theta} + \sigma\,\varepsilon_t,\qquad x_0 = \ln P_0,\qquad \theta = \frac{\ln 2}{h},\qquad P_t = e^{x_t}$$
+$$\mu = \ln\bar P - \tfrac12\,\text{sd}(x_\infty)^2$$
+| $P_t$ | clean coal price in year $t$ of the path | USD/t | |
+| $P_0$ | price at the start (0 = the clean coal price) | USD/t | Inputs: Price at the start |
+| $\bar P$ | long-run mean price (0 = the clean coal price) | USD/t | Inputs: Long-run mean price |
+| $\sigma$ | yearly shock of the log price, 1σ | – | Inputs: Price volatility (default 0.3, assumption) |
+| $h$ | half-life: years for half of the gap to $\bar P$ to close | yr | Inputs: Price half-life (default 2, assumption) |
+| $\varepsilon_t$ | independent standard normal numbers, fixed by the seed and $k$ (Box-Muller, as in {{sec:uncfft}}) | – | Inputs: Random seed |
+| $\mu$ | log price the paths revert to | – | {{eq:Long-run spread of the log price}} |
+$\mu$ is set so that the long-run **expected** price is $\bar P$: a lognormal price has mean = median × $e^{\text{sd}^2/2}$, so reverting to $\ln\bar P$ itself would make the average price about 9% higher than $\bar P$ with the default inputs. The course writes the process for the price itself, $dx_t = \kappa(\theta - x_t)\,dt + \sigma x_t\,dz_t$, and notes that it can go negative. Here it is written for the log price, sampled exactly once a year, so prices stay positive and $\sigma$ reads as a relative change (0.3 ≈ ±30% in one year at the mean). Year $t$ of the path is used as the price of everything sold in year $t$. Exchange rate fixed. With $\sigma = 0$ and $P_0 = \bar P$ = the clean coal price every path stays at the base price and every realisation gives the base model numbers (tested).
+:::
+
+:::eq Long-run spread of the log price
+$$\text{sd}(x_\infty) = \frac{\sigma}{\sqrt{1 - e^{-2\theta}}}$$
+| $\sigma$, $\theta$ | as in {{eq:Mean-reverting log price}} | | |
+How far the paths spread once the start is forgotten. With $\sigma$ = 0.3 and $h$ = 2 yr it is about ±42% of the log price (1σ).
+:::
+
+:::eq Expected price of a year
+$$E[P_t] = \exp\!\Big(m_t + \frac{v_t}{2}\Big),\qquad m_t = \mu + (\ln P_0 - \mu)\,e^{-\theta t},\qquad v_t = \sigma^2\,\frac{1 - e^{-2\theta t}}{1 - e^{-2\theta}}$$
+| $m_t$, $v_t$ | mean and variance of the log price in year $t$ | – | |
+The dashed line of the price chart on the Uncertainty tab. It goes from $P_0$ to $\bar P$. Checked against 8 000 simulated paths (mean of year 30 within 3% of $\bar P$, years 1, 3, 6 and 30 within 3% of $E[P_t]$).
+:::
+
+:::eq Value of a block with a price path
+$$v_b^{(k)} = v_b + (r^{(k)}_{t_b} - 1)\, C_b\, P\, X,\qquad r^{(k)}_t = \frac{P^{(k)}_t}{P}$$
+| $v_b$, $C_b$ | block value and clean coal at the base price ({{eq:Block value is linear in coal}}, the seam realisation when geology varies too) | CAD, t | |
+| $P$, $X$ | base clean coal price and exchange rate | USD/t, CAD/USD | Inputs: Clean coal price, Exchange rate |
+| $t_b$ | year the block is mined on the clean coal clock | yr | {{eq:Discounted value on the clean coal clock}} |
+| $r^{(k)}_t$ | revenue multiplier of year $t$ on path $k$ | – | {{eq:Mean-reverting log price}} |
+Only the revenue moves with the price; mining, haul, processing and selling costs do not. The pits and shells keep their outlines (the LG pit is undiscounted at the base price), so with the price alone Stage B and Stage C are skipped. In the schedule replay and the stochastic schedule the coal margin of year $t$ becomes $m + (r_t - 1)PX$ per clean t fed; the shortfall penalty stays at the base margin.
+:::
+
+:::eq Fitting the model to a price history [@M325, lecture 5] [@BS01]
+$$x_t - x_{t-1} = c + b\,x_{t-1} + e_t \;\Rightarrow\; e^{-\theta} = 1 + b,\quad h = \frac{\ln 2}{\theta},\quad \sigma = \sqrt{\frac{\sum e_t^2}{n - 2}},\quad \bar P = e^{-c/b + \text{sd}(x_\infty)^2/2}$$
+| $x_t$ | log of the yearly price $t$ of the history | – | pasted on the Uncertainty tab |
+| $b$, $c$ | slope and intercept of the least-squares line | – | |
+| $n$ | number of yearly changes | – | |
+The course regresses the price change on the previous price (Excel SLOPE, INTERCEPT and STEYX: $\kappa$ = −slope, $\theta$ = intercept / $\kappa$, $\sigma$ = STEYX / $\theta$); this is the same regression on the log price. It needs $-1 < b < 0$ (a pull back to a mean) and a half-life under 100 years, otherwise the fit is refused. A few decades of yearly prices give a rough half-life; the long-run mean of the past is not a forecast. Recovered within a few percent from a simulated 3 000-year path (tested).
 :::
 
 ## Run time {#uncruntime}
@@ -1468,6 +1517,8 @@ LG65: Lerchs, H. & Grossmann, I. F. (1965). Optimum design of open-pit mines. *T
 GT88: Goldberg, A. V. & Tarjan, R. E. (1988). A new approach to the maximum-flow problem. *Journal of the ACM*, 35(4), 921–940.
 CG97: Cherkassky, B. V. & Goldberg, A. V. (1997). On implementing the push-relabel method for the maximum flow problem. *Algorithmica*, 19(4), 390–410.
 DN97: Dietrich, C. R. & Newsam, G. N. (1997). Fast and exact simulation of stationary Gaussian processes through circulant embedding of the covariance matrix. *SIAM Journal on Scientific Computing*, 18(4), 1088–1107.
+M325: McGill University, MIME 325 *Mineral Industry Economics* (Winter 2025): lecture 5, commodity prices, forecasting and simulation (random walk, Wiener process, geometric Brownian motion, mean reversion and its parameter estimation by regression).
+BS01: Blanco, C. & Soronow, D. (2001). Mean reverting processes: energy price processes used for derivatives pricing and risk management. *Commodities Now*, June 2001 (cited in MIME 325 lecture 5 for the regression).
 BM58: Box, G. E. P. & Muller, M. E. (1958). A note on the generation of random normal deviates. *The Annals of Mathematical Statistics*, 29(2), 610–611.
 CG11: Cullenbine, C., Wood, R. K. & Newman, A. (2011). A sliding time window heuristic for open pit mine block sequencing. *Optimization Letters*, 5(3), 365–377.
 DINIC70: Dinic, E. A. (1970). Algorithm for solution of a problem of maximum flow in networks with power estimation. *Soviet Mathematics Doklady*, 11, 1277–1280.

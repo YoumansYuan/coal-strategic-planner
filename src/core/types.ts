@@ -90,6 +90,11 @@ export interface Inputs {
   uncReal: number; // number of seam realisations
   uncSeed: number; // random seed (same seed = same realisations)
   uncMapReal: number; // realisations that also get their own LG run (Stage C probability map), 0 = off
+  uncSource: string; // 'geo' | 'price' | 'both': what varies between realisations
+  priceStart: number; // USD per clean t at year 0 (0 = the clean coal price)
+  priceMean: number; // USD per clean t, long-run mean (0 = the clean coal price)
+  priceSigma: number; // yearly shock of the log price (standard deviation)
+  priceHalfLife: number; // years for half of a price gap to the mean to close
   sigmaZ0: number; // m, HW elevation standard deviation at topo
   sigmaZ500: number; // m, HW elevation standard deviation at the reference depth
   sigmaT0: number; // fraction, seam thickness standard deviation at topo

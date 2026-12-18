@@ -11,6 +11,7 @@ import { shellColor, type AutoSummary, type LgSummary } from './PitPanel';
 import type { ShellSummary } from './ShellsPanel';
 import type { PbSummary } from './PushbacksPanel';
 import { PairBars, RiskBand, type OptOut, type RiskOut, type SipOut } from './OptimisePanel';
+const srcWord = (s?: string) => (s === 'price' ? 'coal price paths' : s === 'both' ? 'realisations (seams + coal price)' : 'seam realisations');
 
 /**
  * Printable report (tabloid, 17 × 11 in, landscape): what each step did to the pit, against the design pit shell.
@@ -138,7 +139,7 @@ function Summary({ r, date }: { r: ReportInput; date: string }) {
   const key: string[] = [];
   if (d && r.res) key.push(`The LG pit moves ${sgn((r.res.lg.bcm - d.bcm) / 1e6, 0)} Mbcm and takes ${sgn((r.res.lg.cleanT - d.cleanT) / 1e6)} Mt clean coal against the design pit shell (value ${sgn((r.res.lg.value - d.value) / 1e6, 0)} CAD M undiscounted).`);
   if (d && cmp) key.push(`The final pit (RF ${n1(cmp.rf, 2)}) shares ${n1((100 * cmp.rows.both.bcm) / Math.max(1, d.bcm), 1)}% of the design's TMM; it adds ${Mx(cmp.rows.finalOnly.bcm, 0)} Mbcm with ${Mx(cmp.rows.finalOnly.cleanT)} Mt clean coal the design leaves, and leaves ${Mx(cmp.rows.designOnly.bcm, 0)} Mbcm with ${Mx(cmp.rows.designOnly.cleanT)} Mt the design mines.`);
-  if (r.unc) { const lg = r.unc.pits[0]; key.push(`On ${r.unc.p.n} seam realisations the LG pit's clean coal P10 / P50 / P90 is ${n1((100 * (pct(lg.cleanT, 10) - lg.base.cleanT)) / lg.base.cleanT)} / ${n1((100 * (pct(lg.cleanT, 50) - lg.base.cleanT)) / lg.base.cleanT)} / ${n1((100 * (pct(lg.cleanT, 90) - lg.base.cleanT)) / lg.base.cleanT)}% from the base model (σ values are assumptions).`); }
+  if (r.unc) { const lg = r.unc.pits[0]; key.push(`On ${r.unc.p.n} ${srcWord(r.unc.source)} the LG pit's clean coal P10 / P50 / P90 is ${n1((100 * (pct(lg.cleanT, 10) - lg.base.cleanT)) / lg.base.cleanT)} / ${n1((100 * (pct(lg.cleanT, 50) - lg.base.cleanT)) / lg.base.cleanT)} / ${n1((100 * (pct(lg.cleanT, 90) - lg.base.cleanT)) / lg.base.cleanT)}% from the base model (σ values are assumptions).`); }
   if (sc) key.push(`Rule schedule: ${sc.lastMiningYear} years of mining, NPV ${n0(sc.npv / 1e6)} CAD M, ${Mx(sc.shortfall)} Mt clean short of the target${sc.shortYears.length ? ` (years ${sc.shortYears.join(', ')})` : ''}.`);
   if (o && r.opt) key.push(`The optimiser adds ${sgn((o.sched.npv - r.opt.rule.npv) / 1e6, 0)} CAD M of NPV on the base model${risk ? `, ${sgn((pct(risk.scheds[1].npv, 50) - pct(risk.scheds[0].npv, 50)) / 1e6, 0)} CAD M at P50 on the realisations` : ''}.`);
   if (c) key.push(`The stochastic (SIP) schedule is worth ${sgn((mean(c.scheds[2].npv) - mean(c.scheds[1].npv)) / 1e6, 0)} CAD M more than the optimised one on new realisations (average NPV).`);
@@ -151,7 +152,7 @@ function Summary({ r, date }: { r: ReportInput; date: string }) {
           <PitTable rows={rows} base={d} />
           <h2>What each step did to the value</h2>
           <table className="rt">
-            <thead><tr><th>Step</th><th>NPV, base model, CAD M</th><th>NPV, average over seam realisations</th><th></th></tr></thead>
+            <thead><tr><th>Step</th><th>NPV, base model, CAD M</th><th>NPV, average over the realisations</th><th></th></tr></thead>
             <tbody>
               {r.sh && fi >= 0 && nRow(`Final pit, nested-shell order (RF ${n1(r.sh.rfs[fi], 2)})`, r.sh.best[fi], null, 'upper estimate: mined shell by shell at the plant capacity, no TMM limit')}
               {r.sh && fi >= 0 && nRow('Final pit, whole-pit top-down', r.sh.worst[fi], null, 'lower estimate: bench by bench over the whole pit')}
@@ -281,15 +282,16 @@ function UncPage({ r }: { r: ReportInput }) {
   const d = (xs: number[], b: number, q: number) => `${sgn((100 * (pct(xs, q) - b)) / Math.max(1e-9, Math.abs(b)))}%`;
   return (
     <>
-      <Head title="3. Geological uncertainty (seam realisations)" sub={`${p.n} unconditional realisations (seed ${p.seed}): every seam moved up / down and made thicker / thinner; errors grow with depth below topo. The pit outlines stay fixed; only the coal inside them changes.`} />
+      <Head title={`3. Uncertainty (${srcWord(u.source)})`} sub={`${p.n} realisations (seed ${p.seed}): ${u.source === 'price' ? 'one coal price path each (mean-reverting log price); seams as modelled.' : `every seam moved up / down and made thicker / thinner (unconditional, errors grow with depth below topo)${u.source === 'both' ? ', plus one coal price path each' : ''}.`} The pit outlines stay fixed; only the coal inside them changes.`} />
       <div className="rgrid2">
         <div>
-          <h2>Assumptions (no geology numbers yet)</h2>
+          <h2>Assumptions (no geology or price-history numbers yet)</h2>
           <table className="rt">
             <tbody>
-              <tr><td>HW elevation σ</td><td>{p.sz0} m at topo → {p.sz1} m at {p.depth} m depth</td><td className="note">assumption: Low / Mid / High sensitivity presets</td></tr>
+              {u.price && <tr><td>Coal price paths</td><td>{n0(u.price.params.start)} → mean {n0(u.price.params.mean)} USD/t, volatility {u.price.params.sigma} / yr, half-life {u.price.params.halfLife} yr</td><td className="note">assumption: mean-reverting log price; average over the pit life P10 / P50 / P90 {n0(pct(u.price.avg, 10))} / {n0(pct(u.price.avg, 50))} / {n0(pct(u.price.avg, 90))} USD/t</td></tr>}
+              {u.source !== 'price' && <><tr><td>HW elevation σ</td><td>{p.sz0} m at topo → {p.sz1} m at {p.depth} m depth</td><td className="note">assumption: Low / Mid / High sensitivity presets</td></tr>
               <tr><td>Thickness σ</td><td>{n0(p.st0 * 100)}% → {n0(p.st1 * 100)}%</td><td className="note">assumption</td></tr>
-              <tr><td>Variogram ranges</td><td>{p.rS} m along strike, {p.rD} m along dip</td><td className="note">assumption from GSC 88-21 hole spacing</td></tr>
+              <tr><td>Variogram ranges</td><td>{p.rS} m along strike, {p.rD} m along dip</td><td className="note">assumption from GSC 88-21 hole spacing</td></tr></>}
             </tbody>
           </table>
           <h2>Fixed pits on the realisations</h2>
@@ -317,7 +319,7 @@ function UncPage({ r }: { r: ReportInput }) {
               <p className="note">Each dot is one realisation; bar = P10 to P90, tick = P50; 0 = the seam model as loaded.</p>
             </>;
           })()}
-          <p className="note">Stage B (expected-value LG pit) vs the base LG pit: in both {Mx(u.stageB.both.bcm, 0)} Mbcm; Stage B only {Mx(u.stageB.bOnly.bcm, 0)} Mbcm ({Mx(u.stageB.bOnly.cleanT)} Mt clean); LG only {Mx(u.stageB.lgOnly.bcm, 0)} Mbcm ({Mx(u.stageB.lgOnly.cleanT)} Mt clean).</p>
+          {u.stageB && <p className="note">Stage B (expected-value LG pit) vs the base LG pit: in both {Mx(u.stageB.both.bcm, 0)} Mbcm; Stage B only {Mx(u.stageB.bOnly.bcm, 0)} Mbcm ({Mx(u.stageB.bOnly.cleanT)} Mt clean); LG only {Mx(u.stageB.lgOnly.bcm, 0)} Mbcm ({Mx(u.stageB.lgOnly.cleanT)} Mt clean).</p>}
         </div>
         <div>
           {u.stageC && r.res ? <>
@@ -450,7 +452,7 @@ function RiskPage({ r }: { r: ReportInput }) {
   const hi = Math.max(...set.scheds.flatMap((x) => x.years.map((y) => Math.max(y.p90, y.target, y.base))));
   return (
     <>
-      <Head title={title} sub={`Each schedule's digging is fixed and replayed on ${set.n} seam realisations${c ? ' (new ones: not used to build the SIP)' : ' (the Uncertainty tab ones)'}; the plant takes what the stockpile holds, up to the target. σ values are assumptions until geology gives numbers.${sip ? ' SIP: one digging plan chosen for all realisations at once, each with its own stockpile.' : ''}`} />
+      <Head title={title} sub={`Each schedule's digging is fixed and replayed on ${set.n} ${srcWord(set.source)}${c ? ' (new ones: not used to build the SIP)' : ' (the Uncertainty tab ones)'}; the plant takes what the stockpile holds, up to the target. σ values are assumptions until geology gives numbers.${sip ? ' SIP: one digging plan chosen for all realisations at once, each with its own stockpile.' : ''}`} />
       <div className="rgrid2">
         <div>
           {set.scheds.map((x, i) => <RiskBand key={i} x={x} n={set.n} hi={hi} colour={cols[i] ?? LGC} />)}

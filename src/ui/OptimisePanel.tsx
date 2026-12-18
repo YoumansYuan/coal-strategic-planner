@@ -145,6 +145,8 @@ function Compare({ o, rule }: { o: OptResult; rule: ScheduleResult }) {
   );
 }
 
+const srcName = (s: string) => (s === 'price' ? 'coal price paths' : s === 'both' ? 'seams + coal price' : 'seam realisations');
+
 /** Risk check: the rule and optimised schedules (digging fixed) replayed on the Uncertainty tab's seam realisations. */
 function Risk({ risk, uncRun, uncStale, optStale, busy, run }: { risk: RiskOut | null; uncRun: boolean; uncStale: boolean; optStale: boolean; busy: string | null; run: () => void }) {
   const r = risk && 'res' in risk ? risk.res : null;
@@ -156,7 +158,7 @@ function Risk({ risk, uncRun, uncStale, optStale, busy, run }: { risk: RiskOut |
   return (
     <div className="card">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <h3 style={{ margin: 0 }}>Risk check on the seam realisations</h3>
+        <h3 style={{ margin: 0 }}>Risk check on the Uncertainty tab's realisations{r ? ` (${srcName(r.source)})` : ''}</h3>
         <span style={{ flex: 1 }} />
         {!uncRun && <span className="muted">Run the Uncertainty tab first: the check uses its realisations</span>}
         {uncRun && uncStale && <span style={{ color: 'var(--bad)' }}>Uncertainty inputs changed since its run: rerun it there first</span>}
@@ -164,9 +166,9 @@ function Risk({ risk, uncRun, uncStale, optStale, busy, run }: { risk: RiskOut |
         <button className="btn" onClick={run} disabled={!!busy || !uncRun}>Run risk check</button>
       </div>
       <p className="muted" style={{ fontSize: 13 }}>
-        Both schedules keep their digging (what is mined each year is fixed); only the coal in the blocks changes, one seam realisation at a time
-        (the Uncertainty tab's realisations: same σ, ranges and seed). Each realisation goes through the same stockpile and plant (plant takes the year's target from the stockpile when it can).
-        Shows how much each schedule's coal to the plant and NPV move with the geology. A few seconds.
+        Both schedules keep their digging (what is mined each year is fixed); only the coal in the blocks (seam realisation) and / or the coal price of each year (price path) changes,
+        one realisation at a time, as chosen on the Uncertainty tab (same σ, ranges, price inputs and seed). Each realisation goes through the same stockpile and plant (plant takes the year's target from the stockpile when it can).
+        Shows how much each schedule's coal to the plant and NPV move with the geology and / or the price. A few seconds.
       </p>
       <RunProgress job="risk" />
       {risk && 'none' in risk && <p style={{ color: 'var(--bad)' }}>{risk.none}</p>}
@@ -220,7 +222,8 @@ function Sip({ sip, inp, uncRun, uncStale, optStale, busy, run, P, site }: { sip
         One digging plan (what each bench mines each year) for <b>all</b> the Uncertainty tab's realisations at once: each realisation has its own stockpile, plant feed and shortfall,
         and the plan maximises the average NPV minus the average shortfall penalty ({inp.optPenalty} × coal margin per clean t{inp.sipRiskDisc > 0 ? `, divided by ${n1(1 + inp.sipRiskDisc, 2)}^year (geological risk discount)` : ''}).
         Same rules, TMM limit and time windows as the optimiser, starting from the rule schedule; at most {inp.sipTime} s (about 2 minutes on the real model at 40 m).
-        To be fair, all three schedules are then checked on <b>as many new realisations</b> (same σ, ranges and seed, not used by the SIP).
+        With price paths, each realisation's coal is also sold at its own price of each year (the shortfall penalty stays at the base margin).
+        To be fair, all three schedules are then checked on <b>as many new realisations</b> (same σ, ranges, price inputs and seed, not used by the SIP).
       </p>
       <RunProgress job="sip" />
       {sip && 'none' in sip && <p style={{ color: 'var(--bad)' }}>{sip.none}</p>}

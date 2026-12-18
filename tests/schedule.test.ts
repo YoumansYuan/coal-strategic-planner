@@ -169,6 +169,13 @@ describe('yearly schedule', () => {
     expect(less.minedClean / tot.clean).toBeCloseTo(0.8, 6);
     less.feed.forEach((f, y) => expect(f).toBeLessThanOrEqual((base.feed[y] ?? 0) + 1));
     expect(less.shortfall).toBeGreaterThanOrEqual(base.shortfall);
+    // price path: a multiplier of 1 changes nothing; 1.2 adds 20% of the discounted revenue of the coal fed
+    const H = base.feed.length, revT = i2.priceUsd * i2.fx;
+    const same = replay(prep, r.bm.coalBcm, cum, tg, i2.discountRate, i2.fixedCost * 1e6, { mult: new Float64Array(H).fill(1), revT });
+    expect(same.npv).toBeCloseTo(base.npv, 4);
+    const up = replay(prep, r.bm.coalBcm, cum, tg, i2.discountRate, i2.fixedCost * 1e6, { mult: new Float64Array(H).fill(1.2), revT });
+    const dRev = base.feed.reduce((a, f, y) => a + (0.2 * f * revT) / Math.pow(1 + i2.discountRate, y + 1), 0);
+    expect((up.npv - base.npv) / dRev).toBeCloseTo(1, 8);
   });
   it('stochastic schedule (SIP): one plan for all scenarios, whole pit mined, BCM cap kept, at least as good as the rule schedule on them', async () => {
     const h = await (highsLoader as unknown as () => Promise<unknown>)();

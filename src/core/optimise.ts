@@ -48,7 +48,8 @@ export type LpSolve = (lp: string, opts: Record<string, unknown>, start?: Map<st
  * stage); stockpile, plant feed and shortfall are per scenario (second stage). `riskDisc` discounts the shortfall
  * penalty by year (geological risk discounting): later years are penalised less, so uncertain coal moves later.
  */
-export interface SipScenarios { clean: ArrayLike<number>[]; dug: ArrayLike<number>[]; riskDisc: number }
+/** `mult`: revenue multiplier per scenario and year (index y-1) when the coal price varies too */
+export interface SipScenarios { clean: ArrayLike<number>[]; dug: ArrayLike<number>[]; riskDisc: number; mult?: ArrayLike<number>[] }
 
 export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: number, rule: ScheduleResult, solve: LpSolve, timeLimit = 60, sip?: SipScenarios): OptResult {
   const t0 = performance.now();
@@ -62,6 +63,7 @@ export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
   let cl = 0, mv = 0, rom = 0, rev = 0, proc = 0, sell = 0;
   for (const { u } of flat) { cl += u.clean; mv += u.rev - u.proc - u.sell; rom += u.rom; rev += u.rev; proc += u.proc; sell += u.sell; }
   const margin = cl > 0 ? mv / cl : 0; // CAD per clean t
+  const revPerClean = cl > 0 ? rev / cl : 0; // CAD revenue per clean t at the base price
   let spread = 0;
   for (const { u } of flat) if (u.clean > 1e3) spread = Math.max(spread, Math.abs((u.rev - u.proc - u.sell) / u.clean - margin) / Math.max(1e-9, Math.abs(margin)));
   const penMult = Math.max(0, inp.optPenalty ?? 1);
@@ -93,7 +95,8 @@ export function runOptimise(r: LgResult, inp: Inputs, phaseOf: Uint8Array, nP: n
     for (let y = 1; y <= H; y++) obj.push(term(-c * d(y) + (y < H ? c * d(y + 1) : 0), X(i, y)));
   }
   for (let y = 1; y <= H; y++) for (const k of sc) {
-    obj.push(term(wS * margin * d(y), vn('f', k, y))); // margin per t x feed (Mt) = M CAD
+    const mk = S && sip!.mult ? margin + (sip!.mult[k][Math.min(y, sip!.mult[k].length) - 1] - 1) * revPerClean : margin;
+    obj.push(term(wS * mk * d(y), vn('f', k, y))); // margin per t x feed (Mt) = M CAD
     // penalties are not discounted by the interest rate: a short year late in the life counts as much as an early one
     // (SIP: optionally by the geological risk discount rate)
     obj.push(term(-wS * penAt(y), vn('s', k, y)));

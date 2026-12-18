@@ -4,6 +4,7 @@ import type { Grid, Inputs } from '../core/types';
 import type { PitLimit } from '../core/limit';
 import { pct, type UncResult } from '../core/stochastic';
 import { SIGMA_PRESETS } from '../core/inputs';
+import { fitPrice, priceParams, stationarySd, uncSource, usesGeo, usesPrice } from '../core/price';
 
 type Msg = { type: string; [k: string]: unknown };
 const n0 = (x: number) => (Number.isFinite(x) ? Math.round(x).toLocaleString() : '–');
@@ -17,39 +18,53 @@ export function UncertaintyPanel({ res, inp, setInp, uInp, stale, run, busy, run
   const preset = SIGMA_PRESETS.find((p) => p.z0 === inp.sigmaZ0 && p.z500 === inp.sigmaZ500);
   const set = (o: Partial<Inputs>) => setInp({ ...inp, ...o });
   const k = uInp ?? inp;
+  const src = uncSource(inp);
+  const ksrc = uncSource(k);
+  const kp = priceParams(k);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="card">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <h2 style={{ margin: 0, flex: 1 }}>Geological uncertainty (seam realisations)</h2>
+          <h2 style={{ margin: 0, flex: 1 }}>Uncertainty: geology and coal price</h2>
           {stale && res && <span className="muted">Inputs changed since this run</span>}
           {!busy && runInfo && <span className="muted">{runInfo}</span>}
           <button className="btn" onClick={run} disabled={!!busy}>Run uncertainty</button>
         </div>
         <div style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap', marginTop: 10, fontSize: 13 }}>
-          <span>HW elevation σ&nbsp;
+          <span>What is uncertain&nbsp;
+            <span className="seg">
+              {([['geo', 'Geology'], ['price', 'Coal price'], ['both', 'Geology + price']] as const).map(([v, l]) => <button key={v} className={src === v ? 'on' : ''} onClick={() => set({ uncSource: v })}>{l}</button>)}
+            </span>
+          </span>
+          {usesGeo(src) && <span>HW elevation σ&nbsp;
             <span className="seg">
               {SIGMA_PRESETS.map((p) => <button key={p.name} className={preset === p ? 'on' : ''} onClick={() => set({ sigmaZ0: p.z0, sigmaZ500: p.z500 })} title={`${p.z0} m at topo, ${p.z500} m at ${inp.sigmaDepth} m depth`}>{p.name} ({p.z0} → {p.z500} m)</button>)}
             </span>
             {!preset && <span className="muted"> custom: {inp.sigmaZ0} → {inp.sigmaZ500} m</span>}
-          </span>
+          </span>}
+          {usesPrice(src) && <span>Price volatility <input type="number" step={0.05} min={0} value={inp.priceSigma} onChange={(e) => set({ priceSigma: Math.max(0, Number(e.target.value) || 0) })} style={{ width: 60 }} /> / yr · half-life <input type="number" step={0.5} min={0.1} value={inp.priceHalfLife} onChange={(e) => set({ priceHalfLife: Math.max(0.1, Number(e.target.value) || 0.1) })} style={{ width: 50 }} /> yr</span>}
           <label>Realisations <input type="number" min={1} value={inp.uncReal} onChange={(e) => set({ uncReal: Math.max(1, Number(e.target.value) || 1) })} style={{ width: 60 }} /></label>
-          <label title="Stage C: each of the first N realisations gets its own LG run, for the probability that a column is mined">Probability map: LG runs <input type="number" min={0} value={inp.uncMapReal} onChange={(e) => set({ uncMapReal: Math.max(0, Number(e.target.value) || 0) })} style={{ width: 60 }} /> <span className="muted">(0 = off)</span></label>
+          {usesGeo(src) && <label title="Stage C: each of the first N realisations gets its own LG run, for the probability that a column is mined">Probability map: LG runs <input type="number" min={0} value={inp.uncMapReal} onChange={(e) => set({ uncMapReal: Math.max(0, Number(e.target.value) || 0) })} style={{ width: 60 }} /> <span className="muted">(0 = off)</span></label>}
         </div>
         <p className="muted" style={{ marginBottom: 0 }}>
           Every seam is moved up or down (one HW elevation error per column, the same field for all seams) and made thicker or thinner (one thickness error field per seam).
           The errors grow with depth below topo, because the holes are collared on topo. <b>Stage A</b>: the LG pit, the design pit and every nested shell are kept as they are and valued on each realisation.
           <b> Stage B</b>: one LG run on the expected block value (average over the realisations). <b>Stage C</b> (optional): one LG run per realisation, for the chance that each column is mined.
-          Runs the LG pit and the nested shells first if the inputs changed. Other σ and range inputs are on the Inputs tab.
+          <b> Coal price</b>: each realisation is one yearly price path (the log price is pulled back to a long-run mean, plus a random shock each year); the pits and shells are valued with the price of the year each block is mined. The pits themselves do not move with the price (LG uses the base price). With <b>Geology + price</b>, realisation k has seam realisation k and price path k.
+          Runs the LG pit and the nested shells first if the inputs changed. Other σ, range and price inputs are on the Inputs tab.
         </p>
         {busy && <RunProgress job="unc" />}
       </div>
+
+      {usesPrice(src) && <PriceFit inp={inp} set={set} />}
 
       <div className="card">
         <h2>Assumptions in this run</h2>
         <table className="t" style={{ fontSize: 12.5 }}>
           <thead><tr><th>Input</th><th>Value</th><th style={{ textAlign: 'left' }}>Where it comes from</th></tr></thead>
           <tbody>
+            <tr><td>What is uncertain</td><td>{ksrc === 'geo' ? 'Geology (seams)' : ksrc === 'price' ? 'Coal price' : 'Geology + coal price'}</td><td className="note">Uncertainty tab, schedule risk check and stochastic schedule all use this.</td></tr>
+            {usesPrice(ksrc) && <tr><td>Coal price paths</td><td>start {n0(kp.start)} → long-run mean {n0(kp.mean)} USD/t, volatility {n1(kp.sigma, 2)} / yr, half-life {n1(kp.halfLife, 1)} yr (long-run spread ±{n0(100 * stationarySd(kp))}% of the log price, 1σ); FX fixed at {k.fx}</td><td className="note"><b>Assumption</b>: mean-reverting log price (MIME325 price simulation). Volatility and half-life are not fitted to price history yet. Same seed = same paths.</td></tr>}
             <tr><td>HW elevation σ</td><td>{k.sigmaZ0} m at topo → {k.sigmaZ500} m at {k.sigmaDepth} m depth</td><td className="note"><b>Assumption</b>, no geology data yet. Presets Low / Mid / High agreed as a sensitivity range; ask geology for real numbers.</td></tr>
             <tr><td>Thickness σ</td><td>{n1(k.sigmaT0 * 100, 0)}% at topo → {n1(k.sigmaT500 * 100, 0)}% at {k.sigmaDepth} m</td><td className="note"><b>Assumption</b>, local error per column (no thickness data yet). GSC 88-21's ±10 / 20 / 50% are for whole resource quantities, not local errors; see the check below the results.</td></tr>
             <tr><td>Variogram</td><td>spherical, range {k.rangeStrike} m along strike, {k.rangeDip} m along dip</td><td className="note"><b>Assumption</b> from the GSC 88-21 complex geology hole spacing (Table 5: 100 to 400 m along section, 150 to 600 m between sections). Strike {res ? `${n1(res.strikeAz, 0)}°` : '–'} from the mean dip direction of the model{res ? ` (consistency ${n1(res.dipR, 2)}, 1 = all columns dip the same way)` : ''}.</td></tr>
@@ -70,10 +85,12 @@ function Results({ res, k, grid, limit, ask, subscribe, busy, finalRf }: { final
     <><td>{f(base)}</td><td>{f(pct(xs, 10))}</td><td>{f(pct(xs, 50))}</td><td>{f(pct(xs, 90))}</td></>
   );
   const sb = res.stageB;
+  const what = res.source === 'geo' ? 'seam realisations' : res.source === 'price' ? 'coal price paths' : 'realisations (seams + price)';
   return (
     <>
+      {res.price && <PriceCard res={res} />}
       <div className="card">
-        <h2>Fixed pits on {res.p.n} realisations</h2>
+        <h2>Fixed pits on {res.p.n} {what}</h2>
         <div style={{ overflowX: 'auto' }}><table className="t">
           <thead>
             <tr><th rowSpan={2}>Pit</th><th rowSpan={2}>TMM Mbcm</th><th colSpan={4} style={{ textAlign: 'center' }}>Clean coal Mt</th><th colSpan={4} style={{ textAlign: 'center' }}>Value CAD M (undiscounted)</th><th colSpan={4} style={{ textAlign: 'center' }}>NPV CAD M, bench by bench (whole-pit top-down order)</th></tr>
@@ -87,17 +104,17 @@ function Results({ res, k, grid, limit, ask, subscribe, busy, finalRf }: { final
         </table></div>
         <p className="muted" style={{ marginBottom: 0 }}>
           {finalRf < 1 && !res.pits.some((x) => x.name.startsWith('Final pit')) && <><b>The final pit (RF {finalRf}) is not one of the shells of this run</b> (set the shell RF step so it lands on it), so it has no row here. </>}
-          The pit outline stays the same; only the coal inside it changes. Base model = the seam model as loaded (the numbers on the other tabs). P10 = 10% of the realisations are below this value, P50 = median, P90 = 90% below
+          The pit outline stays the same; only {res.source === 'geo' ? 'the coal inside it changes' : res.source === 'price' ? 'the price of each year changes' : 'the coal inside it and the price of each year change'}. Base model = the seam model as loaded (the numbers on the other tabs). P10 = 10% of the realisations are below this value, P50 = median, P90 = 90% below
           (linear interpolation between the sorted realisations). NPV on the same clean coal clock as the nested shells ({k.plantCapacity} Mt clean / yr, {(k.discountRate * 100).toFixed(1)}%).
-          Run time: realisations {n1((t.fields + t.coal) / 1000, 1)} s, valuing {n1(t.eval / 1000, 1)} s, Stage B LG {n1(t.stageB / 1000, 1)} s{res.stageC ? `, Stage C ${n1(t.stageC / 1000, 0)} s` : ''}.
+          Run time: realisations {n1((t.fields + t.coal) / 1000, 1)} s, valuing {n1(t.eval / 1000, 1)} s{sb ? `, Stage B LG ${n1(t.stageB / 1000, 1)} s` : ''}{res.stageC ? `, Stage C ${n1(t.stageC / 1000, 0)} s` : ''}.
         </p>
       </div>
 
-      <GscCheck res={res} />
+      {res.source !== 'price' && <GscCheck res={res} />}
 
       {res.shells && <ShellBands res={res} finalRf={finalRf} />}
 
-      <div className="card">
+      {sb && <div className="card">
         <h2>Stage B: LG on the expected block value</h2>
         <table className="t" style={{ maxWidth: 640 }}>
           <thead><tr><th>Blocks</th><th>TMM Mbcm</th><th>Clean Mt (base model)</th></tr></thead>
@@ -110,9 +127,9 @@ function Results({ res, k, grid, limit, ask, subscribe, busy, finalRf }: { final
         <p className="muted" style={{ marginBottom: 0 }}>
           Block value is linear in the block's coal, so the expected block value is the value of the average coal over the {res.p.n} realisations. Total coal of the whole model, average realisation ÷ base model: {n1(sb.meanCoalRatio * 100, 2)}%.
         </p>
-      </div>
+      </div>}
 
-      {grid && <RealView res={res} grid={grid} limit={limit} ask={ask} subscribe={subscribe} busy={busy} />}
+      {grid && res.source !== 'price' && <RealView res={res} grid={grid} limit={limit} ask={ask} subscribe={subscribe} busy={busy} />}
       {grid && res.stageC && <ProbCard res={res} grid={grid} limit={limit} />}
     </>
   );
@@ -387,6 +404,101 @@ function GscCheck({ res }: { res: UncResult }) {
         Those are errors of whole resource estimates, not of one column. Local errors that are not correlated over long distances largely cancel over a deposit, so the total spread here is much smaller than the local σ.
         If the seam model is mostly indicated or inferred, a total spread this small means the σ or the ranges are probably too small (or structure, which is not simulated, carries most of the risk). Ask geology which category the model is.
       </p>
+    </div>
+  );
+}
+
+/** Price paths by year: P10-P90 band, P50 and the expected price. */
+function PriceCard({ res }: { res: UncResult }) {
+  const pr = res.price!;
+  const ys = pr.years;
+  const W = 760, H = 260, L = 56, R = 14, T = 26, B = 34;
+  const all = ys.flatMap((y) => [y.p10, y.p90, y.expected]);
+  let lo = Math.min(...all, pr.params.base), hi = Math.max(...all, pr.params.base);
+  const raw = (hi - lo) / 4 || 1, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((m) => m >= raw)!;
+  lo = Math.max(0, Math.floor(lo / step) * step); hi = Math.ceil(hi / step) * step;
+  const X = (i: number) => L + (ys.length <= 1 ? 0.5 : i / (ys.length - 1)) * (W - L - R);
+  const Y = (v: number) => T + ((hi - v) * (H - T - B)) / (hi - lo);
+  const ticks: number[] = [];
+  for (let v = lo; v <= hi + 1e-9; v += step) ticks.push(v);
+  const line = (f: (y: typeof ys[number]) => number) => ys.map((y, i) => `${X(i)},${Y(f(y))}`).join(' ');
+  const [hv, setHv] = useState<number | null>(null);
+  const cw = (W - L - R) / Math.max(1, ys.length - 1);
+  return (
+    <div className="card">
+      <h2>Coal price paths ({res.p.n})</h2>
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', maxWidth: W, font: '11px system-ui' }} onMouseLeave={() => setHv(null)}>
+        <text x={L} y={14} fontWeight={650} fill="#222" fontSize={12.5}>Clean coal price, USD/t</text>
+        {ticks.map((v, i) => <g key={i}><line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke="#e6e2da" /><text x={L - 6} y={Y(v) + 4} textAnchor="end" fill="#666">{n0(v)}</text></g>)}
+        {ys.map((y, i) => i % Math.max(1, Math.ceil(ys.length / 15)) === 0 && <text key={i} x={X(i)} y={H - B + 14} textAnchor="middle" fill="#666">{y.year}</text>)}
+        <text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" fill="#666">Year</text>
+        <polygon points={`${line((y) => y.p90)} ${ys.map((y, i) => `${X(i)},${Y(y.p10)}`).reverse().join(' ')}`} fill="#257de0" opacity={0.22} />
+        <line x1={L} x2={W - R} y1={Y(pr.params.base)} y2={Y(pr.params.base)} stroke="#f47230" strokeWidth={2} />
+        <polyline points={line((y) => y.expected)} fill="none" stroke="#555" strokeWidth={1.5} strokeDasharray="5 4" />
+        <polyline points={line((y) => y.p50)} fill="none" stroke="#257de0" strokeWidth={2} />
+        {hv !== null && <line x1={X(hv)} x2={X(hv)} y1={T} y2={H - B} stroke="#888" strokeDasharray="3 3" />}
+        {ys.map((_, i) => <rect key={i} x={X(i) - cw / 2} y={T} width={cw} height={H - T - B} fill="transparent" onMouseEnter={() => setHv(i)} />)}
+        {hv !== null && (() => {
+          const y = ys[hv];
+          const lines = [`Year ${y.year}`, `P90 ${n0(y.p90)}`, `P50 ${n0(y.p50)}`, `P10 ${n0(y.p10)}`, `Expected ${n0(y.expected)}`];
+          const bx = X(hv) > W / 2 ? X(hv) - 130 : X(hv) + 10;
+          return <g pointerEvents="none"><rect x={bx} y={T + 4} width={120} height={14 * lines.length + 8} rx={4} fill="#fff" stroke="#ccc" />{lines.map((l, i) => <text key={i} x={bx + 8} y={T + 18 + i * 14} fill="#222" fontWeight={i === 0 ? 650 : 400}>{l}</text>)}</g>;
+        })()}
+      </svg>
+      <div className="legend">
+        <span><i style={{ background: '#257de0', opacity: 0.22 }} />P10 to P90 of the paths</span>
+        <span><i style={{ background: '#257de0' }} />P50</span>
+        <span><i style={{ background: '#555' }} />expected price (start → long-run mean)</span>
+        <span><i style={{ background: '#f47230' }} />base price used by LG and the other tabs</span>
+      </div>
+      <p className="muted" style={{ marginBottom: 0 }}>
+        Average price over the LG pit life, P10 / P50 / P90 of the paths: {n0(pct(pr.avg, 10))} / {n0(pct(pr.avg, 50))} / {n0(pct(pr.avg, 90))} USD/t (base {n0(pr.params.base)}).
+        The log price moves halfway back every {n1(pr.params.halfLife, 1)} years, plus a shock of {n1(pr.params.sigma, 2)} (1σ) each year; in the long run it spreads ±{n0(100 * pr.sdLong)}% (1σ of the log price) and the expected price is the long-run mean, {n0(pr.params.mean)} USD/t. The median (P50) sits a little below the expected price because a price can rise further than it can fall.
+      </p>
+    </div>
+  );
+}
+
+/** Paste a yearly price history, fit the mean-reverting model (MIME325 regression) and use its volatility and half-life. */
+function PriceFit({ inp, set }: { inp: Inputs; set: (o: Partial<Inputs>) => void }) {
+  const [text, setText] = useState('');
+  const nums = useMemo(() => (text.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number), [text]);
+  // "2015 102.5" pairs: keep the price of each line (the last number on it)
+  const prices = useMemo(() => {
+    const lines = text.split(/\n/).map((l) => (l.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number)).filter((x) => x.length);
+    return lines.every((l) => l.length >= 2) ? lines.map((l) => l[l.length - 1]) : nums;
+  }, [text, nums]);
+  const f = useMemo(() => fitPrice(prices), [prices]);
+  return (
+    <div className="card">
+      <h2>Fit the price model to a price history (optional)</h2>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Paste one price per year, oldest first (a "year price" pair per line also works), e.g. yearly averages of the premium hard coking coal benchmark from a public source.
+        The change of the log price is regressed on the previous log price (MIME325, Blanco &amp; Soronow): slope → half-life, intercept → long-run mean, standard error → volatility.
+        Nothing is changed until you press Use.
+      </p>
+      <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} style={{ width: 260, font: '12px ui-monospace, monospace' }} placeholder={'2015 102\n2016 143\n…'} />
+        <div style={{ fontSize: 13 }}>
+          {prices.length > 0 && <div>{prices.length} prices read</div>}
+          {prices.length >= 4 && !f && <div style={{ color: 'var(--bad)' }}>No pull back to a mean in these prices (or too few): keep the inputs as they are.</div>}
+          {f && <>
+            <table className="t" style={{ fontSize: 12.5 }}>
+              <tbody>
+                <tr><td>Volatility (yearly shock)</td><td>{n1(f.sigma, 2)}</td><td className="muted">now {n1(inp.priceSigma, 2)}</td></tr>
+                <tr><td>Half-life</td><td>{n1(f.halfLife, 1)} yr</td><td className="muted">now {n1(inp.priceHalfLife, 1)}</td></tr>
+                <tr><td>Long-run mean of the history</td><td>{n0(f.mean)} USD/t</td><td className="muted">now {inp.priceMean > 0 ? n0(inp.priceMean) : `= clean coal price (${n0(inp.priceUsd)})`}</td></tr>
+              </tbody>
+            </table>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <button className="btn" onClick={() => set({ priceSigma: Math.round(f.sigma * 1000) / 1000, priceHalfLife: Math.round(f.halfLife * 100) / 100 })}>Use volatility + half-life</button>
+              <button className="btn ghost" onClick={() => set({ priceSigma: Math.round(f.sigma * 1000) / 1000, priceHalfLife: Math.round(f.halfLife * 100) / 100, priceMean: Math.round(f.mean) })}>Use all three</button>
+            </div>
+            <p className="note" style={{ marginBottom: 0 }}>{f.n} years is a short history: the half-life in particular is uncertain. Nominal prices; the long-run mean of the past is not a forecast.</p>
+          </>}
+        </div>
+      </div>
     </div>
   );
 }

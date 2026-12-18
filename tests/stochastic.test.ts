@@ -113,7 +113,7 @@ describe('seam realisations', () => {
     for (const x of lg.value) expect(x).toBeCloseTo(lg.base.value, 2);
     u.shells!.base.best.forEach((b, s) => expect(b).toBeCloseTo(sh.best[s], 2));
     u.shells!.base.worst.forEach((w, s) => expect(w).toBeCloseTo(sh.worst[s], 2));
-    expect(u.stageB.bOnly.bcm + u.stageB.lgOnly.bcm).toBe(0);
+    expect(u.stageB!.bOnly.bcm + u.stageB!.lgOnly.bcm).toBe(0);
     expect(u.stageC!.value[0]).toBeCloseTo(r.lg.value, 2);
     for (const p of u.stageC!.prob) expect(p === 0 || p === 1).toBe(true);
     for (const f of u.stageC!.floorRange) expect(Number.isNaN(f) || f === 0).toBe(true);

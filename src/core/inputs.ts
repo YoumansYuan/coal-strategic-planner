@@ -51,6 +51,11 @@ export const DEFAULT_INPUTS: Inputs = {
   uncReal: 20,
   uncSeed: 1,
   uncMapReal: 0,
+  uncSource: 'geo',
+  priceStart: 0,
+  priceMean: 0,
+  priceSigma: 0.3,
+  priceHalfLife: 2,
   sigmaZ0: 1,
   sigmaZ500: 6,
   sigmaT0: 0.05,
@@ -79,7 +84,7 @@ export const DEFAULT_INPUTS: Inputs = {
   pbRfStep: 0.01,
 };
 
-export const UNC_KEYS: (keyof Inputs)[] = ['uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip'];
+export const UNC_KEYS: (keyof Inputs)[] = ['uncReal', 'uncSeed', 'uncMapReal', 'uncSource', 'priceStart', 'priceMean', 'priceSigma', 'priceHalfLife', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip'];
 
 /** HW elevation sigma presets (m at topo, m at the reference depth). Assumptions agreed with the user 2026-12-14, not measured. */
 export const SIGMA_PRESETS: { name: string; z0: number; z500: number }[] = [
@@ -89,7 +94,7 @@ export const SIGMA_PRESETS: { name: string; z0: number; z500: number }[] = [
 ];
 
 /** Inputs that only change the nested shells (step 2), not the LG pit, plus display-only ones. */
-export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'schedMode', 'schedTmm', 'schedLife', 'optPenalty', 'optTime', 'optWindow', 'sipTime', 'sipRiskDisc'];
+export const NOT_LG_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost', 'wasteDensity', 'uncReal', 'uncSeed', 'uncMapReal', 'uncSource', 'priceStart', 'priceMean', 'priceSigma', 'priceHalfLife', 'sigmaZ0', 'sigmaZ500', 'sigmaT0', 'sigmaT500', 'sigmaDepth', 'rangeStrike', 'rangeDip', 'nPushbacks', 'pbMinWidth', 'pbRfStep', 'pbFinalRf', 'schedRamp', 'schedBcmCap', 'schedLag', 'schedSink', 'schedMaxStock', 'schedMinStock', 'schedShortYears', 'schedMode', 'schedTmm', 'schedLife', 'optPenalty', 'optTime', 'optWindow', 'sipTime', 'sipRiskDisc'];
 export const SHELL_KEYS: (keyof Inputs)[] = ['rfMin', 'rfMax', 'rfStep', 'discountRate', 'plantCapacity', 'fixedCost'];
 export const PB_KEYS: (keyof Inputs)[] = ['rfMin', 'discountRate', 'plantCapacity', 'pbFinalRf', 'nPushbacks', 'pbMinWidth', 'pbRfStep'];
 /** inputs of the schedule only (changing them reruns the schedule, not the pushbacks) */
@@ -188,10 +193,15 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
     ],
   },
   {
-    title: 'Geological uncertainty (step 3)',
+    title: 'Uncertainty: geology and coal price (step 3)',
     fields: [
       { k: 'uncReal', label: 'Realisations', unit: 'count', min: 1, help: 'Number of seam realisations. More = steadier P10 / P90, slower (each one about 1 s).' },
       { k: 'uncSeed', label: 'Random seed', unit: '', help: 'Same seed = same realisations, so runs can be compared.' },
+      { k: 'uncSource', label: 'What is uncertain', options: [['geo', 'Geology (seams)'], ['price', 'Coal price'], ['both', 'Geology + coal price']], help: 'Geology: each realisation moves the seams (HW elevation, thickness). Coal price: each realisation is a price path (mean-reverting, inputs below), seams as modelled. Both: realisation k has seam realisation k and price path k. Used by the Uncertainty tab, the schedule risk check and the stochastic schedule.' },
+      { k: 'priceStart', label: 'Price at the start', unit: 'USD/t', step: 10, min: 0, help: 'Clean coal price at year 0 of the price paths. 0 = the clean coal price above.' },
+      { k: 'priceMean', label: 'Long-run mean price', unit: 'USD/t', step: 10, min: 0, help: 'The price the paths are pulled back to. 0 = the clean coal price above.' },
+      { k: 'priceSigma', label: 'Price volatility', unit: 'per year', step: 0.05, min: 0, help: 'Standard deviation of the yearly shock to the log price (0.3 ≈ ±30% in one year, 1σ). Assumption until fitted to price history.' },
+      { k: 'priceHalfLife', label: 'Price half-life', unit: 'years', step: 0.5, min: 0.1, help: 'Years for half of the gap between the price and the long-run mean to close (mean reversion speed). Assumption until fitted to price history.' },
       { k: 'uncMapReal', label: 'LG runs for the probability map', unit: 'count', min: 0, help: 'Stage C: this many realisations also get their own LG pit (one LG run each). 0 = off.' },
       { k: 'sigmaZ0', label: 'HW elevation σ at topo', unit: 'm', step: 0.5, help: 'Standard deviation of the seam HW elevation error right under topo. Assumption (no geology data yet); presets Low / Mid / High on the Uncertainty tab.' },
       { k: 'sigmaZ500', label: 'HW elevation σ at reference depth', unit: 'm', step: 0.5, help: 'Standard deviation of the HW elevation error at the reference depth. Grows linearly from the value at topo. Assumption.' },

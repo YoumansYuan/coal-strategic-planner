@@ -4,6 +4,7 @@ import type { LgResult } from './lg';
 import type { ScheduleResult } from './schedule';
 import { phaseUnits } from './schedule';
 import { fields, pct, realCoal, type UncContext } from './stochastic';
+import { priceMult, priceParams, uncSource, usesGeo, usesPrice, type UncSource } from './price';
 
 /**
  * Risk check of a fixed schedule (413 "risk analysis of a traditional design"): the digging of each year is kept
@@ -77,7 +78,11 @@ export function unitSums(prep: RiskPrep, coal: ArrayLike<number>): { clean: Floa
   return { clean, dug };
 }
 
-export function replay(prep: RiskPrep, coal: Float64Array, cum: number[][], targets: number[], rate: number, F: number): Replay {
+/**
+ * `price`: revenue multipliers by year (index y-1, P_y / base price) and the revenue per clean t at the base price;
+ * the coal fed in year y is then worth net + (r_y - 1) x revenue per clean t.
+ */
+export function replay(prep: RiskPrep, coal: Float64Array, cum: number[][], targets: number[], rate: number, F: number, price?: { mult: Float64Array; revT: number }): Replay {
   const { nU, net } = prep;
   const { clean: cleanU, dug: dugU } = unitSums(prep, coal);
   let lastY = 0; // last year any unit is still being mined
@@ -102,7 +107,8 @@ export function replay(prep: RiskPrep, coal: Float64Array, cum: number[][], targ
     if (isShort) { shortfall += T - take; shortYears++; }
     feed.push(take); short.push(isShort);
     peakStock = Math.max(peakStock, stock);
-    npv += (take * net - dug - F) / Math.pow(1 + rate, y);
+    const nt = price ? net + (price.mult[Math.min(y, price.mult.length) - 1] - 1) * price.revT : net;
+    npv += (take * nt - dug - F) / Math.pow(1 + rate, y);
   }
   return { npv, minedClean, shortfall, shortYears, peakStock, feed, short };
 }
@@ -125,7 +131,7 @@ export interface SchedRiskOne {
 }
 
 /** `offset`: first realisation used (0 = the Uncertainty tab's; n = as many new ones) */
-export interface SchedRiskResult { n: number; offset: number; scheds: SchedRiskOne[]; ms: number }
+export interface SchedRiskResult { n: number; offset: number; source: UncSource; scheds: SchedRiskOne[]; ms: number }
 
 export function runSchedRisk(
   ctx: UncContext, inp: Inputs, phaseOf: Uint8Array, nP: number,
@@ -137,12 +143,15 @@ export function runSchedRisk(
   const cums = scheds.map((x) => flatCum(prep, x.s));
   const tg = scheds.map((x) => x.s.years.map((y) => y.target));
   const F = inp.fixedCost * 1e6;
-  const run = (coal: Float64Array) => scheds.map((_, i) => replay(prep, coal, cums[i], tg[i], inp.discountRate, F));
-  const base = run(realCoal(ctx, null));
+  const src = uncSource(inp), pp = priceParams(inp), revT = inp.priceUsd * inp.fx;
+  const run = (coal: Float64Array, price?: { mult: Float64Array; revT: number }) => scheds.map((_, i) => replay(prep, coal, cums[i], tg[i], inp.discountRate, F, price));
+  const baseCoal = realCoal(ctx, null);
+  const base = run(baseCoal);
   const reals: Replay[][] = [];
   for (let k = 0; k < n; k++) {
     progress?.(`Schedule risk: realisation ${k + 1} of ${n}`, k / n);
-    reals.push(run(realCoal(ctx, fields(ctx, k + offset))));
+    const coal = usesGeo(src) ? realCoal(ctx, fields(ctx, k + offset)) : baseCoal;
+    reals.push(run(coal, usesPrice(src) ? { mult: priceMult(pp, ctx.p.seed, k + offset, 400), revT } : undefined));
   }
   const out = scheds.map((x, i) => {
     const rs = reals.map((rr) => rr[i]);
@@ -160,5 +169,5 @@ export function runSchedRisk(
       shortYears: rs.map((r) => r.shortYears), peakStock: rs.map((r) => r.peakStock), years,
     };
   });
-  return { n, offset, scheds: out, ms: performance.now() - t0 };
+  return { n, offset, source: src, scheds: out, ms: performance.now() - t0 };
 }

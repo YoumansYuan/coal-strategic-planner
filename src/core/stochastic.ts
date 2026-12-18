@@ -2,6 +2,7 @@ import type { Inputs } from './types';
 import { blockValue, plantDistance } from './blocks';
 import { solvePit, type LgResult } from './lg';
 import { fixedCostPv, type ShellResult } from './shells';
+import { priceMult, priceParams, pricePathMean, stationarySd, uncSource, usesGeo, usesPrice, type PriceParams, type UncSource } from './price';
 
 /*
  * Step 3: geological uncertainty (413 risk analysis).
@@ -292,17 +293,24 @@ export function valueParts(r: LgResult, inp: Inputs): { v0: Float64Array; dv: Fl
 const dfTable = (rate: number, n: number) => Float64Array.from({ length: n + 1 }, (_, y) => 1 / Math.pow(1 + rate, y));
 
 /** NPV of an order on the clean coal clock (same as orderNpv in shells.ts). */
-function npvOf(order: Int32Array, val: Float64Array, clean: Float64Array, capT: number, df: Float64Array, rate: number): { npv: number; cleanT: number; value: number } {
+function npvOf(order: Int32Array, val: Float64Array, clean: Float64Array, capT: number, df: Float64Array, rate: number, pm: PriceMod | null): { npv: number; cleanT: number; value: number } {
   let npv = 0, cum = 0, value = 0;
   for (let q = 0; q < order.length; q++) {
     const b = order[q];
     const y = Math.floor((cum + clean[b] / 2) / capT) + 1;
-    npv += val[b] * (y < df.length ? df[y] : 1 / Math.pow(1 + rate, y));
+    const v = pm ? val[b] + (pm.mult[Math.min(y, pm.mult.length) - 1] - 1) * clean[b] * pm.revT : val[b];
+    npv += v * (y < df.length ? df[y] : 1 / Math.pow(1 + rate, y));
     cum += clean[b];
-    value += val[b];
+    value += v;
   }
   return { npv, cleanT: cum, value };
 }
+
+/**
+ * Price path of one realisation: revenue multipliers by year (index y-1) and the base revenue per clean t (CAD).
+ * A block mined in year y is worth val + (r_y - 1) x clean t x revenue per clean t.
+ */
+interface PriceMod { mult: Float64Array; revT: number }
 
 /** Results of one fixed pit over the realisations. Arrays have one entry per realisation; `base` is the deterministic model. */
 export interface PitRisk {
@@ -313,6 +321,9 @@ export interface PitRisk {
 
 export interface UncResult {
   p: UncParams;
+  /** what varied between realisations, and the price paths (P10 / P50 / P90 USD per clean t by year) when price did */
+  source: UncSource;
+  price: { params: PriceParams; sdLong: number; years: { year: number; p10: number; p50: number; p90: number; expected: number }[]; avg: number[] } | null;
   strikeAz: number; dipR: number; clipped: number; field: { nx: number; ny: number; m1: number; m2: number };
   /** fixed pits: base LG, design (if any), expected-value LG (Stage B) */
   pits: PitRisk[];
@@ -321,7 +332,7 @@ export interface UncResult {
   /** clean coal of the whole model (every block), base model and each realisation */
   modelClean: { base: number; real: number[] };
   /** Stage B pit against the base LG pit (BCM, clean t, base model) */
-  stageB: { both: { bcm: number; cleanT: number }; bOnly: { bcm: number; cleanT: number }; lgOnly: { bcm: number; cleanT: number }; meanCoalRatio: number };
+  stageB: { both: { bcm: number; cleanT: number }; bOnly: { bcm: number; cleanT: number }; lgOnly: { bcm: number; cleanT: number }; meanCoalRatio: number } | null;
   /** Stage C: per column, share of realisations whose own LG pit mines it; per realisation optimal pit */
   stageC: { n: number; prob: Float32Array; floorRange: Float32Array; cleanT: number[]; value: number[]; bcm: number[] } | null;
   times: { context: number; fields: number; coal: number; eval: number; stageB: number; stageC: number; total: number };
@@ -349,6 +360,12 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
   const df = dfTable(rate, 400);
   const F = inp.fixedCost * 1e6;
   const tm = { context: performance.now() - T0, fields: 0, coal: 0, eval: 0, stageB: 0, stageC: 0, total: 0 };
+  const src = uncSource(inp);
+  const geo = usesGeo(src), withPrice = usesPrice(src);
+  const pp = priceParams(inp);
+  const revT = inp.priceUsd * inp.fx; // CAD revenue per clean t at the base price
+  const PH = 200; // years of price path (longer than any pit life here; later years repeat the last)
+  let pm: PriceMod | null = null;
 
   // mining orders (top bench first, then by column), fixed across realisations
   const benchOrder = (sel: (b: number) => boolean) => {
@@ -372,7 +389,7 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
   const val = new Float64Array(bm.n), clean = new Float64Array(bm.n);
   const setValues = (coal: Float64Array) => { for (let b = 0; b < bm.n; b++) { val[b] = v0[b] + coal[b] * dv[b]; clean[b] = coal[b] * kc; } };
   const evalPit = (o: Int32Array) => {
-    const x = npvOf(o, val, clean, capT, df, rate);
+    const x = npvOf(o, val, clean, capT, df, rate, pm);
     return { cleanT: x.cleanT, value: x.value - F * (x.cleanT / capT), npv: x.npv - fixedCostPv(F, x.cleanT / capT, rate) };
   };
   const evalShells = () => {
@@ -385,9 +402,10 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
       while (q < o.length && sOf[o[q]] === s) {
         const b = o[q++];
         const y = Math.floor((cum + clean[b] / 2) / capT) + 1;
-        npv += val[b] * (y < df.length ? df[y] : 1 / Math.pow(1 + rate, y));
+        const v = pm ? val[b] + (pm.mult[Math.min(y, PH) - 1] - 1) * clean[b] * revT : val[b];
+        npv += v * (y < df.length ? df[y] : 1 / Math.pow(1 + rate, y));
         cum += clean[b];
-        value += val[b];
+        value += v;
       }
       const L = cum / capT;
       cl[s] = cum; va[s] = value - F * L; best[s] = npv - fixedCostPv(F, L, rate);
@@ -399,7 +417,8 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
         const b = ob[k];
         if (sOf[b] > s) continue;
         const y = Math.floor((c2 + clean[b] / 2) / capT) + 1;
-        w += val[b] * (y < df.length ? df[y] : 1 / Math.pow(1 + rate, y));
+        const v = pm ? val[b] + (pm.mult[Math.min(y, PH) - 1] - 1) * clean[b] * revT : val[b];
+        w += v * (y < df.length ? df[y] : 1 / Math.pow(1 + rate, y));
         c2 += clean[b];
       }
       worst[s] = w - fixedCostPv(F, c2 / capT, rate);
@@ -424,17 +443,23 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
   for (let b = 0; b < bm.n; b++) baseSum += bm.coalBcm[b];
   const modelClean = { base: baseSum * kc, real: [] as number[] };
   const coals: Float32Array[] = []; // kept for the second pass (Stage B pit) and Stage C
+  const mults: Float64Array[] = [];
+  const doC = geo && mapN > 0;
   for (let k = 0; k < p.n; k++) {
-    progress?.(`Realisation ${k + 1} of ${p.n}`, (mapN > 0 ? 0.35 : 0.65) * k / p.n);
+    progress?.(`Realisation ${k + 1} of ${p.n}`, (doC ? 0.35 : geo ? 0.65 : 1) * k / p.n);
     let t = performance.now();
-    const f = fields(ctx, k);
-    tm.fields += performance.now() - t; t = performance.now();
-    const coal = realCoal(ctx, f);
-    tm.coal += performance.now() - t; t = performance.now();
+    let coal: Float64Array = bm.coalBcm;
+    if (geo) {
+      const f = fields(ctx, k);
+      tm.fields += performance.now() - t; t = performance.now();
+      coal = realCoal(ctx, f);
+      tm.coal += performance.now() - t; t = performance.now();
+    }
     let sum = 0;
     for (let b = 0; b < bm.n; b++) { meanCoal[b] += coal[b] / p.n; sum += coal[b]; }
     modelClean.real.push(sum * kc);
-    coals.push(Float32Array.from(coal));
+    if (geo) coals.push(Float32Array.from(coal));
+    if (withPrice) { const m = priceMult(pp, p.seed, k, PH); mults.push(m); pm = { mult: m, revT }; }
     setValues(coal);
     pits.forEach((pt, q) => {
       const e = evalPit(orders[q]);
@@ -447,39 +472,47 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
     tm.eval += performance.now() - t;
   }
 
-  // Stage B: LG on the expected block value (value is linear in coal, so E[value] = value of the mean coal)
-  progress?.('Stage B: LG on the expected block value', mapN > 0 ? 0.35 : 0.65);
+  // Stage B: LG on the expected block value (value is linear in coal, so E[value] = value of the mean coal). Only
+  // when the seams vary: the LG pit is undiscounted at the base price, so a price path alone does not move it.
+  pm = null;
   let t = performance.now();
-  setValues(meanCoal);
-  const sol = solvePit(bm, r.slopes, val, r.forbidden);
-  const bOrder = benchOrder((b) => !!sol.inPit[b]);
-  tm.stageB = performance.now() - t;
-  setValues(bm.coalBcm);
-  const baseB = evalPit(bOrder);
-  const pB: PitRisk = { name: 'Expected-value LG pit (Stage B)', base: { ...baseB, bcm: bcmOf(bOrder) }, cleanT: [], value: [], npv: [] };
-  t = performance.now();
-  for (let k = 0; k < p.n; k++) {
-    const cf = coals[k];
-    for (let b = 0; b < bm.n; b++) { val[b] = v0[b] + cf[b] * dv[b]; clean[b] = cf[b] * kc; }
-    const e = evalPit(bOrder);
-    pB.cleanT.push(e.cleanT); pB.value.push(e.value); pB.npv.push(e.npv);
-  }
-  tm.eval += performance.now() - t;
-  pits.push(pB);
+  let stageB: UncResult['stageB'] = null;
+  if (geo) {
+    progress?.('Stage B: LG on the expected block value', doC ? 0.35 : 0.65);
+    setValues(meanCoal);
+    const sol = solvePit(bm, r.slopes, val, r.forbidden);
+    const bOrder = benchOrder((b) => !!sol.inPit[b]);
+    tm.stageB = performance.now() - t;
+    setValues(bm.coalBcm);
+    const baseB = evalPit(bOrder);
+    const pB: PitRisk = { name: 'Expected-value LG pit (Stage B)', base: { ...baseB, bcm: bcmOf(bOrder) }, cleanT: [], value: [], npv: [] };
+    t = performance.now();
+    for (let k = 0; k < p.n; k++) {
+      const cf = coals[k];
+      for (let b = 0; b < bm.n; b++) { val[b] = v0[b] + cf[b] * dv[b]; clean[b] = cf[b] * kc; }
+      pm = withPrice ? { mult: mults[k], revT } : null;
+      const e = evalPit(bOrder);
+      pB.cleanT.push(e.cleanT); pB.value.push(e.value); pB.npv.push(e.npv);
+    }
+    pm = null;
+    tm.eval += performance.now() - t;
+    pits.push(pB);
 
-  const stageB = { both: { bcm: 0, cleanT: 0 }, bOnly: { bcm: 0, cleanT: 0 }, lgOnly: { bcm: 0, cleanT: 0 }, meanCoalRatio: 0 };
-  let mc = 0, bc = 0;
-  for (let b = 0; b < bm.n; b++) {
-    mc += meanCoal[b]; bc += bm.coalBcm[b];
-    const a = r.inLg[b], m = sol.inPit[b];
-    const x = a && m ? stageB.both : m ? stageB.bOnly : a ? stageB.lgOnly : null;
-    if (x) { x.bcm += bm.bcm[b]; x.cleanT += bm.coalBcm[b] * kc; }
+    const sb = { both: { bcm: 0, cleanT: 0 }, bOnly: { bcm: 0, cleanT: 0 }, lgOnly: { bcm: 0, cleanT: 0 }, meanCoalRatio: 0 };
+    let mc = 0, bc = 0;
+    for (let b = 0; b < bm.n; b++) {
+      mc += meanCoal[b]; bc += bm.coalBcm[b];
+      const a = r.inLg[b], m = sol.inPit[b];
+      const x = a && m ? sb.both : m ? sb.bOnly : a ? sb.lgOnly : null;
+      if (x) { x.bcm += bm.bcm[b]; x.cleanT += bm.coalBcm[b] * kc; }
+    }
+    sb.meanCoalRatio = bc > 0 ? mc / bc : NaN;
+    stageB = sb;
   }
-  stageB.meanCoalRatio = bc > 0 ? mc / bc : NaN;
 
   // Stage C: LG on each realisation
   let stageC: UncResult['stageC'] = null;
-  const nC = Math.min(p.n, Math.max(0, Math.round(mapN)));
+  const nC = geo ? Math.min(p.n, Math.max(0, Math.round(mapN))) : 0;
   if (nC > 0) {
     t = performance.now();
     const g = r.dep.grid;
@@ -519,7 +552,20 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
     tm.stageC = performance.now() - t;
   }
   tm.total = performance.now() - T0;
+  let price: UncResult['price'] = null;
+  if (withPrice) {
+    const life = Math.max(1, Math.ceil(pits[0].base.cleanT / capT));
+    const H = Math.min(PH, life + 2);
+    const usd = mults.map((m) => Array.from(m.subarray(0, H), (x) => x * pp.base));
+    const nm = pricePathMean(pp, H);
+    price = {
+      params: pp, sdLong: stationarySd(pp),
+      years: Array.from({ length: H }, (_, y) => { const v = usd.map((u) => u[y]); return { year: y + 1, p10: pct(v, 10), p50: pct(v, 50), p90: pct(v, 90), expected: nm[y] }; }),
+      avg: usd.map((u) => u.slice(0, life).reduce((a, x) => a + x, 0) / life),
+    };
+  }
   return {
+    source: src, price,
     p, strikeAz: ctx.strikeAz, dipR: ctx.dipR, clipped: ctx.gen.clipped, field: { nx: ctx.fx, ny: ctx.fy, m1: ctx.gen.m1, m2: ctx.gen.m2 },
     pits, shells, modelClean, stageB, stageC, times: tm,
   };
