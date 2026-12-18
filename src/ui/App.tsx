@@ -17,7 +17,7 @@ import { InputsPanel, TabInputs } from './InputsPanel';
 import { PitPanel, type AutoSummary, type LgSummary } from './PitPanel';
 import { ExamplePanel } from './ExamplePanel';
 import { ShellsPanel, type ShellSummary } from './ShellsPanel';
-import { isMeshes, readGz, unpackSite, type LoadedSite } from './site';
+import { exportSite, isMeshes, readGz, unpackSite, type LoadedSite } from './site';
 import { fmtTime } from './format';
 import type { PitLimit } from '../core/limit';
 import PlannerWorker from '../worker.ts?worker&inline';
@@ -113,6 +113,22 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   // nested shells take about shellFactor x the LG run time (learned from the last shells run in this browser)
   const [shellFactor, setShellFactor] = useState(() => Number(localStorage.getItem('csp.shellFactor')) || 1.5);
 
+  const [exporting, setExporting] = useState(false);
+  const [exportName, setExportName] = useState('');
+  const doExport = async () => {
+    if (!site) return;
+    const name = exportName.trim() || site.model.name;
+    setExporting(true);
+    try {
+      const blob = await exportSite(site, name, inp, limit);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${name.replace(/[\\/:*?"<>|]+/g, '_')}.json.gz`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    setExporting(false);
+  };
   const loadSiteFile = async (f: File) => {
     try {
       const x = await readGz(new Uint8Array(await f.arrayBuffer()));
@@ -316,6 +332,8 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
                 Load site model (.json.gz)
                 <input type="file" accept=".gz" multiple style={{ display: 'none' }} onChange={async (e) => { const fs = [...(e.target.files ?? [])].sort((a, b) => Number(a.name.includes('mesh')) - Number(b.name.includes('mesh'))); for (const f of fs) await loadSiteFile(f); }} />
               </label>
+              {site && <input className="export-name" value={exportName} placeholder={`Export name (${site.model.name})`} onChange={(e) => setExportName(e.target.value)} style={{ width: 210 }} title="Name stored in the exported file. Inputs are kept per site name in this browser, so a new name starts from the exported settings." />}
+              {site && <button className="btn ghost" onClick={doExport} disabled={exporting} title="One .json.gz with this site model, its 3D meshes, all current inputs (as the file's preset) and the pit limit boundary in use. Results are not saved: run the steps again after loading.">{exporting ? 'Exporting…' : 'Export site (.json.gz)'}</button>}
             </div>
             {site
               ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} lgPit={lgSurf} />

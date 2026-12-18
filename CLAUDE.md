@@ -56,3 +56,5 @@ General report (2026-12-17, user asked; `src/ui/Report.tsx`, top-bar "Report" bu
 
 ## Next steps (to agree with the user one at a time)
 Yearly schedule (BCM limit per year, bench lag between phases) from the pushbacks. Open input questions: plant yield (asked the plant), geotech check of the "FW rule from dip" threshold, real pit exits / waste dump elevations.
+
+Site files (2026-12-18, user asked): one site .json.gz can hold the model, its 3D meshes (`display`), a preset (`settings`) and a pit limit (`limit`); the Data tab "Export site (.json.gz)" writes exactly that from the loaded site, the current inputs and the limit in use (no results; user reruns). Inputs are kept per site name in localStorage, so an export under a new name starts from its own settings. Exported files hold site data: never commit them.

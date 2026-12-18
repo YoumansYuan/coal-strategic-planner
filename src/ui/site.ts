@@ -1,4 +1,6 @@
-import { f32Of, unpackSeam, seamColor, type SiteMeshes, type SiteModel } from '../core/siteModel';
+import { b64, f32Of, unpackSeam, seamColor, type SiteMeshes, type SiteModel } from '../core/siteModel';
+import type { Inputs } from '../core/types';
+import type { PitLimit } from '../core/limit';
 import type { ViewSeam } from './SeamViewer';
 
 /** Encrypted site model embedded by the private build (scripts/publishSite), if any. */
@@ -39,4 +41,17 @@ export function unpackSite(m: SiteModel): LoadedSite {
     topo: f(m.topo),
     meshes: m.display,
   };
+}
+
+/** One .json.gz holding the site model, its 3D meshes, the given inputs as the preset and the pit limit (null = none). */
+export async function exportSite(site: LoadedSite, name: string, inputs: Inputs, limit: PitLimit | null): Promise<Blob> {
+  const s = (x: string | Uint8Array) => (typeof x === 'string' ? x : b64(x));
+  const display: SiteMeshes | undefined = site.meshes
+    ? { ...site.meshes, meshes: site.meshes.meshes.map((m) => ({ ...m, v: s(m.v), i: s(m.i) })) }
+    : undefined;
+  const m: SiteModel = { ...site.model, name, settings: { ...inputs } };
+  if (limit) m.limit = limit; else delete m.limit;
+  if (display) m.display = display; else delete m.display;
+  const gz = new Blob([JSON.stringify(m)]).stream().pipeThrough(new CompressionStream('gzip'));
+  return new Response(gz).blob();
 }
