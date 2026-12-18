@@ -103,34 +103,41 @@ export function packSeam(name: string, intervals: number[][]): SiteModel['seams'
   return { name, cols: b64(new Uint8Array(Int32Array.from(cols).buffer)), n: b64(Uint8Array.from(n)), z: zPack(z) };
 }
 
+/** Shared, frozen interval list of the columns a seam does not cross (most of them): saves millions of empty arrays. */
+export const NO_INTERVALS: number[] = Object.freeze([]) as unknown as number[];
+
 export function unpackSeam(g: Grid, s: SiteModel['seams'][number]): number[][] {
   const cols = new Int32Array(unb64(s.cols).buffer);
   const n = unb64(s.n);
   const z = f32Of(s.z);
-  const out: number[][] = Array.from({ length: g.nx * g.ny }, () => []);
+  const out: number[][] = new Array(g.nx * g.ny).fill(NO_INTERVALS);
   let k = 0;
   cols.forEach((c, i) => {
-    const l = out[c];
+    const l = out[c] === NO_INTERVALS ? (out[c] = []) : out[c];
     for (let q = 0; q < 2 * n[i]; q++) l.push(z[k++]);
   });
   return out;
 }
 
 /** Build a Deposit from a site model. Seam intervals are clipped to the topo. */
-export function depositFromSite(m: SiteModel): Deposit {
+export function depositFromSite(m: SiteModel, unpacked?: number[][][]): Deposit {
   const g = m.grid;
   if (!m.topo) throw new Error('This site model has no topography yet. Add a topo DXF to the site model.');
   const topo = Float64Array.from(f32Of(m.topo));
   const pitShell = m.pitShell ? Float64Array.from(f32Of(m.pitShell)) : undefined;
   const seams: Seam[] = m.seams.map((s, i) => {
-    const iv = unpackSeam(g, s).map((l, c) => {
+    const src = unpacked?.[i] ?? unpackSeam(g, s);
+    const iv: number[][] = new Array(src.length).fill(NO_INTERVALS);
+    for (let c = 0; c < src.length; c++) {
+      const l = src[c];
+      if (!l.length) continue;
       const out: number[] = [];
       for (let q = 0; q + 1 < l.length; q += 2) {
         const hw = Math.min(l[q + 1], topo[c]);
         if (hw > l[q]) out.push(l[q], hw);
       }
-      return out;
-    });
+      if (out.length) iv[c] = out;
+    }
     return { name: s.name, color: seamColor(i), intervals: iv };
   });
   return { name: m.name, grid: g, topo, pitShell, seams };

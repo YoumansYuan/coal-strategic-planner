@@ -16,8 +16,13 @@ export function Root() {
     setBusy(true);
     setErr(null);
     try {
-      const s = unpackSite(await siteFromGz(await decryptBytes(EMBEDDED_SITE!, pw)));
-      if (EMBEDDED_MESH) s.meshes = unpackMeshes(await gunzip(await decryptBytes(EMBEDDED_MESH, pw)));
+      // both blobs derive their key (PBKDF2) and decrypt off the main thread: run them side by side
+      const [modelBytes, meshBytes] = await Promise.all([
+        decryptBytes(EMBEDDED_SITE!, pw),
+        EMBEDDED_MESH ? decryptBytes(EMBEDDED_MESH, pw).then(gunzip) : Promise.resolve(null),
+      ]);
+      const s = unpackSite(await siteFromGz(modelBytes));
+      if (meshBytes) s.meshes = unpackMeshes(meshBytes);
       setSite(s);
     } catch (x) {
       setErr(x instanceof Error ? x.message : String(x));

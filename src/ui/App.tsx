@@ -107,7 +107,9 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     try { localStorage.setItem(limitKey(site), JSON.stringify(limit)); } catch { /* ignore */ }
   }, [limit, site]);
 
-  const dep = useMemo(() => (site?.topo ? depositFromSite(site.model) : null), [site]);
+  const dep = useMemo(() => (site?.topo ? depositFromSite(site.model, site.view.map((v) => v.intervals)) : null), [site]);
+  // the worker never needs the 3D display meshes: leave them out of every message (structured clone of ~7 MB)
+  const workerModel = useMemo(() => { if (!site) return null; const { display: _d, ...m } = site.model; return m; }, [site]);
   const count = useMemo(() => (dep ? countBlocks(dep, inp) : null), [dep, inp.blockSize, inp.benchHeight, inp.benchRefElevation, inp.maxDepth]); // eslint-disable-line react-hooks/exhaustive-deps
   const est = count ? estimateSeconds(count.blocks, scale) : 0;
   // nested shells take about shellFactor x the LG run time (learned from the last shells run in this browser)
@@ -214,7 +216,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     setRunLimit(limit);
     started.current = performance.now();
     estRef.current = est;
-    getWorker().postMessage({ type: 'run', model: site.model, inp, limit });
+    getWorker().postMessage({ type: 'run', model: workerModel, inp, limit });
     setTab('pit');
   };
   const runShells = () => {
@@ -230,7 +232,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     estRef.current = est;
     setShInp(inp);
     setShLimit(limit);
-    getWorker().postMessage({ type: 'shells', model: site.model, inp, limit });
+    getWorker().postMessage({ type: 'shells', model: workerModel, inp, limit });
   };
   const runPb = () => {
     if (!site) return;
@@ -243,7 +245,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     estRef.current = est;
     setPbInp(inp);
     setPbLimit(limit);
-    getWorker().postMessage({ type: 'pushbacks', model: site.model, inp, limit });
+    getWorker().postMessage({ type: 'pushbacks', model: workerModel, inp, limit });
   };
   const runUnc = () => {
     if (!site) return;
@@ -261,7 +263,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     cntRef.current = count?.blocks ?? 1;
     setUInp(inp);
     setULimit(limit);
-    getWorker().postMessage({ type: 'unc', model: site.model, inp, limit });
+    getWorker().postMessage({ type: 'unc', model: workerModel, inp, limit });
   };
   const ask = (msg: object) => getWorker().postMessage(msg);
   const subscribe = (fn: (m: { type: string; [k: string]: unknown }) => void) => {
