@@ -1,3 +1,4 @@
+import { RunProgress } from './Progress';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Inputs } from '../core/types';
 import type { PbRule } from '../core/pushbacks';
@@ -82,6 +83,7 @@ export function OptimisePanel({ out, risk, sip, uncRun, uncStale, pb, pbStale, i
           It starts from the rule schedule and lets each bench move up to {inp.optWindow} year{inp.optWindow === 1 ? '' : 's'} earlier or later, again and again around each new answer, for at most {inp.optTime} s.
           Does not rerun by itself: press Run optimiser after changing inputs.
         </p>
+        <RunProgress job="opt" />
       </div>
       {none && <div className="card muted">The LG pit was run again since these pushbacks: press Run pushbacks on the Pushbacks tab, then come back.</div>}
       {o && out && <Compare o={o} rule={out.rule} />}
@@ -166,6 +168,7 @@ function Risk({ risk, uncRun, uncStale, optStale, busy, run }: { risk: RiskOut |
         (the Uncertainty tab's realisations: same σ, ranges and seed). Each realisation goes through the same stockpile and plant (plant takes the year's target from the stockpile when it can).
         Shows how much each schedule's coal to the plant and NPV move with the geology. A few seconds.
       </p>
+      <RunProgress job="risk" />
       {risk && 'none' in risk && <p style={{ color: 'var(--bad)' }}>{risk.none}</p>}
       {r && a && b && <>
         <p style={{ fontSize: 14 }}>
@@ -219,6 +222,7 @@ function Sip({ sip, inp, uncRun, uncStale, optStale, busy, run, P, site }: { sip
         Same rules, TMM limit and time windows as the optimiser, starting from the rule schedule; at most {inp.sipTime} s (about 2 minutes on the real model at 40 m).
         To be fair, all three schedules are then checked on <b>as many new realisations</b> (same σ, ranges and seed, not used by the SIP).
       </p>
+      <RunProgress job="sip" />
       {sip && 'none' in sip && <p style={{ color: 'var(--bad)' }}>{sip.none}</p>}
       {r && c && ru && op && st && <>
         <p style={{ fontSize: 14 }}>

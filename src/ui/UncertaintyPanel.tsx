@@ -1,3 +1,4 @@
+import { RunProgress } from './Progress';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Grid, Inputs } from '../core/types';
 import type { PitLimit } from '../core/limit';
@@ -41,7 +42,7 @@ export function UncertaintyPanel({ res, inp, setInp, uInp, stale, run, busy, run
           <b> Stage B</b>: one LG run on the expected block value (average over the realisations). <b>Stage C</b> (optional): one LG run per realisation, for the chance that each column is mined.
           Runs the LG pit and the nested shells first if the inputs changed. Other σ and range inputs are on the Inputs tab.
         </p>
-        {busy && <p>⏳ {busy}</p>}
+        {busy && <RunProgress job="unc" />}
       </div>
 
       <div className="card">

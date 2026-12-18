@@ -1,3 +1,4 @@
+import { pitCount, solveWork, splitWork, splitWithProgress } from './nestedWork';
 import type { Inputs } from './types';
 import { blockValue, plantDistance } from './blocks';
 import { add, emptyStats, finish, solvePit, type LgResult, type PitStats } from './lg';
@@ -118,7 +119,7 @@ export function fixedCostPv(F: number, L: number, rate: number): number {
  * Best case: shell 1 first, then each shell increment in turn, each top bench down. Worst case: the whole final pit
  * bench by bench, top down. Both on the clock of orderNpv, minus the fixed cost per year over the pit life.
  */
-export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => void): ShellResult {
+export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string, frac?: number) => void): ShellResult {
   const t0 = performance.now();
   const { bm, slopes, forbidden, dep } = r;
   const rfs = revenueFactors(inp.rfMin, inp.rfMax, inp.rfStep);
@@ -139,33 +140,31 @@ export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => 
   const solved = new Array(S).fill(0);
   const pitAt: (Uint8Array | undefined)[] = new Array(S);
   let done = 0;
-  const solveAt = (s: number, within?: Uint8Array, fixed?: Uint8Array) => {
-    progress?.(`Shell ${++done} of ${S} (RF ${rfs[s]})`);
+  const cnt = new Float64Array(S);
+  const solveAt = (s: number, within?: Uint8Array, fixed?: Uint8Array, frac = 0) => {
+    progress?.(`Shell ${++done} of ${S} (RF ${rfs[s]})`, 0.92 * frac);
     const val = new Float64Array(rev.length);
     for (let b = 0, f = rfs[s]; b < val.length; b++) val[b] = f * rev[b] - cost[b];
     const sol = solvePit(bm, slopes, val, forbidden, within, fixed);
     solved[s] = sol.N;
     pitAt[s] = sol.inPit;
+    cnt[s] = pitCount(sol.inPit);
   };
   // largest and smallest first, then divide and conquer: a shell between two solved shells only needs the blocks
   // between them (the smaller pit is mined anyway, the larger one bounds it), so each level of the split costs about
   // one solve of the whole pit, not one per shell.
-  solveAt(S - 1);
-  if (S > 1) solveAt(0, pitAt[S - 1]);
-  const split = (lo: number, hi: number) => {
-    if (hi - lo < 2) return;
-    const mid = (lo + hi) >> 1;
-    solveAt(mid, pitAt[hi], pitAt[lo]);
-    split(lo, mid);
-    split(mid, hi);
-  };
-  split(0, S - 1);
+  // progress by expected work (the first two solves are the biggest); the LG pit size stands in until they are known
+  const guess = pitCount(r.inLg);
+  const tot = 2 * solveWork(guess) + splitWork(guess, S - 1);
+  solveAt(S - 1, undefined, undefined, 0);
+  if (S > 1) solveAt(0, pitAt[S - 1], undefined, solveWork(guess) / tot);
+  splitWithProgress(0, S - 1, (2 * solveWork(guess)) / tot, 1, (k) => cnt[k], (mid, lo, hi, f) => solveAt(mid, pitAt[hi], pitAt[lo], f));
   for (let s = S - 1; s >= 0; s--) {
     const p = pitAt[s]!;
     for (let b = 0; b < bm.n; b++) if (p[b]) shellOf[b] = s;
   }
   const t1 = performance.now();
-  progress?.('Pit-by-pit values');
+  progress?.('Pit-by-pit values', 0.92);
 
   // stats per increment and per pit (valued at the base price)
   const incs = Array.from({ length: S }, emptyStats);

@@ -1,3 +1,4 @@
+import { BusyBar } from './Progress';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BlockValue, Grid, Inputs } from '../core/types';
 import { SR_MODES, stripRatio, type PitStats, type SectionData, type SrMode } from '../core/lg';
@@ -116,7 +117,7 @@ export function PitPanel({ res, auto, autoBusy, inp, site, ask, subscribe, busy,
                 <td>{Number.isFinite(stripRatio(s, srMode, wasteDensity)) ? stripRatio(s, srMode, wasteDensity).toFixed(2) : '–'}</td><td>{n0(s.value / 1e6)}</td><td className="muted note">{note}</td>
               </tr>
             ))}
-            {!auto && <tr><td colSpan={10} className="muted">{autoBusy ? '⏳ Building the bench design…' : <button className="btn" onClick={() => ask({ type: 'auto' })}>Build bench design</button>}</td></tr>}
+            {!auto && <tr><td colSpan={10} className="muted">{autoBusy ? <BusyBar text="Building the bench design (a few seconds)" /> : <button className="btn" onClick={() => ask({ type: 'auto' })}>Build bench design</button>}</td></tr>}
           </tbody>
         </table>
         {auto && (() => {

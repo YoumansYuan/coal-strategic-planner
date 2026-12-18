@@ -17,6 +17,7 @@ import { InputsPanel, TabInputs } from './InputsPanel';
 import { PitPanel, type AutoSummary, type LgSummary } from './PitPanel';
 import { ExamplePanel } from './ExamplePanel';
 import { ShellsPanel, type ShellSummary } from './ShellsPanel';
+import { RunContext, RunProgress } from './Progress';
 import { exportSite, isMeshes, readGz, unpackSite, type LoadedSite } from './site';
 import { fmtTime } from './format';
 import type { PitLimit } from '../core/limit';
@@ -74,6 +75,10 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
   const [res, setRes] = useState<LgSummary | null>(null);
   const [runInp, setRunInp] = useState<Inputs | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [job, setJob] = useState<string | null>(null);
+  const [runStart, setRunStart] = useState(0);
+  const [prog, setProg] = useState<{ frac: number | null; to: number | null; limitS: number | null; at: number }>({ frac: null, to: null, limitS: null, at: 0 });
+  const beginRun = (j: string) => { setJob(j); setRunStart(performance.now()); setProg({ frac: null, to: null, limitS: null, at: performance.now() }); };
   /** last optimiser result: kept here so it survives switching tabs */
   const [optOut, setOptOut] = useState<OptOut | null>(null);
   const [riskOut, setRiskOut] = useState<RiskOut | null>(null);
@@ -156,7 +161,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
       const w = new PlannerWorker();
       w.onmessage = (e) => {
         const m = e.data;
-        if (m.type === 'progress') setBusy(m.text);
+        if (m.type === 'progress') { setBusy(m.text); setProg({ frac: m.frac ?? null, to: m.to ?? null, limitS: m.limitS ?? null, at: performance.now() }); }
         else if (m.type === 'autoBusy') setAutoBusy(true);
         else if (m.type === 'auto') { setAutoRes(m.res); setAutoBusy(false); }
         else if (m.type === 'result') {
@@ -210,6 +215,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     if (!site) return;
     setError(null);
     setBusy('Starting');
+    beginRun('lg');
     // the same LG inputs give the same pit: the worker keeps its shells, so keep their table too
     if (!runInp || lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit)) setShRes(null);
     setRunInp(inp);
@@ -223,6 +229,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     if (!site) return;
     setError(null);
     setBusy('Starting');
+    beginRun('shells');
     if (!res || !runInp || lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit)) {
       setRunInp(inp);
       setRunLimit(limit);
@@ -238,6 +245,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     if (!site) return;
     setError(null);
     setBusy('Starting');
+    beginRun('pb');
     if (!res || !runInp || lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit)) {
       setRunInp(inp);
       setRunLimit(limit);
@@ -251,6 +259,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     if (!site) return;
     setError(null);
     setBusy('Starting');
+    beginRun('unc');
     if (!res || !runInp || lgPart(runInp) !== lgPart(inp) || JSON.stringify(runLimit) !== JSON.stringify(limit)) {
       setRunInp(inp);
       setRunLimit(limit);
@@ -265,7 +274,12 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
     setULimit(limit);
     getWorker().postMessage({ type: 'unc', model: workerModel, inp, limit });
   };
-  const ask = (msg: object) => getWorker().postMessage(msg);
+  const JOBS: Record<string, string> = { optimise: 'opt', schedRisk: 'risk', sip: 'sip', report: 'report' };
+  const ask = (msg: object) => {
+    const t = (msg as { type?: string }).type;
+    if (t && JOBS[t]) beginRun(JOBS[t]);
+    getWorker().postMessage(msg);
+  };
   const subscribe = (fn: (m: { type: string; [k: string]: unknown }) => void) => {
     listeners.current.add(fn);
     return () => { listeners.current.delete(fn); };
@@ -280,14 +294,14 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
 
   const tabs: [Tab, string][] = [['data', 'Data'], ['inputs', 'Inputs'], ['pit', 'Pit limit (LG)'], ['shells', 'Pit shells (RF)'], ['unc', 'Uncertainty'], ['push', 'Pushbacks'], ['sched', 'Schedule'], ['opt', 'Optimiser'], ['example', 'Check example'], ['method', 'Methodology']];
   return (
-    <>
+    <RunContext.Provider value={{ busy, job, frac: prog.frac, to: prog.to, limitS: prog.limitS, at: prog.at, start: runStart }}>
       <header className="top">
         <h1>Coal <span>Strategic</span> Planner</h1>
         <nav className="tabs">
           {tabs.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
         </nav>
         <div className="runbar">
-          {busy && <span>⏳ {busy}</span>}
+          {busy && <RunProgress compact />}
           {!busy && stale && <span>Inputs changed since the last run</span>}
           {!busy && count && <span>{inp.blockSize} m blocks · {count.blocks.toLocaleString()} blocks · LG about {fmtTime(est)}</span>}
           <button className="btn" onClick={run} disabled={!!busy || !dep}>Run LG pit limit</button>
@@ -349,7 +363,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         {tab === 'pit' && (
           res && site
             ? <PitPanel res={res} auto={autoRes} autoBusy={autoBusy} inp={runInp ?? inp} limit={runLimit} wasteDensity={inp.wasteDensity} site={site} ask={ask} subscribe={subscribe} busy={!!busy} />
-            : <div className="card">{busy ? `Running: ${busy}` : site ? <>Check the <b>Inputs</b> tab, then press <b>Run LG pit limit</b> (about {fmtTime(est)}).</> : 'Load a site model on the Data tab first.'}</div>
+            : <div className="card">{busy ? <RunProgress /> : site ? <>Check the <b>Inputs</b> tab, then press <b>Run LG pit limit</b> (about {fmtTime(est)}).</> : 'Load a site model on the Data tab first.'}</div>
         )}
         {tab === 'shells' && (site
           ? <ShellsPanel setFinalRf={(rf) => setInp({ ...inp, pbFinalRf: rf })} sh={shStale && busy ? null : shRes} lg={res} inp={inp} shInp={shInp} stale={shStale} limit={shLimit ?? limit} wasteDensity={inp.wasteDensity} run={runShells} busy={busy} runInfo={count ? `${inp.blockSize} m blocks (${count.blocks.toLocaleString()}) · about ${fmtTime((stale || !res ? est : 0) + est * shellFactor)}${stale || !res ? ' incl. the LG run' : ''}` : ''} ask={ask} subscribe={subscribe} />
@@ -375,6 +389,6 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
         {tab === 'example' && <ExamplePanel />}
         {tab === 'method' && <Methodology />}
       </main>
-    </>
+    </RunContext.Provider>
   );
 }

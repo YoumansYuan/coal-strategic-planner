@@ -73,23 +73,23 @@ export const finish = (s: PitStats) => ((s.sr = s.romT > 0 ? s.wasteBcm / s.romT
  *    of the positive blocks (the answer is the same, the graph is much smaller).
  * 4. Max closure by min cut (push-relabel).
  */
-export function runLg(dep0: Deposit, inp: Inputs, progress?: (msg: string) => void, limit?: PitLimit | null): LgResult {
+export function runLg(dep0: Deposit, inp: Inputs, progress?: (msg: string, frac?: number) => void, limit?: PitLimit | null): LgResult {
   const t0 = performance.now();
   const dep = regrid(dep0, inp.blockSize);
-  progress?.('Building blocks');
+  progress?.('Building blocks', 0);
   const bm = buildBlocks(dep, inp);
   const plantKm = plantDistance(dep, inp);
   const value = new Float64Array(bm.n);
   for (let b = 0; b < bm.n; b++) value[b] = blockValue(bm, b, dep, inp, plantKm).value;
   const t1 = performance.now();
-  progress?.(`Slope rules (${bm.n.toLocaleString()} blocks)`);
+  progress?.(`Slope rules (${bm.n.toLocaleString()} blocks)`, 0.08);
   const slopes = buildSlopes(dep, inp);
   const t2 = performance.now();
-  progress?.('Precedence (slope) rules');
+  progress?.('Precedence (slope) rules', 0.45);
   const allowed = limit && limit.polys.length ? limitMask(dep.grid, limit) : undefined;
   const forbidden = forbiddenBlocks(bm, slopes, allowed);
   const t3 = performance.now();
-  progress?.('Solving max closure');
+  progress?.('Solving max closure', 0.55);
   const sol = solvePit(bm, slopes, value, forbidden);
   const inLg = sol.inPit;
   const { N, arcs, positive } = sol;

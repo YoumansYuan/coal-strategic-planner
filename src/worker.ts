@@ -38,6 +38,20 @@ let pb: PushbackResult | null = null;
 let pbRf = 1;
 const shKey = (inp: Inputs, limit: PitLimit | null) => lgKey(inp, limit) + JSON.stringify(SHELL_KEYS.map((k) => inp[k]));
 
+/** Progress to the page: text, share done (0..1) within the current stage range, and for a solve with a time limit the
+ *  share it will reach when the limit is used up (the page moves the bar with the clock in between). */
+let pLo = 0, pHi = 1;
+function prog(text: string, frac?: number, limitS?: number, to?: number) {
+  const at = (f: number) => pLo + (pHi - pLo) * Math.min(1, Math.max(0, f));
+  postMessage({ type: 'progress', text, frac: frac === undefined ? null : at(frac), to: to === undefined ? null : at(to), limitS: limitS ?? null });
+}
+/** Run fn with its progress mapped into [lo, hi] of the current range. */
+function stage<T>(lo: number, hi: number, fn: () => T): T {
+  const a = pLo, b = pHi;
+  pLo = a + (b - a) * lo; pHi = a + (b - a) * hi;
+  try { return fn(); } finally { pLo = a; pHi = b; }
+}
+
 function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
   const model = m.model as SiteModel | undefined;
   if (model && (!dep || depName !== model.name)) {
@@ -52,7 +66,7 @@ function lgRun(m: { model?: SiteModel; inp: Inputs; limit?: PitLimit | null }) {
   const same = !!last && last.key === key && last.src === dep;
   last = null;
   auto = null;
-  const r = runLg(dep, inp, (text) => postMessage({ type: 'progress', text }), m.limit ?? null);
+  const r = runLg(dep, inp, prog, m.limit ?? null);
   last = { r, inp, key, limit: m.limit ?? null, src: dep };
   if (!same) {
     shells = null;
@@ -258,34 +272,39 @@ self.onmessage = (e: MessageEvent) => {
       if (last && !auto) runAuto();
     } else if (m.type === 'shells') {
       const inp = m.inp as Inputs;
-      if (!last || last.key !== lgKey(inp, m.limit ?? null)) lgRun(m);
+      const needLg = !last || last.key !== lgKey(inp, m.limit ?? null);
+      if (needLg) stage(0, 0.3, () => lgRun(m));
       shells = null;
-      const sr = runShells(last!.r, inp, (text) => postMessage({ type: 'progress', text }));
+      const sr = stage(needLg ? 0.3 : 0, 1, () => runShells(last!.r, inp, prog));
       shells = sr;
       shellsKey = shKey(inp, m.limit ?? null);
       const { shellOf: _s, ...rest } = sr;
       postMessage({ type: 'shells', res: rest });
     } else if (m.type === 'pushbacks') {
       const inp = m.inp as Inputs;
-      if (!last || last.key !== lgKey(inp, m.limit ?? null)) lgRun(m);
+      const needLg = !last || last.key !== lgKey(inp, m.limit ?? null);
+      if (needLg) stage(0, 0.25, () => lgRun(m));
       pb = null;
       lastOpt = null;
-      const res = runPushbacks(last!.r, inp, (text) => postMessage({ type: 'progress', text }));
+      const res = stage(needLg ? 0.25 : 0, 1, () => runPushbacks(last!.r, inp, prog));
       pb = res;
       pbRf = inp.pbFinalRf;
       postMessage({ type: 'pushbacks', res: { ...res, plans: res.plans.map(({ phaseOf: _p, ...rest }) => rest) } });
     } else if (m.type === 'unc') {
       const inp = m.inp as Inputs;
       const lim = m.limit ?? null;
-      if (!last || last.key !== lgKey(inp, lim)) lgRun(m);
+      const needLg = !last || last.key !== lgKey(inp, lim);
+      const needSh = needLg || !shells || shellsKey !== shKey(inp, lim);
+      const a = needLg ? 0.15 : 0, b = needSh ? a + 0.35 : a;
+      if (needLg) stage(0, a, () => lgRun(m));
       if (!shells || shellsKey !== shKey(inp, lim)) {
-        const sr = runShells(last!.r, inp, (text) => postMessage({ type: 'progress', text: `Nested shells first: ${text}` }));
+        const sr = stage(a, b, () => runShells(last!.r, inp, (text, f) => prog(`Nested shells first: ${text}`, f)));
         shells = sr;
         shellsKey = shKey(inp, lim);
         const { shellOf: _s, ...rest } = sr;
         postMessage({ type: 'shells', res: rest, quiet: true });
       }
-      const u = runUncertainty(last!.r, shells, inp, inp.uncMapReal, (text) => postMessage({ type: 'progress', text }));
+      const u = stage(b, 1, () => runUncertainty(last!.r, shells!, inp, inp.uncMapReal, prog));
       unc = { ctx: uncContext(last!.r, inp), key: JSON.stringify(inp) };
       postMessage({ type: 'unc', res: u });
     } else if (m.type === 'schedule') {
@@ -308,9 +327,9 @@ self.onmessage = (e: MessageEvent) => {
           instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => { WebAssembly.instantiate(bytes, imports).then((r) => done(r.instance)); return {}; },
         });
       }
-      postMessage({ type: 'progress', text: 'Loading the solver' });
+      prog('Loading the solver');
       highs.then((h) => {
-        postMessage({ type: 'progress', text: `Optimising the schedule (at most ${inp.optTime} s)` });
+        prog(`Optimising the schedule (at most ${inp.optTime} s)`, 0, inp.optTime, 0.95);
         const rule = runSchedule(last!.r, inp, plan.phaseOf, plan.phases.length);
         const opt = runOptimise(last!.r, inp, plan.phaseOf, plan.phases.length, rule, highsSolver(h), inp.optTime);
         const viz = schedViz(last!.r, plan.phaseOf, opt.sched);
@@ -324,7 +343,7 @@ self.onmessage = (e: MessageEvent) => {
       if (!unc) { postMessage({ type: 'schedRisk', none: 'Run the Uncertainty tab first (the risk check uses its realisations).' }); return; }
       if (!last || !plan || !lastOpt) { postMessage({ type: 'schedRisk', none: 'Run the optimiser first.' }); return; }
       const res = runSchedRisk(unc.ctx, lastOpt.inp, plan.phaseOf, plan.phases.length,
-        [{ name: 'Rule schedule', s: lastOpt.rule }, { name: 'Optimised', s: lastOpt.opt }], (text) => postMessage({ type: 'progress', text }));
+        [{ name: 'Rule schedule', s: lastOpt.rule }, { name: 'Optimised', s: lastOpt.opt }], prog);
       postMessage({ type: 'schedRisk', res, key: lastOpt.key, uncKey: unc.key });
     } else if (m.type === 'sip') {
       const plan = lastOpt && pb?.plans[lastOpt.plan];
@@ -338,18 +357,18 @@ self.onmessage = (e: MessageEvent) => {
         const n = Math.max(1, Math.round(ctx.p.n));
         const clean: Float64Array[] = [], dug: Float64Array[] = [];
         for (let k = 0; k < n; k++) {
-          postMessage({ type: 'progress', text: `Stochastic schedule: realisation ${k + 1} of ${n}` });
+          prog(`Stochastic schedule: realisation ${k + 1} of ${n}`, 0.1 * k / n);
           const u = unitSums(prep, realCoal(ctx, fields(ctx, k)));
           clean.push(u.clean); dug.push(u.dug);
         }
-        postMessage({ type: 'progress', text: `Stochastic schedule: solving for ${n} realisations at once (at most ${inp.sipTime} s)` });
+        prog(`Stochastic schedule: solving for ${n} realisations at once (at most ${inp.sipTime} s)`, 0.1, inp.sipTime, 0.92);
         const t0 = performance.now();
         const res = runOptimise(last!.r, inp, plan.phaseOf, plan.phases.length, lo.rule, highsSolver(h), inp.sipTime, { clean, dug, riskDisc: inp.sipRiskDisc });
         const solveMs = performance.now() - t0;
         // check all three schedules on as many NEW realisations (not the ones the SIP was solved on)
         const check = runSchedRisk(ctx, inp, plan.phaseOf, plan.phases.length,
           [{ name: 'Rule schedule', s: lo.rule }, { name: 'Optimised', s: lo.opt }, { name: 'Stochastic (SIP)', s: res.sched }],
-          (text) => postMessage({ type: 'progress', text: 'New realisations: ' + text }), n);
+          (text, f) => stage(0.92, 1, () => prog('New realisations: ' + text, f)), n);
         const viz = schedViz(last!.r, plan.phaseOf, res.sched);
         const { unitCum: _c, ...sched } = res.sched;
         postMessage({ type: 'sip', res: { ...res, sched }, check, viz, key: lo.key, sipKey: m.key, solveMs });

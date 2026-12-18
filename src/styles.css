@@ -245,3 +245,16 @@ table.t td.note { white-space: normal; min-width: 180px; text-align: left; }
   .rpage { margin: 0; zoom: 1; box-shadow: none; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* run progress bar (shown only while a run is going) */
+.runprog { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 13px; }
+.runprog-track { position: relative; flex: 0 0 260px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.runprog-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent); border-radius: 4px; transition: width 0.25s linear; }
+.runprog-fill.indet { width: 30%; animation: runprog-slide 1.2s ease-in-out infinite; }
+@keyframes runprog-slide { from { left: -30%; } to { left: 100%; } }
+.runprog-text { min-width: 0; }
+.runprog.compact { margin: 0; font-size: 12px; max-width: 200px; flex-shrink: 0; }
+.runprog.compact .runprog-track { flex-basis: 110px; background: rgba(255, 255, 255, 0.2); }
+.runprog.compact .runprog-fill { background: #e0a060; }
+.runprog.compact .runprog-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.runprog.compact .muted { color: rgba(255, 255, 255, 0.6); }

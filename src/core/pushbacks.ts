@@ -1,3 +1,4 @@
+import { pitCount, solveWork, splitWork, splitWithProgress } from './nestedWork';
 import type { Inputs } from './types';
 import { blockValue, plantDistance } from './blocks';
 import { add, emptyStats, finish, solvePit, type LgResult, type PitStats } from './lg';
@@ -85,7 +86,7 @@ const azName = (az: number) => AZ_NAMES[Math.round((((az % 360) + 360) % 360) / 
  *    the highest NPV of "phase 1, then phase 2, ...", each phase top bench down, on the clean coal clock.
  * 4. Minimum width on each bench (see applyMinWidth). Both strike directions are run; the higher NPV is kept.
  */
-export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) => void): PushbackResult {
+export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string, frac?: number) => void): PushbackResult {
   const t0 = performance.now();
   const { bm, slopes, forbidden, dep } = r;
   const plantKm = plantDistance(dep, inp);
@@ -107,22 +108,22 @@ export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) 
   let lgPit = Uint8Array.from(r.inLg); // the final pit: the LG pit, or the shell at pbFinalRf inside it
   const pitAt: (Uint8Array | undefined)[] = new Array(S);
   let done = 0;
-  const solveAt = (s: number, within?: Uint8Array, fixed?: Uint8Array) => {
-    progress?.(`Fine shell ${++done} of ${rfs[S - 1] < 1 - 1e-9 ? S : S - 1} (RF ${rfs[s]})`);
+  const cnt = new Float64Array(S);
+  const solveAt = (s: number, within?: Uint8Array, fixed?: Uint8Array, frac = 0) => {
+    const nSolve = rfs[S - 1] < 1 - 1e-9 ? S : S - 1;
+    progress?.(`Fine shell ${++done} of ${nSolve} (RF ${rfs[s]})`, 0.7 * frac);
     const val = new Float64Array(rev.length);
     for (let b = 0, f = rfs[s]; b < val.length; b++) val[b] = f * rev[b] - cost[b];
     pitAt[s] = solvePit(bm, slopes, val, forbidden, within, fixed).inPit;
+    cnt[s] = pitCount(pitAt[s]);
   };
-  if (rfs[S - 1] < 1 - 1e-9) { solveAt(S - 1, lgPit); lgPit = pitAt[S - 1]!; } else pitAt[S - 1] = lgPit;
-  if (S > 1) solveAt(0, lgPit);
-  const split = (lo: number, hi: number) => {
-    if (hi - lo < 2) return;
-    const mid = (lo + hi) >> 1;
-    solveAt(mid, pitAt[hi], pitAt[lo]);
-    split(lo, mid);
-    split(mid, hi);
-  };
-  split(0, S - 1);
+  // progress by expected work (the first solves are the biggest); the LG pit size stands in until they are known
+  const guess = pitCount(lgPit);
+  const firsts = rfs[S - 1] < 1 - 1e-9 ? 2 : 1;
+  const tot = firsts * solveWork(guess) + splitWork(guess, S - 1);
+  if (rfs[S - 1] < 1 - 1e-9) { solveAt(S - 1, lgPit, undefined, 0); lgPit = pitAt[S - 1]!; } else { pitAt[S - 1] = lgPit; cnt[S - 1] = guess; }
+  if (S > 1) solveAt(0, lgPit, undefined, ((firsts - 1) * solveWork(guess)) / tot);
+  splitWithProgress(0, S - 1, (firsts * solveWork(guess)) / tot, 1, (k) => cnt[k], (mid, lo, hi, f) => solveAt(mid, pitAt[hi], pitAt[lo], f));
   const fineOf = new Uint8Array(N).fill(255);
   for (let s = S - 1; s >= 0; s--) {
     const p = pitAt[s]!;
@@ -252,11 +253,11 @@ export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) 
     });
   };
 
-  progress?.('Choosing the phase boundaries');
+  progress?.('Choosing the phase boundaries', 0.7);
   const raw = ([1, -1] as const).flatMap((d) => runDir(d));
   const t2 = performance.now();
 
-  progress?.('Minimum pushback width');
+  progress?.('Minimum pushback width', 0.85);
   // fixed cost per year over the life of the final pit (same for every plan: same pit, same clean coal)
   const F = inp.fixedCost * 1e6;
   let totalClean = 0;

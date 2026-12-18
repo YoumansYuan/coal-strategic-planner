@@ -338,7 +338,7 @@ export function pct(xs: number[], q: number): number {
 /**
  * Stage A + B (+ C if mapN > 0). Needs the LG run and (optionally) the nested shells of the same inputs.
  */
-export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs, mapN: number, progress?: (msg: string) => void): UncResult {
+export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs, mapN: number, progress?: (msg: string, frac?: number) => void): UncResult {
   const T0 = performance.now();
   const ctx = uncContext(r, inp);
   const { bm } = r;
@@ -425,7 +425,7 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
   const modelClean = { base: baseSum * kc, real: [] as number[] };
   const coals: Float32Array[] = []; // kept for the second pass (Stage B pit) and Stage C
   for (let k = 0; k < p.n; k++) {
-    progress?.(`Realisation ${k + 1} of ${p.n}`);
+    progress?.(`Realisation ${k + 1} of ${p.n}`, (mapN > 0 ? 0.35 : 0.65) * k / p.n);
     let t = performance.now();
     const f = fields(ctx, k);
     tm.fields += performance.now() - t; t = performance.now();
@@ -448,7 +448,7 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
   }
 
   // Stage B: LG on the expected block value (value is linear in coal, so E[value] = value of the mean coal)
-  progress?.('Stage B: LG on the expected block value');
+  progress?.('Stage B: LG on the expected block value', mapN > 0 ? 0.35 : 0.65);
   let t = performance.now();
   setValues(meanCoal);
   const sol = solvePit(bm, r.slopes, val, r.forbidden);
@@ -489,7 +489,7 @@ export function runUncertainty(r: LgResult, sh: ShellResult | null, inp: Inputs,
     const sc = { n: nC, prob: cnt, floorRange: new Float32Array(g.nx * g.ny).fill(NaN), cleanT: [] as number[], value: [] as number[], bcm: [] as number[] };
     const seen = new Uint8Array(g.nx * g.ny);
     for (let k = 0; k < nC; k++) {
-      progress?.(`Stage C: LG on realisation ${k + 1} of ${nC}`);
+      progress?.(`Stage C: LG on realisation ${k + 1} of ${nC}`, 0.5 + 0.5 * k / nC);
       const cf = coals[k];
       for (let b = 0; b < bm.n; b++) { val[b] = v0[b] + cf[b] * dv[b]; clean[b] = cf[b] * kc; }
       const s2 = solvePit(bm, r.slopes, val, r.forbidden);

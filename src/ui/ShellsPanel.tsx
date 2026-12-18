@@ -1,3 +1,4 @@
+import { RunProgress } from './Progress';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Grid, Inputs } from '../core/types';
 import { SR_MODES, stripRatio, type PitStats, type SectionData, type SrMode } from '../core/lg';
@@ -54,7 +55,7 @@ export function ShellsPanel({ sh, lg, inp, shInp, stale, limit, wasteDensity, ru
           Discounted value: {(k.discountRate * 100).toFixed(1)}% per year, {k.plantCapacity} Mt clean coal per year, fixed cost CAD {k.fixedCost} M per year, no limit on waste. Nested-shell order = shell by shell, inside out; whole-pit top-down = the whole pit bench by bench, top down.
           Runs the LG pit first if the inputs changed{lg ? '' : ' (no LG run yet)'}.
         </p>
-        {busy && <p>⏳ {busy}</p>}
+        {busy && <RunProgress job="shells" />}
       </div>
 
       {sh && (

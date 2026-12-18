@@ -129,7 +129,7 @@ export interface SchedRiskResult { n: number; offset: number; scheds: SchedRiskO
 
 export function runSchedRisk(
   ctx: UncContext, inp: Inputs, phaseOf: Uint8Array, nP: number,
-  scheds: { name: string; s: ScheduleResult }[], progress?: (msg: string) => void, offset = 0,
+  scheds: { name: string; s: ScheduleResult }[], progress?: (msg: string, frac?: number) => void, offset = 0,
 ): SchedRiskResult {
   const t0 = performance.now();
   const prep = riskPrep(ctx.r, inp, phaseOf, nP);
@@ -141,7 +141,7 @@ export function runSchedRisk(
   const base = run(realCoal(ctx, null));
   const reals: Replay[][] = [];
   for (let k = 0; k < n; k++) {
-    progress?.(`Schedule risk: realisation ${k + 1} of ${n}`);
+    progress?.(`Schedule risk: realisation ${k + 1} of ${n}`, k / n);
     reals.push(run(realCoal(ctx, fields(ctx, k + offset))));
   }
   const out = scheds.map((x, i) => {

@@ -1,3 +1,4 @@
+import { RunProgress } from './Progress';
 import { useEffect, useMemo, useState } from 'react';
 import type { Inputs } from '../core/types';
 import { SR_MODES, stripRatio, type PitStats, type SectionData, type SrMode } from '../core/lg';
@@ -45,7 +46,7 @@ export function PushbacksPanel({ pb, lg, inp, pbInp, stale, limit, wasteDensity,
           Minimum pushback width {inp.pbMinWidth} m on every bench. Same clock as the shells tab: {k.plantCapacity} Mt clean coal per year, {(k.discountRate * 100).toFixed(1)}% discount, no BCM limit (the Schedule tab adds the mining capacity, bench lag and stockpile).
           Runs the LG pit first if the inputs changed{lg ? '' : ' (no LG run yet)'}.
         </p>
-        {busy && <p>⏳ {busy}</p>}
+        {busy && <RunProgress job="pb" />}
       </div>
       {pb && plan && (
         <>
