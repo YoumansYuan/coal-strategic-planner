@@ -310,7 +310,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
           <div className="card">
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: site ? 10 : 0 }}>
               <h2 style={{ margin: 0, flex: 1 }}>
-                {site ? <>Site model: {site.model.name} · {site.model.seams.length} seams · design pit shell {site.pitShell ? 'yes' : 'no'} · topo {site.topo ? 'yes' : <span style={{ color: 'var(--bad)' }}>missing</span>} · {site.model.grid.dx} m columns</> : 'Site model'}
+                {site ? <>Site model: {site.model.name} · {site.model.seams.length} seams · 3D meshes {site.meshes ? 'yes' : 'no'} · design pit shell {site.pitShell ? 'yes' : 'no'} · topo {site.topo ? 'yes' : <span style={{ color: 'var(--bad)' }}>missing</span>} · {site.model.grid.dx} m columns</> : 'Site model'}
               </h2>
               <label className="btn ghost" style={{ cursor: 'pointer' }}>
                 Load site model (.json.gz)
@@ -319,7 +319,7 @@ export function App({ site: initialSite }: { site?: LoadedSite | null }) {
             </div>
             {site
               ? <SeamViewer grid={site.model.grid} seams={site.view} pitShell={site.pitShell} topo={site.topo} meshes={site.meshes} lgPit={lgSurf} />
-              : <p className="muted" style={{ margin: 0 }}>A site model is the compact form of the Hexagon DXFs (seam solids, topo, design pit shell), made once with scripts/siteModel.ts. It loads in seconds and shows every seam in 3D.</p>}
+              : <p className="muted" style={{ margin: 0 }}>A site model is the compact form of the Hexagon DXFs (seam solids, topo, design pit shell), made once with scripts/siteModel.ts; one file can also hold the 3D display meshes. It loads in seconds and shows every seam in 3D.</p>}
           </div>
         )}
         {tab === 'inputs' && <InputsPanel inp={inp} setInp={setInp} base={baseInputs(site)} preset={!!site?.model.settings} count={count} est={est} modelCell={site?.model.grid.dx} limit={limit} setLimit={setLimit} grid={site?.model.grid} siteLimit={site?.model.limit ?? null} />}

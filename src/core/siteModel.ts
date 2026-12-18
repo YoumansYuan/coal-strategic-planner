@@ -20,6 +20,8 @@ export interface SiteModel {
   dumps?: DumpArea[];
   /** Optional default pit limit boundary, added only to the private encrypted build (never committed). */
   limit?: PitLimit;
+  /** Optional display meshes in the same file (one-file site: model + meshes). */
+  display?: SiteMeshes;
 }
 
 /** Dump toe outlines from a DXF: every polyline with 3+ vertices, treated as closed. */

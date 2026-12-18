@@ -37,5 +37,6 @@ export function unpackSite(m: SiteModel): LoadedSite {
     view: m.seams.map((s, i) => ({ name: s.name, color: seamColor(i), intervals: unpackSeam(m.grid, s) })),
     pitShell: f(m.pitShell),
     topo: f(m.topo),
+    meshes: m.display,
   };
 }
