@@ -176,12 +176,15 @@ export function minCutResidual(
   const label = new Int32Array(N);
   const excess = new Float64Array(N);
   const cur = new Int32Array(N);
-  const cnt = new Int32Array(N + 1);
-  // active buckets as linked lists
+  // active nodes per label (singly linked) and every node with a label < N per label (doubly linked, for the gap rule)
   const bucketHead = new Int32Array(N + 1).fill(-1);
   const nextActive = new Int32Array(N).fill(-1);
   const inBucket = new Uint8Array(N);
+  const allHead = new Int32Array(N + 1).fill(-1);
+  const allNext = new Int32Array(N).fill(-1);
+  const allPrev = new Int32Array(N).fill(-1);
   let maxActive = -1;
+  let maxLabel = 0; // highest label with a node in its all-list (may be stale high, lists are checked)
   const queue = new Int32Array(N);
   const EPS = 1e-7;
 
@@ -193,10 +196,22 @@ export function minCutResidual(
     bucketHead[l] = v;
     if (l > maxActive) maxActive = l;
   };
+  const listAdd = (v: number, l: number) => {
+    const h = allHead[l];
+    allNext[v] = h;
+    allPrev[v] = -1;
+    if (h >= 0) allPrev[h] = v;
+    allHead[l] = v;
+    if (l > maxLabel) maxLabel = l;
+  };
+  const listRemove = (v: number, l: number) => {
+    const p = allPrev[v], n = allNext[v];
+    if (p >= 0) allNext[p] = n; else allHead[l] = n;
+    if (n >= 0) allPrev[n] = p;
+  };
 
   const globalRelabel = () => {
     label.fill(N);
-    cnt.fill(0);
     label[t] = 0;
     let qh = 0;
     let qt = 0;
@@ -211,8 +226,10 @@ export function minCutResidual(
         }
       }
     }
+    allHead.fill(-1);
+    maxLabel = 0;
     for (let v = 0; v < N; v++) {
-      if (label[v] < N) cnt[label[v]]++;
+      if (label[v] < N && v !== t) listAdd(v, label[v]);
       cur[v] = start[v];
     }
     bucketHead.fill(-1);
@@ -231,7 +248,7 @@ export function minCutResidual(
   }
   globalRelabel();
   let relabels = 0;
-  const relabelEvery = N;
+  const relabelEvery = N * 4;
 
   while (maxActive >= 0) {
     const u = bucketHead[maxActive];
@@ -268,22 +285,22 @@ export function minCutResidual(
       const old = label[u];
       let minL = N;
       for (let q = start[u]; q < end; q++) if (cap[q] > EPS && label[to[q]] + 1 < minL) minL = label[to[q]] + 1;
-      cnt[old]--;
+      listRemove(u, old);
       cur[u] = start[u];
       relabels++;
-      if (cnt[old] === 0 && old < N) {
-        // gap: nobody can reach the sink through label `old` any more
-        for (let v = 0; v < N; v++)
-          if (label[v] > old && label[v] < N) {
-            cnt[label[v]]--;
-            label[v] = N;
-          }
+      if (allHead[old] === -1 && old < N) {
+        // gap: nobody can reach the sink through label `old` any more; lift every node above it out of play
+        for (let l = old + 1; l <= maxLabel; l++) {
+          for (let v = allHead[l]; v >= 0; v = allNext[v]) label[v] = N;
+          allHead[l] = -1;
+        }
+        maxLabel = old > 0 ? old - 1 : 0;
         label[u] = N;
         break;
       }
       label[u] = minL;
       if (minL >= N) break;
-      cnt[minL]++;
+      listAdd(u, minL);
       if (relabels % relabelEvery === 0) {
         globalRelabel();
         break;

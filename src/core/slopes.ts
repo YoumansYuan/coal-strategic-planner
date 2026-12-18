@@ -128,7 +128,18 @@ export function wallAngle(az: number, hw: number, sc: SlopeCase): number {
  * 2. Walk the cone by increasing level and distance; keep an offset only if chaining the offsets kept so far cannot
  *    already reach it ("needs" is transitive). Same cone, far fewer arcs.
  */
+const patternCache = new Map<string, Offset[]>();
+/** Patterns are kept between runs (the same slope inputs give the same pattern); callers must not change them. */
 export function slopePattern(hw: number, sc: SlopeCase, bh: number, dx: number, L: number): Offset[] {
+  const ck = `${hw}|${sc.fw}|${sc.upDipAz}|${bh}|${dx}|${L}`;
+  const hit = patternCache.get(ck);
+  if (hit) return hit;
+  if (patternCache.size > 20000) patternCache.clear();
+  const out = slopePatternUncached(hw, sc, bh, dx, L);
+  patternCache.set(ck, out);
+  return out;
+}
+function slopePatternUncached(hw: number, sc: SlopeCase, bh: number, dx: number, L: number): Offset[] {
   L = Math.max(1, Math.round(L));
   const minAngle = sc.fw === null ? hw : Math.min(hw, sc.fw);
   const M = Math.ceil((L * bh) / Math.tan(Math.max(5, minAngle) * D2R) / dx) + 1;

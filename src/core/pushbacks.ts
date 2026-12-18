@@ -109,7 +109,8 @@ export function runPushbacks(r: LgResult, inp: Inputs, progress?: (msg: string) 
   let done = 0;
   const solveAt = (s: number, within?: Uint8Array, fixed?: Uint8Array) => {
     progress?.(`Fine shell ${++done} of ${rfs[S - 1] < 1 - 1e-9 ? S : S - 1} (RF ${rfs[s]})`);
-    const val = Float64Array.from(rev, (x, b) => rfs[s] * x - cost[b]);
+    const val = new Float64Array(rev.length);
+    for (let b = 0, f = rfs[s]; b < val.length; b++) val[b] = f * rev[b] - cost[b];
     pitAt[s] = solvePit(bm, slopes, val, forbidden, within, fixed).inPit;
   };
   if (rfs[S - 1] < 1 - 1e-9) { solveAt(S - 1, lgPit); lgPit = pitAt[S - 1]!; } else pitAt[S - 1] = lgPit;

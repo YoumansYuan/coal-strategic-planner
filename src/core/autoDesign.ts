@@ -320,7 +320,9 @@ export function autoDesign(r: LgResult, inp: Inputs, site: Deposit, cell = 5, li
   // 2b. walls: Dijkstra from the lowest cells; S(x) <= S(y) + d tan(angle of the wall rising from y towards x)
   const done = new Uint8Array(N);
   const heap = new Heap();
-  for (let f = 0; f < N; f++) heap.push(S[f], f);
+  // cells still at natural ground only matter once a wall reaches them (then they are pushed): a ground cell popped at its
+  // own height can lower nothing (every later candidate is higher), so leaving them out gives the same surface
+  for (let f = 0; f < N; f++) if (S[f] < topoF[f] - 0.01) heap.push(S[f], f);
   while (heap.n) {
     const y = heap.pop();
     if (done[y]) continue;

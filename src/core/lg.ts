@@ -177,7 +177,8 @@ export function solvePit(bm: BlockModel, slopes: SlopeModel, value: Float64Array
   }
   const adj = new Int32Array(start[N]);
   for (let q = 0, w = 0; q < N; q++) forEachNeed(bm, slopes, nodes[q], (u) => live(u) && (adj[w++] = local[u]));
-  const weight = Float64Array.from(nodes, (b) => value[b]);
+  const weight = new Float64Array(N);
+  for (let q = 0; q < N; q++) weight[q] = value[nodes[q]];
   const inPit = fixed ? Uint8Array.from(fixed) : new Uint8Array(bm.n);
   if (N) {
     const side = maxClosureCsr(N, weight, start, adj);

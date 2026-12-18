@@ -141,7 +141,8 @@ export function runShells(r: LgResult, inp: Inputs, progress?: (msg: string) => 
   let done = 0;
   const solveAt = (s: number, within?: Uint8Array, fixed?: Uint8Array) => {
     progress?.(`Shell ${++done} of ${S} (RF ${rfs[s]})`);
-    const val = Float64Array.from(rev, (x, b) => rfs[s] * x - cost[b]);
+    const val = new Float64Array(rev.length);
+    for (let b = 0, f = rfs[s]; b < val.length; b++) val[b] = f * rev[b] - cost[b];
     const sol = solvePit(bm, slopes, val, forbidden, within, fixed);
     solved[s] = sol.N;
     pitAt[s] = sol.inPit;

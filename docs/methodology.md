@@ -505,7 +505,7 @@ $$\text{pit value} = \sum_{b \in \mathcal{B},\ v_b > 0} v_b \;-\; \text{min cut 
 The pit is the **source side** of a minimum $s$–$t$ cut. A finite cut never cuts an $\infty$ arc, so the source side always respects the slopes.
 :::
 
-The cut is found with highest-label push-relabel [@GT88] with global relabelling and the gap heuristic [@CG97]; only its first phase is run, which already gives the minimum cut. Tests check it against Dinic's algorithm [@DINIC70] on random graphs.
+The cut is found with highest-label push-relabel [@GT88] with global relabelling and the gap heuristic [@CG97] (nodes kept in one list per label, so a gap costs only the nodes it lifts); only its first phase is run, which already gives the minimum cut. The set of blocks returned (every block that cannot reach the sink in the residual graph) is the same for every maximum flow, so these speed-ups do not change the pit. Tests check it against Dinic's algorithm [@DINIC70] on random graphs.
 
 ## Check example: 2D dynamic programme {#dp}
 kw: check example 2D dynamic programming DP Lerchs Grossmann 1965 section Excel CSV

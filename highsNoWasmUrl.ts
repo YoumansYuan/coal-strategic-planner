@@ -26,3 +26,16 @@ export const highsWasmGz = (): Plugin => ({
     return `export default ${JSON.stringify(gzipSync(wasm, { level: 9 }).toString('base64'))};`;
   },
 });
+
+/** KaTeX lists each font three times (woff2, woff, ttf) and the single-file build would inline all three (1.1 MB of
+ * the page). Every browser this app runs in reads woff2, so keep only that one. */
+export const katexWoff2Only = (): Plugin => ({
+  name: 'katex-woff2-only',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!/katex[\\/]dist[\\/]katex(\.min)?\.css$/.test(id)) return null;
+    const out = code.replace(/,url\([^)]*\.woff\) format\("woff"\)/g, '').replace(/,url\([^)]*\.ttf\) format\("truetype"\)/g, '');
+    if (out === code) this.error('katex css changed: the woff / ttf sources to remove were not found');
+    return { code: out, map: null };
+  },
+});
