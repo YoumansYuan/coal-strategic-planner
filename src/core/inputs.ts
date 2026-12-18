@@ -186,7 +186,7 @@ export const INPUT_GROUPS: { title: string; fields: Field[] }[] = [
     fields: [
       { k: 'rfMin', label: 'Revenue factor, smallest', unit: '× price', step: 0.05, help: 'Smallest shell: the price is multiplied by this factor (costs stay the same).' },
       { k: 'rfMax', label: 'Revenue factor, largest', unit: '× price', step: 0.05, help: 'Largest shell. 1.0 is the LG pit at the price above.' },
-      { k: 'rfStep', label: 'Revenue factor step', unit: '× price', step: 0.05, min: 0.01, help: 'One shell per step from the smallest to the largest factor.' },
+      { k: 'rfStep', label: 'Revenue factor step', unit: '× price', step: 0.01, min: 0.01, help: 'One shell per step from the smallest to the largest factor.' },
       { k: 'discountRate', label: 'Discount rate', unit: 'per year', step: 0.01, help: 'For the nested-shell / whole-pit top-down values discounted value of each shell (0.08 = 8%).' },
       { k: 'plantCapacity', label: 'Plant capacity', unit: 'Mt clean / yr', step: 0.5, help: 'Clean coal per year. Sets how many years each shell takes in the nested-shell / whole-pit top-down values. No limit on waste BCM yet.' },
       { k: 'fixedCost', label: 'Fixed cost', unit: 'CAD M / yr', step: 50, help: 'Overheads paid every year the pit is mined, whatever is moved (not already in the unit costs above). Taken off the nested-shell / whole-pit top-down values for each year of the pit life; does not change the shells.' },
