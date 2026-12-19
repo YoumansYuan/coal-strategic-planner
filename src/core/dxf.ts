@@ -20,6 +20,11 @@ function* pairs(text: string): Generator<{ code: number; value: string }> {
 }
 
 export function parseDxf(text: string): DxfFile {
+  return parseDxfPairs(pairs(text));
+}
+
+/** Same as parseDxf, from a stream of (code, value) pairs (Node reads files larger than a JS string this way). */
+export function parseDxfPairs(src: Iterable<{ code: number; value: string }>): DxfFile {
   const layers = new Map<string, DxfLayer>();
   const entityCounts: Record<string, number> = {};
   const bbox = { xmin: Infinity, xmax: -Infinity, ymin: Infinity, ymax: -Infinity, zmin: Infinity, zmax: -Infinity };
@@ -104,7 +109,7 @@ export function parseDxf(text: string): DxfFile {
     poly = [];
   };
 
-  for (const { code, value } of pairs(text)) {
+  for (const { code, value } of src) {
     if (code === 0) {
       if (inPoly) {
         if (value === 'VERTEX') {

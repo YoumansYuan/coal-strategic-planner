@@ -6,8 +6,9 @@
  * Seam names come from the file name (anything before the first '-' is a prefix and dropped, e.g. "ab12cd34-20210.dxf" -> "20210").
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { filePairs } from './dxfStream';
 import { gzipSync } from 'zlib';
-import { parseDxf, type DxfFile } from '../src/core/dxf';
+import { parseDxf, parseDxfPairs, type DxfFile } from '../src/core/dxf';
 import { gridFor, intervalsFromSolid, surfaceFrom } from '../src/core/importer';
 import { dumpsFromDxf, encryptBytes, packSeam, packSurface, type SiteModel } from '../src/core/siteModel';
 
@@ -31,7 +32,7 @@ for (let d = opt('--dump'); d; d = opt('--dump')) dumpPaths.push(d);
 const cacheDir = opt('--cache'); // per-seam results keyed by name + file size + cell, so adding seams is incremental
 const seamPaths = args.filter((p) => p !== pitPath && p !== topoPath && !dumpPaths.includes(p));
 
-const read = (p: string): DxfFile => parseDxf(readFileSync(p, 'latin1'));
+const read = (p: string): DxfFile => (statSync(p).size > 200e6 ? parseDxfPairs(filePairs(p)) : parseDxf(readFileSync(p, 'latin1')));
 const seamName = (p: string) => p.split('/').pop()!.replace(/\.dxf$/i, '').replace(/^[0-9a-f]{8}-/, '');
 
 const t0 = Date.now();
