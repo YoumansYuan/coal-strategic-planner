@@ -8,7 +8,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { gzipSync } from 'zlib';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
-import { parseDxf } from '../src/core/dxf';
+import { parseDxf, parseDxfPairs } from '../src/core/dxf';
+import { filePairs } from './dxfStream';
 import { intervalsFromSolid, trisOf } from '../src/core/importer';
 import type { SiteMesh, SiteMeshes } from '../src/core/siteModel';
 
@@ -36,7 +37,7 @@ if (!boxPath) throw new Error('Need --box, --topo or --pit');
 await MeshoptSimplifier.ready;
 await MeshoptEncoder.ready;
 
-const read = (p: string) => parseDxf(readFileSync(p, 'latin1'));
+const read = (p: string) => (statSync(p).size > 200e6 ? parseDxfPairs(filePairs(p)) : parseDxf(readFileSync(p, 'latin1')));
 const b = read(boxPath).bbox;
 // a little margin so seams that poke past the box still quantise
 const pad = 200;
